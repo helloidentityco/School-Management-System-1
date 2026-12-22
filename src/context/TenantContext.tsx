@@ -19,6 +19,16 @@ import {
 } from '../lib/mock-data';
 import { calculateEmployeeUnpaidLeaveDeduction } from '../lib/payroll-utils';
 import {
+  DEFAULT_PLATFORM_PAYMENT_ACCOUNTS,
+  computeExtendedSubscriptionExpiryIso,
+  generateSubscriptionRef,
+  hydratePlatformPaymentAccounts,
+  normalizeTenantPaymentMethod,
+  normalizeTenantPaymentStatus,
+  validatePaymentProofDataUrl,
+  validatePlatformPaymentAccounts,
+} from '../lib/subscription-utils';
+import {
   ALL_CLASS_OPTIONS,
   AddBranchInput,
   AddClassSectionResult,
@@ -78,6 +88,7 @@ import {
   PayslipPaymentStatus,
   PlanEditorInput,
   PlatformModuleId,
+  PlatformPaymentAccounts,
   ROLE_META,
   RecordTenantPaymentInput,
   RegisterSchoolInput,
@@ -97,6 +108,8 @@ import {
   StudentSubmissionsMap,
   SubmitHomeworkPdfInput,
   SubmitHomeworkPdfResult,
+  SubmitSubscriptionPaymentInput,
+  SubscriptionActionResult,
   SubscriptionPlan,
   TenantPaymentRecord,
   ToastMessage,
@@ -177,6 +190,7 @@ interface PersistedTenantState {
   schools: School[];
   plans: SubscriptionPlan[];
   tenantPayments: TenantPaymentRecord[];
+  platformPaymentAccounts: PlatformPaymentAccounts;
   activeSchoolId: string;
   activeRole: UserRole;
   linkedChildren: LinkedChild[];
@@ -260,6 +274,7 @@ interface TenantContextValue {
   plans: SubscriptionPlan[];
   activePlans: SubscriptionPlan[];
   tenantPayments: TenantPaymentRecord[];
+  platformPaymentAccounts: PlatformPaymentAccounts;
   mainSchools: School[];
   activeSchool: School;
   parentSchool: School | null;
@@ -344,8 +359,9 @@ interface TenantContextValue {
   resetSchoolTrial: (schoolId: string) => void;
   extendSchoolTrial: (schoolId: string, days?: number) => void;
   // Super Admin Plan & Tenant Billing Actions
-  createPlan: (input: PlanEditorInput) => SubscriptionPlan;
+  createPlan: (input: PlanEditorInput) => SubscriptionPlan | null;
   updatePlan: (planId: string, input: PlanEditorInput) => void;
+  deletePlan: (planId: string) => SubscriptionActionResult;
   togglePlanPopular: (planId: string) => void;
   togglePlanArchived: (planId: string) => void;
   updateTenantControls: (schoolId: string, input: UpdateTenantControlsInput) => void;
@@ -355,6 +371,20 @@ interface TenantContextValue {
     override: ModuleOverrideState
   ) => void;
   recordTenantPayment: (input: RecordTenantPaymentInput) => TenantPaymentRecord | null;
+  updatePlatformPaymentAccounts: (
+    nextAccounts: PlatformPaymentAccounts
+  ) => SubscriptionActionResult;
+  submitSubscriptionPayment: (
+    input: SubmitSubscriptionPaymentInput
+  ) => SubscriptionActionResult;
+  approveSubscriptionPayment: (
+    paymentId: string,
+    reviewNote?: string
+  ) => SubscriptionActionResult;
+  rejectSubscriptionPayment: (
+    paymentId: string,
+    rejectionReason: string
+  ) => SubscriptionActionResult;
   // Phase 3 Actions
   addStaffMember: (input: AddStaffInput) => StaffMember;
   updateStaffMember: (staffId: string, input: UpdateStaffInput) => boolean;
@@ -739,6 +769,7 @@ const DEFAULT_STATE: PersistedTenantState = {
   schools: INITIAL_SCHOOLS,
   plans: SUBSCRIPTION_PLANS,
   tenantPayments: INITIAL_TENANT_PAYMENTS,
+  platformPaymentAccounts: DEFAULT_PLATFORM_PAYMENT_ACCOUNTS,
   activeSchoolId: INITIAL_SCHOOLS[0].id,
   activeRole: 'SCHOOL_ADMIN',
   linkedChildren: INITIAL_LINKED_CHILDREN,
@@ -855,6 +886,8 @@ function loadInitialState(): PersistedTenantState {
 
     const tenantPayments: TenantPaymentRecord[] = Array.isArray(parsed.tenantPayments)
       ? parsed.tenantPayments.map((pay) => {
+          const normalizedStatus = normalizeTenantPaymentStatus(pay.status);
+          const normalizedMethod = normalizeTenantPaymentMethod(pay.method);
           if (pay.amount > 0 && pay.amount < 1000) {
             const seeded = INITIAL_TENANT_PAYMENTS.find((sp) => sp.id === pay.id);
             const migratedAmount =
@@ -866,11 +899,24 @@ function loadInitialState(): PersistedTenantState {
                 : pay.amount === 79
                 ? 15000
                 : Math.round(pay.amount * 215));
-            return { ...pay, amount: migratedAmount };
+            return {
+              ...pay,
+              amount: migratedAmount,
+              status: normalizedStatus,
+              method: normalizedMethod,
+            };
           }
-          return pay;
+          return {
+            ...pay,
+            status: normalizedStatus,
+            method: normalizedMethod,
+          };
         })
       : INITIAL_TENANT_PAYMENTS;
+
+    const platformPaymentAccounts = hydratePlatformPaymentAccounts(
+      parsed.platformPaymentAccounts
+    );
     const activeSchoolId = schools.some((s) => s.id === parsed.activeSchoolId)
       ? (parsed.activeSchoolId as string)
       : schools[0].id;
@@ -1505,6 +1551,7 @@ function loadInitialState(): PersistedTenantState {
       schools: cleanedSchools,
       plans,
       tenantPayments,
+      platformPaymentAccounts,
       activeSchoolId: enforcedActiveSchoolId,
       activeRole: enforcedActiveRole,
       linkedChildren,
@@ -2084,12 +2131,30 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const requireSuperAdmin = useCallback(
+    (actionLabel: string): boolean => {
+      if (state.activeRole === 'SUPER_ADMIN') {
+        return true;
+      }
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Super Admin access required',
+        description: `Only Platform Super Admin can ${actionLabel}.`,
+        variant: 'warning',
+      });
+      return false;
+    },
+    [state.activeRole]
+  );
+
   const activateSubscriptionPlan = useCallback(
     (schoolId: string, planId: string, billingCycle: BillingCycle) => {
+      if (!requireSuperAdmin('directly activate or override a subscription plan')) return;
       let activatedPlanName = '';
       let targetName = '';
 
       setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
         const plan = prev.plans.find((p) => p.id === planId);
         const target = prev.schools.find((s) => s.id === schoolId);
         if (!plan || !target) return prev;
@@ -2107,6 +2172,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
                 planId: plan.id,
                 planName: plan.name,
                 billingCycle,
+                subscriptionExpiresAt: computeExtendedSubscriptionExpiryIso(
+                  s.subscriptionExpiresAt,
+                  billingCycle
+                ),
                 customMonthlyFee: null,
                 isActive: true,
               };
@@ -2127,122 +2196,142 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    []
+    [requireSuperAdmin]
   );
 
-  const markTrialExpired = useCallback((schoolId: string, silent = false) => {
-    const expiredIso = new Date(Date.now() - 1000).toISOString();
-    let targetName = '';
+  const markTrialExpired = useCallback(
+    (schoolId: string, silent = false) => {
+      if (state.activeRole !== 'SUPER_ADMIN') {
+        if (!silent) {
+          requireSuperAdmin('expire a campus trial');
+        }
+        return;
+      }
+      const expiredIso = new Date(Date.now() - 1000).toISOString();
+      let targetName = '';
 
-    setState((prev) => {
-      const target = prev.schools.find((s) => s.id === schoolId);
-      if (!target) return prev;
-      if (target.subscriptionStatus === 'expired' && silent) return prev;
-      targetName = target.name;
-      const rootMainId = target.parentSchoolId === null ? target.id : target.parentSchoolId;
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        const target = prev.schools.find((s) => s.id === schoolId);
+        if (!target) return prev;
+        if (target.subscriptionStatus === 'expired' && silent) return prev;
+        targetName = target.name;
+        const rootMainId = target.parentSchoolId === null ? target.id : target.parentSchoolId;
 
-      return {
-        ...prev,
-        schools: prev.schools.map((s) => {
-          if (s.id === target.id || s.id === rootMainId || s.parentSchoolId === rootMainId) {
-            return {
-              ...s,
-              subscriptionStatus: 'expired',
-              trialEndsAt: expiredIso,
-              planName: '7-Day Free Trial (Expired)',
-            };
-          }
-          return s;
-        }),
-      };
-    });
-
-    if (!silent && targetName) {
-      setToast({
-        id: `toast-${Date.now()}`,
-        title: `Trial expired for ${targetName}`,
-        description: 'Select a Subscription Plan to restore full campus operations.',
-        variant: 'warning',
+        return {
+          ...prev,
+          schools: prev.schools.map((s) => {
+            if (s.id === target.id || s.id === rootMainId || s.parentSchoolId === rootMainId) {
+              return {
+                ...s,
+                subscriptionStatus: 'expired',
+                trialEndsAt: expiredIso,
+                planName: '7-Day Free Trial (Expired)',
+              };
+            }
+            return s;
+          }),
+        };
       });
-    }
-  }, []);
 
-  const resetSchoolTrial = useCallback((schoolId: string) => {
-    const now = new Date();
-    const trialEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    let targetName = '';
+      if (!silent && targetName) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: `Trial expired for ${targetName}`,
+          description: 'Select a Subscription Plan to restore full campus operations.',
+          variant: 'warning',
+        });
+      }
+    },
+    [state.activeRole, requireSuperAdmin]
+  );
 
-    setState((prev) => {
-      const target = prev.schools.find((s) => s.id === schoolId);
-      if (!target) return prev;
-      targetName = target.name;
-      const rootMainId = target.parentSchoolId === null ? target.id : target.parentSchoolId;
+  const resetSchoolTrial = useCallback(
+    (schoolId: string) => {
+      if (!requireSuperAdmin('reset a campus 7-day trial')) return;
+      const now = new Date();
+      const trialEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+      let targetName = '';
 
-      return {
-        ...prev,
-        schools: prev.schools.map((s) => {
-          if (s.id === target.id || s.id === rootMainId || s.parentSchoolId === rootMainId) {
-            return {
-              ...s,
-              subscriptionStatus: 'trial',
-              trialStartsAt: now.toISOString(),
-              trialEndsAt: trialEnd.toISOString(),
-              planName: '7-Day Free Trial',
-              billingCycle: undefined,
-            };
-          }
-          return s;
-        }),
-      };
-    });
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        const target = prev.schools.find((s) => s.id === schoolId);
+        if (!target) return prev;
+        targetName = target.name;
+        const rootMainId = target.parentSchoolId === null ? target.id : target.parentSchoolId;
 
-    if (targetName) {
-      setToast({
-        id: `toast-${Date.now()}`,
-        title: `7-day trial reset for ${targetName}`,
-        description: 'Live countdown timer restarted with 7 full days remaining.',
-        variant: 'info',
-      });
-    }
-  }, []);
-
-  const extendSchoolTrial = useCallback((schoolId: string, days = 7) => {
-    const extensionDays = Math.max(1, Math.round(days));
-    let targetName = '';
-    let nextEndIso = '';
-
-    setState((prev) => {
-      const target = prev.schools.find((s) => s.id === schoolId);
-      if (!target) return prev;
-      targetName = target.name;
-      const baseMs = Math.max(Date.now(), new Date(target.trialEndsAt).getTime());
-      nextEndIso = new Date(baseMs + extensionDays * 24 * 60 * 60 * 1000).toISOString();
-
-      return {
-        ...prev,
-        schools: prev.schools.map((s) =>
-          s.id === schoolId
-            ? {
+        return {
+          ...prev,
+          schools: prev.schools.map((s) => {
+            if (s.id === target.id || s.id === rootMainId || s.parentSchoolId === rootMainId) {
+              return {
                 ...s,
                 subscriptionStatus: 'trial',
-                trialEndsAt: nextEndIso,
-                isActive: true,
-                planName: s.planName.includes('Expired') ? '7-Day Free Trial' : s.planName,
-              }
-            : s
-        ),
-      };
-    });
-
-    if (targetName) {
-      setToast({
-        id: `toast-${Date.now()}`,
-        title: `Extended trial (+${extensionDays} days)`,
-        description: `${targetName} trial window extended through ${nextEndIso.slice(0, 10)}.`,
-        variant: 'success',
+                trialStartsAt: now.toISOString(),
+                trialEndsAt: trialEnd.toISOString(),
+                planName: '7-Day Free Trial',
+                billingCycle: undefined,
+              };
+            }
+            return s;
+          }),
+        };
       });
-    }
-  }, []);
+
+      if (targetName) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: `7-day trial reset for ${targetName}`,
+          description: 'Live countdown timer restarted with 7 full days remaining.',
+          variant: 'info',
+        });
+      }
+    },
+    [requireSuperAdmin]
+  );
+
+  const extendSchoolTrial = useCallback(
+    (schoolId: string, days = 7) => {
+      if (!requireSuperAdmin('extend a campus trial')) return;
+      const extensionDays = Math.max(1, Math.round(days));
+      let targetName = '';
+      let nextEndIso = '';
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        const target = prev.schools.find((s) => s.id === schoolId);
+        if (!target) return prev;
+        targetName = target.name;
+        const baseMs = Math.max(Date.now(), new Date(target.trialEndsAt).getTime());
+        nextEndIso = new Date(baseMs + extensionDays * 24 * 60 * 60 * 1000).toISOString();
+
+        return {
+          ...prev,
+          schools: prev.schools.map((s) =>
+            s.id === schoolId
+              ? {
+                  ...s,
+                  subscriptionStatus: 'trial',
+                  trialEndsAt: nextEndIso,
+                  isActive: true,
+                  planName: s.planName.includes('Expired') ? '7-Day Free Trial' : s.planName,
+                }
+              : s
+          ),
+        };
+      });
+
+      if (targetName) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: `Extended trial (+${extensionDays} days)`,
+          description: `${targetName} trial window extended through ${nextEndIso.slice(0, 10)}.`,
+          variant: 'success',
+        });
+      }
+    },
+    [requireSuperAdmin]
+  );
 
   const buildPlanRecord = (
     id: string,
@@ -2292,131 +2381,208 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const createPlan = useCallback((input: PlanEditorInput): SubscriptionPlan => {
-    const slugBase = slugifySchoolCode(input.code || input.name) || 'custom-plan';
-    const newId = `${slugBase}-${Date.now().toString().slice(-4)}`;
-    const newPlan = buildPlanRecord(newId, input);
+  const createPlan = useCallback(
+    (input: PlanEditorInput): SubscriptionPlan | null => {
+      if (!requireSuperAdmin('create subscription plans')) return null;
+      const slugBase = slugifySchoolCode(input.code || input.name) || 'custom-plan';
+      const newId = `${slugBase}-${Date.now().toString().slice(-4)}`;
+      const newPlan = buildPlanRecord(newId, input);
 
-    setState((prev) => ({
-      ...prev,
-      plans: [
-        ...(newPlan.recommended
-          ? prev.plans.map((p) => ({ ...p, recommended: false }))
-          : prev.plans),
-        newPlan,
-      ],
-    }));
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        return {
+          ...prev,
+          plans: [
+            ...(newPlan.recommended
+              ? prev.plans.map((p) => ({ ...p, recommended: false }))
+              : prev.plans),
+            newPlan,
+          ],
+        };
+      });
 
-    setToast({
-      id: `toast-${Date.now()}`,
-      title: `Created plan "${newPlan.name}"`,
-      description: `${formatPKR(newPlan.monthlyPrice)}/mo · ${newPlan.includedModules.length} modules · Persisted to platform catalog.`,
-      variant: 'success',
-    });
-
-    return newPlan;
-  }, []);
-
-  const updatePlan = useCallback((planId: string, input: PlanEditorInput) => {
-    const updatedPlan = buildPlanRecord(planId, input);
-    let found = false;
-
-    setState((prev) => {
-      if (!prev.plans.some((p) => p.id === planId)) return prev;
-      found = true;
-      return {
-        ...prev,
-        plans: prev.plans.map((p) => {
-          if (p.id === planId) return updatedPlan;
-          return updatedPlan.recommended ? { ...p, recommended: false } : p;
-        }),
-        schools: prev.schools.map((s) =>
-          s.planId === planId ? { ...s, planName: updatedPlan.name } : s
-        ),
-      };
-    });
-
-    if (found) {
       setToast({
         id: `toast-${Date.now()}`,
-        title: `Updated "${updatedPlan.name}" plan`,
-        description: `Pricing (${formatPKR(updatedPlan.monthlyPrice)}/mo), capacity quotas, and module entitlements saved.`,
+        title: `Created plan "${newPlan.name}"`,
+        description: `${formatPKR(newPlan.monthlyPrice)}/mo · ${newPlan.includedModules.length} modules · Persisted to platform catalog.`,
         variant: 'success',
       });
-    }
-  }, []);
 
-  const togglePlanPopular = useCallback((planId: string) => {
-    let targetName = '';
-    let nextPopular = false;
+      return newPlan;
+    },
+    [requireSuperAdmin]
+  );
 
-    setState((prev) => {
-      const target = prev.plans.find((p) => p.id === planId);
-      if (!target) return prev;
-      targetName = target.name;
-      nextPopular = !target.recommended;
-      return {
-        ...prev,
-        plans: prev.plans.map((p) => {
-          if (p.id === planId) return { ...p, recommended: nextPopular };
-          return nextPopular ? { ...p, recommended: false } : p;
-        }),
-      };
-    });
+  const updatePlan = useCallback(
+    (planId: string, input: PlanEditorInput) => {
+      if (!requireSuperAdmin('edit subscription plans')) return;
+      const updatedPlan = buildPlanRecord(planId, input);
+      let found = false;
 
-    if (targetName) {
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!prev.plans.some((p) => p.id === planId)) return prev;
+        found = true;
+        return {
+          ...prev,
+          plans: prev.plans.map((p) => {
+            if (p.id === planId) return updatedPlan;
+            return updatedPlan.recommended ? { ...p, recommended: false } : p;
+          }),
+          schools: prev.schools.map((s) =>
+            s.planId === planId ? { ...s, planName: updatedPlan.name } : s
+          ),
+        };
+      });
+
+      if (found) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: `Updated "${updatedPlan.name}" plan`,
+          description: `Pricing (${formatPKR(updatedPlan.monthlyPrice)}/mo), capacity quotas, and module entitlements saved.`,
+          variant: 'success',
+        });
+      }
+    },
+    [requireSuperAdmin]
+  );
+
+  const deletePlan = useCallback(
+    (planId: string): SubscriptionActionResult => {
+      if (!requireSuperAdmin('delete subscription plans')) {
+        return { ok: false, error: 'Only Platform Super Admin can delete subscription plans.' };
+      }
+      const target = state.plans.find((p) => p.id === planId);
+      if (!target) {
+        return { ok: false, error: 'Selected subscription plan was not found.' };
+      }
+      if (state.plans.length <= 1) {
+        const error = 'At least one subscription plan must remain in the platform catalog.';
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Cannot delete last plan',
+          description: error,
+          variant: 'warning',
+        });
+        return { ok: false, error };
+      }
+      const campusesUsingPlan = state.schools.filter(
+        (s) => s.planId === planId || resolveSchoolPlan(s, state.plans)?.id === planId
+      );
+      if (campusesUsingPlan.length > 0) {
+        const error = `Cannot delete "${target.name}" while ${campusesUsingPlan.length} campus(es) reference it. Archive the plan instead.`;
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Plan is currently in use',
+          description: error,
+          variant: 'warning',
+        });
+        return { ok: false, error };
+      }
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        return {
+          ...prev,
+          plans: prev.plans.filter((p) => p.id !== planId),
+        };
+      });
+
       setToast({
         id: `toast-${Date.now()}`,
-        title: nextPopular
-          ? `"${targetName}" marked as Most Popular`
-          : `Removed Popular badge from "${targetName}"`,
-        description: 'Plan spotlight badge updated immediately across billing screens.',
+        title: `Deleted plan "${target.name}"`,
+        description: 'Plan permanently removed from the platform catalog.',
         variant: 'info',
       });
-    }
-  }, []);
 
-  const togglePlanArchived = useCallback((planId: string) => {
-    let targetName = '';
-    let nextActive = true;
+      return { ok: true };
+    },
+    [requireSuperAdmin, state.plans, state.schools]
+  );
 
-    setState((prev) => {
-      const target = prev.plans.find((p) => p.id === planId);
-      if (!target) return prev;
-      targetName = target.name;
-      nextActive = !target.isActive;
-      return {
-        ...prev,
-        plans: prev.plans.map((p) =>
-          p.id === planId
-            ? {
-                ...p,
-                isActive: nextActive,
-                recommended: nextActive ? p.recommended : false,
-              }
-            : p
-        ),
-      };
-    });
+  const togglePlanPopular = useCallback(
+    (planId: string) => {
+      if (!requireSuperAdmin('change featured subscription plans')) return;
+      let targetName = '';
+      let nextPopular = false;
 
-    if (targetName) {
-      setToast({
-        id: `toast-${Date.now()}`,
-        title: nextActive ? `Restored "${targetName}"` : `Archived "${targetName}"`,
-        description: nextActive
-          ? 'Plan is now active and selectable by schools.'
-          : 'Plan archived from new signups while preserving existing tenant references.',
-        variant: nextActive ? 'success' : 'warning',
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        const target = prev.plans.find((p) => p.id === planId);
+        if (!target) return prev;
+        targetName = target.name;
+        nextPopular = !target.recommended;
+        return {
+          ...prev,
+          plans: prev.plans.map((p) => {
+            if (p.id === planId) return { ...p, recommended: nextPopular };
+            return nextPopular ? { ...p, recommended: false } : p;
+          }),
+        };
       });
-    }
-  }, []);
+
+      if (targetName) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: nextPopular
+            ? `"${targetName}" marked as Most Popular`
+            : `Removed Popular badge from "${targetName}"`,
+          description: 'Plan spotlight badge updated immediately across billing screens.',
+          variant: 'info',
+        });
+      }
+    },
+    [requireSuperAdmin]
+  );
+
+  const togglePlanArchived = useCallback(
+    (planId: string) => {
+      if (!requireSuperAdmin('archive or restore subscription plans')) return;
+      let targetName = '';
+      let nextActive = true;
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        const target = prev.plans.find((p) => p.id === planId);
+        if (!target) return prev;
+        targetName = target.name;
+        nextActive = !target.isActive;
+        return {
+          ...prev,
+          plans: prev.plans.map((p) =>
+            p.id === planId
+              ? {
+                  ...p,
+                  isActive: nextActive,
+                  recommended: nextActive ? p.recommended : false,
+                }
+              : p
+          ),
+        };
+      });
+
+      if (targetName) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: nextActive ? `Restored "${targetName}"` : `Archived "${targetName}"`,
+          description: nextActive
+            ? 'Plan is now active and selectable by schools.'
+            : 'Plan archived from new signups while preserving existing tenant references.',
+          variant: nextActive ? 'success' : 'warning',
+        });
+      }
+    },
+    [requireSuperAdmin]
+  );
 
   const updateTenantControls = useCallback(
     (schoolId: string, input: UpdateTenantControlsInput) => {
+      if (!requireSuperAdmin('update tenant subscription controls')) return;
       let targetName = '';
       let planLabel = '';
 
       setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
         const target = prev.schools.find((s) => s.id === schoolId);
         const plan = prev.plans.find((p) => p.id === input.planId);
         if (!target) return prev;
@@ -2457,7 +2623,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    []
+    [requireSuperAdmin]
   );
 
   const setTenantModuleOverride = useCallback(
@@ -2466,45 +2632,56 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       moduleId: PlatformModuleId,
       override: ModuleOverrideState
     ) => {
-      setState((prev) => ({
-        ...prev,
-        schools: prev.schools.map((s) => {
-          if (s.id !== schoolId) return s;
-          const nextOverrides = { ...(s.moduleOverrides ?? {}) };
-          if (override === 'default') {
-            delete nextOverrides[moduleId];
-          } else {
-            nextOverrides[moduleId] = override;
-          }
-          return {
-            ...s,
-            moduleOverrides: nextOverrides,
-          };
-        }),
-      }));
+      if (!requireSuperAdmin('modify tenant module overrides')) return;
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        return {
+          ...prev,
+          schools: prev.schools.map((s) => {
+            if (s.id !== schoolId) return s;
+            const nextOverrides = { ...(s.moduleOverrides ?? {}) };
+            if (override === 'default') {
+              delete nextOverrides[moduleId];
+            } else {
+              nextOverrides[moduleId] = override;
+            }
+            return {
+              ...s,
+              moduleOverrides: nextOverrides,
+            };
+          }),
+        };
+      });
     },
-    []
+    [requireSuperAdmin]
   );
 
   const recordTenantPayment = useCallback(
     (input: RecordTenantPaymentInput): TenantPaymentRecord | null => {
+      if (!requireSuperAdmin('manually record a paid tenant settlement')) return null;
       const amount = Math.max(0, Math.round(Number(input.amount) || 0));
       if (amount <= 0) return null;
 
       let targetName = '';
+      const paidDate = input.paidDate || getTodayIsoDate();
       const payment: TenantPaymentRecord = {
         id: `pay-${Date.now()}`,
         schoolId: input.schoolId,
-        paidDate: input.paidDate || getTodayIsoDate(),
+        paidDate,
+        paymentDate: paidDate,
         periodLabel: input.periodLabel.trim() || 'Monthly Renewal',
         amount,
-        method: input.method,
+        method: normalizeTenantPaymentMethod(input.method),
         referenceNo: input.referenceNo.trim() || `TXN-${Date.now().toString().slice(-5)}`,
+        referenceCode: generateSubscriptionRef(state.tenantPayments, paidDate),
         notes: input.notes.trim() || 'Fee settlement verified by Super Admin.',
         status: 'Paid',
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: state.currentUser?.name ?? ROLE_META.SUPER_ADMIN.personaName,
       };
 
       setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
         const target = prev.schools.find((s) => s.id === input.schoolId);
         if (!target) return prev;
         targetName = target.name;
@@ -2541,7 +2718,349 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return payment;
     },
-    []
+    [requireSuperAdmin, state.currentUser?.name, state.tenantPayments]
+  );
+
+  const updatePlatformPaymentAccounts = useCallback(
+    (nextAccounts: PlatformPaymentAccounts): SubscriptionActionResult => {
+      if (!requireSuperAdmin('edit platform receiving payment accounts')) {
+        return {
+          ok: false,
+          error: 'Only Platform Super Admin can update receiving payment accounts.',
+        };
+      }
+
+      const validation = validatePlatformPaymentAccounts(nextAccounts);
+      if (!validation.ok) {
+        const firstError =
+          validation.errors.general ||
+          validation.errors.bank ||
+          validation.errors.jazzCash ||
+          validation.errors.easyPaisa ||
+          'Please complete all required fields for enabled payment methods.';
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Payment account validation failed',
+          description: firstError,
+          variant: 'warning',
+        });
+        return { ok: false, error: firstError };
+      }
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        return {
+          ...prev,
+          platformPaymentAccounts: validation.normalized,
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Receiving payment accounts updated',
+        description:
+          'Bank Transfer / IBAN, JazzCash, and EasyPaisa settings are saved and persisted.',
+        variant: 'success',
+      });
+
+      return { ok: true };
+    },
+    [requireSuperAdmin]
+  );
+
+  const submitSubscriptionPayment = useCallback(
+    (input: SubmitSubscriptionPaymentInput): SubscriptionActionResult => {
+      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
+        const error = 'Only School Principals or Super Admin can submit subscription payments.';
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Access restricted',
+          description: error,
+          variant: 'warning',
+        });
+        return { ok: false, error };
+      }
+
+      const targetSchool = state.schools.find((s) => s.id === input.schoolId);
+      if (!targetSchool) {
+        return { ok: false, error: 'Target campus not found.' };
+      }
+
+      if (state.activeRole === 'SCHOOL_ADMIN') {
+        const userSchoolId = state.currentUser?.schoolId;
+        if (userSchoolId) {
+          const userSchool = state.schools.find((s) => s.id === userSchoolId);
+          const allowedCampus =
+            targetSchool.id === userSchoolId ||
+            (userSchool &&
+              userSchool.parentSchoolId === null &&
+              targetSchool.parentSchoolId === userSchool.id);
+          if (!allowedCampus) {
+            const error = 'You can only submit subscription payments for your own campus.';
+            setToast({
+              id: `toast-${Date.now()}`,
+              title: 'Campus access restricted',
+              description: error,
+              variant: 'warning',
+            });
+            return { ok: false, error };
+          }
+        }
+      }
+
+      const hasPending = state.tenantPayments.some(
+        (p) => p.schoolId === targetSchool.id && p.status === 'Pending'
+      );
+      if (hasPending) {
+        const error =
+          'A subscription payment request is already pending review for this campus. Please wait for Super Admin approval or rejection before submitting another.';
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Pending request already exists',
+          description: error,
+          variant: 'warning',
+        });
+        return { ok: false, error };
+      }
+
+      const selectedPlan = state.plans.find((p) => p.id === input.planId);
+      if (!selectedPlan) {
+        return { ok: false, error: 'Selected subscription plan was not found.' };
+      }
+
+      const amount = Math.max(0, Math.round(Number(input.amount) || 0));
+      if (amount <= 0) {
+        return { ok: false, error: 'Payment amount must be greater than PKR 0.' };
+      }
+
+      const transactionRef = input.transactionRef.trim();
+      if (!transactionRef) {
+        return { ok: false, error: 'Enter the bank / wallet Transaction ID (TID) or reference.' };
+      }
+
+      const proofCheck = validatePaymentProofDataUrl(input.proofDataUrl);
+      if (!proofCheck.ok) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Invalid payment proof',
+          description: proofCheck.error ?? 'Upload a valid receipt image or PDF under 1.5 MB.',
+          variant: 'warning',
+        });
+        return { ok: false, error: proofCheck.error };
+      }
+
+      const paymentDate = input.paymentDate.trim() || getTodayIsoDate();
+      const referenceCode = generateSubscriptionRef(state.tenantPayments, paymentDate);
+      const billingCycleLabel = input.billingCycle === 'yearly' ? 'Yearly (12 Months)' : 'Monthly';
+      const payment: TenantPaymentRecord = {
+        id: `pay-${Date.now()}`,
+        schoolId: targetSchool.id,
+        paidDate: paymentDate,
+        paymentDate,
+        periodLabel:
+          input.periodLabel?.trim() || `${selectedPlan.name} · ${billingCycleLabel}`,
+        amount,
+        method: normalizeTenantPaymentMethod(input.method),
+        referenceNo: transactionRef,
+        referenceCode,
+        transactionRef,
+        billingCycle: input.billingCycle,
+        planId: selectedPlan.id,
+        planName: selectedPlan.name,
+        proofFileName: input.proofFileName?.trim() || undefined,
+        proofDataUrl: input.proofDataUrl?.trim() || undefined,
+        proofNote: input.proofNote?.trim() || undefined,
+        notes:
+          input.proofNote?.trim() ||
+          `Submitted by ${state.currentUser?.name ?? ROLE_META[state.activeRole].personaName} for Super Admin verification.`,
+        status: 'Pending',
+        submittedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SCHOOL_ADMIN' && prev.activeRole !== 'SUPER_ADMIN') {
+          return prev;
+        }
+        if (prev.tenantPayments.some((p) => p.schoolId === targetSchool.id && p.status === 'Pending')) {
+          return prev;
+        }
+        return {
+          ...prev,
+          tenantPayments: [payment, ...prev.tenantPayments],
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Payment submitted (${referenceCode})`,
+        description: `${formatPKR(amount)} via ${payment.method} for ${selectedPlan.name} is now pending Super Admin approval.`,
+        variant: 'success',
+      });
+
+      return { ok: true, payment };
+    },
+    [state.activeRole, state.currentUser, state.plans, state.schools, state.tenantPayments]
+  );
+
+  const approveSubscriptionPayment = useCallback(
+    (paymentId: string, reviewNote?: string): SubscriptionActionResult => {
+      if (!requireSuperAdmin('approve subscription payment requests')) {
+        return {
+          ok: false,
+          error: 'Only Platform Super Admin can approve subscription payments.',
+        };
+      }
+
+      const existing = state.tenantPayments.find((p) => p.id === paymentId);
+      if (!existing) {
+        return { ok: false, error: 'Payment request not found.' };
+      }
+      if (existing.status !== 'Pending') {
+        const error = `Only Pending requests can be approved (current status: ${existing.status}).`;
+        return { ok: false, error };
+      }
+
+      const targetSchool = state.schools.find((s) => s.id === existing.schoolId);
+      if (!targetSchool) {
+        return { ok: false, error: 'Associated campus record not found.' };
+      }
+
+      const matchedPlan =
+        (existing.planId ? state.plans.find((p) => p.id === existing.planId) : undefined) ??
+        resolveSchoolPlan(targetSchool, state.plans) ??
+        state.plans[0];
+      const nextBillingCycle: BillingCycle =
+        existing.billingCycle ?? targetSchool.billingCycle ?? 'monthly';
+      const reviewedAt = new Date().toISOString();
+      const reviewedBy = state.currentUser?.name ?? ROLE_META.SUPER_ADMIN.personaName;
+      const trimmedNote = reviewNote?.trim();
+
+      const updatedPayment: TenantPaymentRecord = {
+        ...existing,
+        status: 'Paid',
+        planId: matchedPlan?.id ?? existing.planId,
+        planName: matchedPlan?.name ?? existing.planName,
+        billingCycle: nextBillingCycle,
+        notes: trimmedNote || existing.notes || 'Approved and verified by Super Admin.',
+        rejectionReason: undefined,
+        reviewedAt,
+        reviewedBy,
+      };
+
+      const rootMainId =
+        targetSchool.parentSchoolId === null ? targetSchool.id : targetSchool.parentSchoolId;
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        return {
+          ...prev,
+          tenantPayments: prev.tenantPayments.map((p) =>
+            p.id === paymentId ? updatedPayment : p
+          ),
+          schools: prev.schools.map((s) => {
+            if (
+              s.id === targetSchool.id ||
+              s.id === rootMainId ||
+              s.parentSchoolId === rootMainId
+            ) {
+              return {
+                ...s,
+                subscriptionStatus: 'active',
+                isActive: true,
+                planId: matchedPlan?.id ?? s.planId,
+                planName: matchedPlan?.name ?? s.planName,
+                billingCycle: nextBillingCycle,
+                subscriptionExpiresAt: computeExtendedSubscriptionExpiryIso(
+                  s.subscriptionExpiresAt,
+                  nextBillingCycle
+                ),
+              };
+            }
+            return s;
+          }),
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Approved ${updatedPayment.referenceCode || updatedPayment.referenceNo}`,
+        description: `${targetSchool.name} activated on ${
+          matchedPlan?.name ?? targetSchool.planName
+        } (${nextBillingCycle === 'yearly' ? '+1 year' : '+1 month'}).`,
+        variant: 'success',
+      });
+
+      return { ok: true, payment: updatedPayment };
+    },
+    [requireSuperAdmin, state.currentUser?.name, state.plans, state.schools, state.tenantPayments]
+  );
+
+  const rejectSubscriptionPayment = useCallback(
+    (paymentId: string, rejectionReason: string): SubscriptionActionResult => {
+      if (!requireSuperAdmin('reject subscription payment requests')) {
+        return {
+          ok: false,
+          error: 'Only Platform Super Admin can reject subscription payments.',
+        };
+      }
+
+      const trimmedReason = rejectionReason.trim();
+      if (!trimmedReason) {
+        const error = 'A rejection reason is required.';
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Rejection reason required',
+          description: error,
+          variant: 'warning',
+        });
+        return { ok: false, error };
+      }
+
+      const existing = state.tenantPayments.find((p) => p.id === paymentId);
+      if (!existing) {
+        return { ok: false, error: 'Payment request not found.' };
+      }
+      if (existing.status !== 'Pending') {
+        return {
+          ok: false,
+          error: `Only Pending requests can be rejected (current status: ${existing.status}).`,
+        };
+      }
+
+      const targetSchool = state.schools.find((s) => s.id === existing.schoolId);
+      const reviewedAt = new Date().toISOString();
+      const reviewedBy = state.currentUser?.name ?? ROLE_META.SUPER_ADMIN.personaName;
+
+      const updatedPayment: TenantPaymentRecord = {
+        ...existing,
+        status: 'Rejected',
+        rejectionReason: trimmedReason,
+        reviewedAt,
+        reviewedBy,
+      };
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        return {
+          ...prev,
+          tenantPayments: prev.tenantPayments.map((p) =>
+            p.id === paymentId ? updatedPayment : p
+          ),
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Rejected ${updatedPayment.referenceCode || updatedPayment.referenceNo}`,
+        description: `${
+          targetSchool?.name ?? 'Campus'
+        } submission was rejected without activating the subscription.`,
+        variant: 'info',
+      });
+
+      return { ok: true, payment: updatedPayment };
+    },
+    [requireSuperAdmin, state.currentUser?.name, state.schools, state.tenantPayments]
   );
 
   /* ---------------- PHASE 3 MUTATIONS ---------------- */
@@ -6184,6 +6703,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     [state.activeRole, state.feeSlips, activeSchool.id]
   );
 
+  const scopedTenantPayments = useMemo<TenantPaymentRecord[]>(() => {
+    if (state.activeRole === 'SUPER_ADMIN') {
+      return state.tenantPayments;
+    }
+    if (state.activeRole === 'SCHOOL_ADMIN') {
+      return state.tenantPayments.filter((p) => p.schoolId === activeSchool.id);
+    }
+    return [];
+  }, [state.activeRole, state.tenantPayments, activeSchool.id]);
+
   const activeBankSettings = useMemo<BankAccountSettings>(
     () =>
       state.bankAccountsBySchool[activeSchool.id] ??
@@ -6373,7 +6902,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       schools: state.schools,
       plans: state.plans,
       activePlans,
-      tenantPayments: state.tenantPayments,
+      tenantPayments: scopedTenantPayments,
+      platformPaymentAccounts: state.platformPaymentAccounts,
       mainSchools,
       activeSchool,
       parentSchool,
@@ -6443,11 +6973,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       extendSchoolTrial,
       createPlan,
       updatePlan,
+      deletePlan,
       togglePlanPopular,
       togglePlanArchived,
       updateTenantControls,
       setTenantModuleOverride,
       recordTenantPayment,
+      updatePlatformPaymentAccounts,
+      submitSubscriptionPayment,
+      approveSubscriptionPayment,
+      rejectSubscriptionPayment,
       addStaffMember,
       updateStaffMember,
       updateStaffClassAssignments,
@@ -6515,7 +7050,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       state.schools,
       state.plans,
       activePlans,
-      state.tenantPayments,
+      scopedTenantPayments,
+      state.platformPaymentAccounts,
       mainSchools,
       activeSchool,
       parentSchool,
@@ -6584,11 +7120,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       extendSchoolTrial,
       createPlan,
       updatePlan,
+      deletePlan,
       togglePlanPopular,
       togglePlanArchived,
       updateTenantControls,
       setTenantModuleOverride,
       recordTenantPayment,
+      updatePlatformPaymentAccounts,
+      submitSubscriptionPayment,
+      approveSubscriptionPayment,
+      rejectSubscriptionPayment,
       addStaffMember,
       updateStaffMember,
       updateStaffClassAssignments,

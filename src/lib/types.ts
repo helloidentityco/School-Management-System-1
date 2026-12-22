@@ -162,7 +162,37 @@ export const PLATFORM_MODULES: PlatformModuleMeta[] = [
 
 export type ModuleOverrideState = 'default' | 'enabled' | 'disabled';
 
-export type TenantPaymentMethod = 'Bank Transfer' | 'Cash' | 'Card / Online' | 'Cheque';
+export type TenantPaymentMethod =
+  | 'Bank Transfer'
+  | 'JazzCash'
+  | 'EasyPaisa'
+  | 'Card / Online'
+  | 'Cash'
+  | 'Cheque';
+
+export type TenantPaymentStatus = 'Pending' | 'Paid' | 'Rejected';
+
+export interface PlatformBankAccountDetails {
+  bankName: string;
+  accountTitle: string;
+  accountNumber: string;
+  iban: string;
+  branch: string;
+  isEnabled: boolean;
+}
+
+export interface PlatformWalletDetails {
+  accountTitle: string;
+  mobileNumber: string;
+  instructions?: string;
+  isEnabled: boolean;
+}
+
+export interface PlatformPaymentAccounts {
+  bank: PlatformBankAccountDetails;
+  jazzCash: PlatformWalletDetails;
+  easyPaisa: PlatformWalletDetails;
+}
 
 export interface TenantPaymentRecord {
   id: string;
@@ -173,7 +203,20 @@ export interface TenantPaymentRecord {
   method: TenantPaymentMethod;
   referenceNo: string;
   notes: string;
-  status: 'Paid';
+  status: TenantPaymentStatus;
+  referenceCode?: string; // e.g., SUB-YYYY-NNNN
+  transactionRef?: string;
+  paymentDate?: string; // YYYY-MM-DD
+  billingCycle?: BillingCycle;
+  planId?: string;
+  planName?: string;
+  proofFileName?: string;
+  proofDataUrl?: string;
+  proofNote?: string;
+  rejectionReason?: string;
+  submittedAt?: string; // ISO timestamp
+  reviewedAt?: string; // ISO timestamp
+  reviewedBy?: string;
 }
 
 export interface RecordTenantPaymentInput {
@@ -184,6 +227,26 @@ export interface RecordTenantPaymentInput {
   periodLabel: string;
   notes: string;
   paidDate?: string;
+}
+
+export interface SubmitSubscriptionPaymentInput {
+  schoolId: string;
+  planId: string;
+  billingCycle: BillingCycle;
+  amount: number;
+  method: TenantPaymentMethod;
+  transactionRef: string;
+  paymentDate: string; // YYYY-MM-DD
+  periodLabel?: string;
+  proofFileName?: string;
+  proofDataUrl?: string;
+  proofNote?: string;
+}
+
+export interface SubscriptionActionResult {
+  ok: boolean;
+  error?: string;
+  payment?: TenantPaymentRecord;
 }
 
 export interface UpdateTenantControlsInput {
@@ -216,6 +279,7 @@ export interface School {
   phone: string;
   trialStartsAt: string; // ISO timestamp
   trialEndsAt: string; // ISO timestamp (+7 days default)
+  subscriptionExpiresAt?: string; // ISO timestamp set/extended on paid approval
   subscriptionStatus: SubscriptionStatus;
   planId?: string;
   planName: string;

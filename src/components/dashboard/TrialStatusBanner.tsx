@@ -14,7 +14,6 @@ export function TrialStatusBanner() {
   const {
     activeSchool,
     activeRole,
-    openBillingModal,
     markTrialExpired,
     resetSchoolTrial,
   } = useTenant();
@@ -30,6 +29,7 @@ export function TrialStatusBanner() {
 
   const countdown = getCountdownParts(activeSchool.trialEndsAt, nowMs);
   const canManageBilling = activeRole === 'SUPER_ADMIN' || activeRole === 'SCHOOL_ADMIN';
+  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
 
   // Auto-transition trial -> expired when clock passes trialEndsAt
   useEffect(() => {
@@ -64,14 +64,13 @@ export function TrialStatusBanner() {
 
           <div className="flex items-center gap-2 shrink-0">
             {canManageBilling ? (
-              <button
-                type="button"
-                onClick={openBillingModal}
+              <Link
+                to="/dashboard/billing"
                 className="inline-flex h-7 items-center gap-1.5 rounded-md border border-emerald-300/80 bg-white px-2.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-50 whitespace-nowrap"
               >
                 <CreditCard className="h-3.5 w-3.5 text-emerald-600" />
                 <span>Subscription Plans</span>
-              </button>
+              </Link>
             ) : (
               <span className="text-[11px] text-emerald-700">Managed by School Admin</span>
             )}
@@ -108,22 +107,23 @@ export function TrialStatusBanner() {
           <div className="flex items-center gap-2 shrink-0">
             {canManageBilling && (
               <>
-                <button
-                  type="button"
-                  onClick={() => resetSchoolTrial(activeSchool.id)}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-rose-200 bg-white/80 px-2.5 text-[11px] font-medium text-rose-800 transition-colors hover:bg-white whitespace-nowrap"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Reset 7-Day Trial</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openBillingModal}
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => resetSchoolTrial(activeSchool.id)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-rose-200 bg-white/80 px-2.5 text-[11px] font-medium text-rose-800 transition-colors hover:bg-white whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset 7-Day Trial</span>
+                  </button>
+                )}
+                <Link
+                  to="/dashboard/billing"
                   className="inline-flex h-7 items-center gap-1.5 rounded-md bg-rose-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-rose-700 whitespace-nowrap"
                 >
                   <CreditCard className="h-3.5 w-3.5" />
                   <span>Subscription Plans</span>
-                </button>
+                </Link>
               </>
             )}
           </div>
@@ -161,22 +161,23 @@ export function TrialStatusBanner() {
         <div className="flex items-center gap-2 shrink-0">
           {canManageBilling ? (
             <>
-              <button
-                type="button"
-                onClick={() => markTrialExpired(activeSchool.id)}
-                title="Demo helper: simulate trial expiry immediately"
-                className="hidden sm:inline-flex h-7 items-center rounded-md border border-amber-300/70 bg-amber-100/60 px-2 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 whitespace-nowrap"
-              >
-                Simulate Expiry
-              </button>
-              <button
-                type="button"
-                onClick={openBillingModal}
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => markTrialExpired(activeSchool.id)}
+                  title="Demo helper: simulate trial expiry immediately"
+                  className="hidden sm:inline-flex h-7 items-center rounded-md border border-amber-300/70 bg-amber-100/60 px-2 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 whitespace-nowrap"
+                >
+                  Simulate Expiry
+                </button>
+              )}
+              <Link
+                to="/dashboard/billing"
                 className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[#0023BC] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
               >
                 <CreditCard className="h-3.5 w-3.5" />
                 <span>Subscription Plans</span>
-              </button>
+              </Link>
             </>
           ) : (
             <Link

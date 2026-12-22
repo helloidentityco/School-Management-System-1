@@ -63,7 +63,22 @@ export default function App() {
           <Route path="/dashboard" element={<ProtectedDashboardRoute />}>
             <Route index element={<DashboardOverviewPage />} />
             <Route path="schools" element={<SchoolsManagementPage />} />
-            <Route path="billing" element={<BillingPage />} />
+            <Route
+              path="billing"
+              element={
+                <PrincipalFinancialRoute>
+                  <BillingPage />
+                </PrincipalFinancialRoute>
+              }
+            />
+            <Route
+              path="subscription"
+              element={
+                <PrincipalFinancialRoute>
+                  <BillingPage />
+                </PrincipalFinancialRoute>
+              }
+            />
             <Route path="hr" element={<HrDirectoryPage />} />
             <Route path="students" element={<StudentsDirectoryPage />} />
             <Route path="classes" element={<ClassesSectionsPage />} />

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, X } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
-import { SubscriptionPlansSection } from './SubscriptionPlansSection';
+import { CampusSubscriptionCheckout } from './CampusSubscriptionCheckout';
 
 export function SubscriptionPlansModal() {
   const { billingModalOpen, closeBillingModal } = useTenant();
@@ -42,7 +42,7 @@ export function SubscriptionPlansModal() {
               Subscription Plans
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Choose a plan to activate immediately for your school workspace.
+              Compare plans, transfer in PKR, and submit payment proof for Super Admin approval.
             </p>
           </div>
 
@@ -68,7 +68,7 @@ export function SubscriptionPlansModal() {
 
         {/* Scrollable Modal Body */}
         <div className="overflow-y-auto p-6">
-          <SubscriptionPlansSection compact onPlanActivated={closeBillingModal} />
+          <CampusSubscriptionCheckout compact onSubmitted={closeBillingModal} />
         </div>
       </div>
     </div>

@@ -3,10 +3,12 @@ import {
   Archive,
   Building2,
   Check,
+  ClipboardCheck,
   CreditCard,
   Crown,
   GitBranch,
   Globe,
+  Landmark,
   Layers,
   Pencil,
   Plus,
@@ -17,8 +19,10 @@ import {
   Timer,
   Users,
 } from 'lucide-react';
+import { CampusSubscriptionCheckout } from '../components/billing/CampusSubscriptionCheckout';
 import { PlanEditorModal } from '../components/billing/PlanEditorModal';
-import { SubscriptionPlansSection } from '../components/billing/SubscriptionPlansSection';
+import { SuperAdminPaymentAccountsEditor } from '../components/billing/SuperAdminPaymentAccountsEditor';
+import { SuperAdminPaymentsPanel } from '../components/billing/SuperAdminPaymentsPanel';
 import { useTenant } from '../context/TenantContext';
 import {
   PLATFORM_MODULES,
@@ -35,24 +39,29 @@ export function BillingPage() {
     activeRole,
     schools,
     plans,
+    tenantPayments,
     createPlan,
     updatePlan,
     togglePlanPopular,
     togglePlanArchived,
-    markTrialExpired,
-    resetSchoolTrial,
     showToast,
   } = useTenant();
 
+  const [superAdminTab, setSuperAdminTab] = useState<
+    'PLANS' | 'PAYMENT_APPROVALS' | 'PAYMENT_ACCOUNTS'
+  >('PLANS');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(null);
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
 
-  const isTrial = activeSchool.subscriptionStatus === 'trial';
-  const isExpired = activeSchool.subscriptionStatus === 'expired';
   const isSuperAdmin = activeRole === 'SUPER_ADMIN';
   const isSchoolAdmin = activeRole === 'SCHOOL_ADMIN';
+
+  const pendingPaymentsCount = useMemo(
+    () => tenantPayments.filter((p) => p.status === 'Pending').length,
+    [tenantPayments]
+  );
 
   // Super Admin KPIs & per-plan campus usage (tenant metadata counts only; zero student/staff rosters)
   const kpis = useMemo(() => {
@@ -172,6 +181,75 @@ export function BillingPage() {
             Create New Plan
           </button>
         </div>
+
+        {/* Super Admin Section Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4D8E8] bg-white px-5 py-3">
+          <div className="inline-flex flex-wrap items-center rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] p-1">
+            <button
+              type="button"
+              onClick={() => setSuperAdminTab('PLANS')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                superAdminTab === 'PLANS'
+                  ? 'bg-[#0023BC] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#000000]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Subscription Plans ({plans.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSuperAdminTab('PAYMENT_APPROVALS')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                superAdminTab === 'PAYMENT_APPROVALS'
+                  ? 'bg-[#0023BC] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#000000]'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              <span>Payment Approvals</span>
+              <span
+                className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                  pendingPaymentsCount > 0
+                    ? superAdminTab === 'PAYMENT_APPROVALS'
+                      ? 'bg-[#B8F00F] text-[#000000]'
+                      : 'bg-amber-200 text-amber-950'
+                    : superAdminTab === 'PAYMENT_APPROVALS'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {pendingPaymentsCount}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSuperAdminTab('PAYMENT_ACCOUNTS')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                superAdminTab === 'PAYMENT_ACCOUNTS'
+                  ? 'bg-[#0023BC] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#000000]'
+              }`}
+            >
+              <Landmark className="h-3.5 w-3.5" />
+              Payment Accounts
+            </button>
+          </div>
+          <p className="text-xs text-[#64748B]">
+            {superAdminTab === 'PLANS'
+              ? 'Manage PKR plans, pricing, seat limits, and module licenses.'
+              : superAdminTab === 'PAYMENT_APPROVALS'
+              ? 'Verify transfer receipts, activate campus subscriptions, and audit payment history.'
+              : 'Super Admin only: edit Bank Transfer / IBAN, JazzCash, and EasyPaisa details.'}
+          </p>
+        </div>
+
+        {superAdminTab === 'PAYMENT_ACCOUNTS' ? (
+          <SuperAdminPaymentAccountsEditor />
+        ) : superAdminTab === 'PAYMENT_APPROVALS' ? (
+          <SuperAdminPaymentsPanel />
+        ) : (
+          <>
 
         {/* Top KPI Row */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -500,6 +578,8 @@ export function BillingPage() {
             })}
           </div>
         )}
+          </>
+        )}
 
         <PlanEditorModal
           open={editorOpen}
@@ -518,57 +598,22 @@ export function BillingPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-[#D4D8E8] bg-white p-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#EEF2FF] px-3 py-1 text-xs font-semibold text-[#0023BC]">
-            <CreditCard className="h-3.5 w-3.5" />
-            Subscription Plans & Trial Governance
-          </div>
-          <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-[#000000]">
-            Choose the Right Plan for {activeSchool.name}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            New schools receive a full 7-day free trial. Upgrade to Multi-Branch Enabled
-            tiers for unlimited branches and full website access.
-          </p>
+      <div className="rounded-2xl border border-[#D4D8E8] bg-white p-6">
+        <div className="inline-flex items-center gap-2 rounded-full bg-[#EEF2FF] px-3 py-1 text-xs font-semibold text-[#0023BC]">
+          <CreditCard className="h-3.5 w-3.5" />
+          Campus Subscription & Billing Checkout
         </div>
-
-        {/* Trial Simulation Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!isExpired ? (
-            <button
-              type="button"
-              onClick={() => markTrialExpired(activeSchool.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
-            >
-              <ShieldAlert className="h-3.5 w-3.5" />
-              Simulate Trial Expired
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => resetSchoolTrial(activeSchool.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D8E8] bg-[#EEF2FF] px-3.5 py-2 text-xs font-semibold text-[#0023BC] transition hover:bg-[#E5EAFF]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Restore 7-Day Trial
-            </button>
-          )}
-          {isTrial && (
-            <button
-              type="button"
-              onClick={() => resetSchoolTrial(activeSchool.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] px-3.5 py-2 text-xs font-semibold text-[#000000] transition hover:bg-[#EEF2FF]"
-            >
-              <Timer className="h-3.5 w-3.5 text-[#0023BC]" />
-              Reset 7d Timer
-            </button>
-          )}
-        </div>
+        <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-[#000000]">
+          Subscription & Payment for {activeSchool.name}
+        </h1>
+        <p className="mt-1 text-sm text-[#64748B]">
+          Compare active EduCore plans in PKR, transfer via Bank / IBAN, JazzCash, or
+          EasyPaisa, and submit your payment proof for Super Admin verification.
+        </p>
       </div>
 
-      {/* Pricing Cards + Comparison Matrix */}
-      <SubscriptionPlansSection />
+      {/* Read-Only Plan Comparison + Direct Checkout */}
+      <CampusSubscriptionCheckout />
     </div>
   );
 }

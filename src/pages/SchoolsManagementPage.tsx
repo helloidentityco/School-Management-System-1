@@ -125,11 +125,13 @@ function SuperAdminSchoolsConsole() {
       (sum, s) => sum + getEffectiveMonthlyFee(s, plans),
       0
     );
-    const totalCollected = tenantPayments.reduce((sum, p) => sum + p.amount, 0);
+    const paidPayments = tenantPayments.filter((p) => p.status === 'Paid');
+    const totalCollected = paidPayments.reduce((sum, p) => sum + p.amount, 0);
 
     return {
       mrr,
       totalCollected,
+      paidSettlementsCount: paidPayments.length,
       activePaidCount: activePaid.length,
       activeTrialsCount: activeTrials.length,
       expiredOrSuspendedCount: expiredOrSuspended.length,
@@ -316,7 +318,7 @@ function SuperAdminSchoolsConsole() {
             {formatPKR(billingKpis.totalCollected)}
           </p>
           <p className="mt-1 text-[11px] text-slate-500">
-            {formatNumber(tenantPayments.length)} recorded settlements
+            {formatNumber(billingKpis.paidSettlementsCount)} approved paid settlements
           </p>
         </div>
 
