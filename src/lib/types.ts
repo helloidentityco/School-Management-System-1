@@ -1,0 +1,2736 @@
+export type UserRole =
+  | 'SUPER_ADMIN'
+  | 'SCHOOL_ADMIN'
+  | 'STAFF_ADMIN'
+  | 'TEACHER'
+  | 'STUDENT_PARENT';
+
+/** Returns true ONLY for Principal / School Owner (SCHOOL_ADMIN) and Super Admin — strictly controls Salary, Student Fees, and Fee Slips. */
+export function canViewFinancials(role: UserRole): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
+}
+
+/** Returns true for roles with campus operations/administrative privileges (Super Admin, Principal / School Admin, and Hired Admin Staff). */
+export function isAdminRole(role: UserRole): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'STAFF_ADMIN';
+}
+
+/** Returns true ONLY for roles permitted to add or manage campus class sections (SUPER_ADMIN, SCHOOL_ADMIN, STAFF_ADMIN). */
+export function canManageSections(role: UserRole): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'STAFF_ADMIN';
+}
+
+/** Returns true ONLY for roles permitted to add or remove HR staff roles (SUPER_ADMIN, SCHOOL_ADMIN, STAFF_ADMIN). */
+export function canManageStaffRoles(role: UserRole): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'STAFF_ADMIN';
+}
+
+/** Returns true ONLY for Principal / School Admin and Super Admin — excludes STAFF_ADMIN & STUDENT_PARENT. */
+export function canManageLessonPlans(role: UserRole): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
+}
+
+/** Returns true ONLY for roles permitted to author/create/update lesson plans (SUPER_ADMIN, SCHOOL_ADMIN, TEACHER). */
+export function canCreateLessonPlans(role: UserRole): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'TEACHER';
+}
+
+export const DEFAULT_DEMO_PASSWORD = 'demo123';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  /** `null` for platform-wide SUPER_ADMIN; assigned campus ID for tenant roles */
+  schoolId: string | null;
+  /** Linked HR staff record ID when user is a campus staff member / teacher */
+  staffId?: string;
+  /** Linked student record ID when `role === 'STUDENT_PARENT'` */
+  studentId?: string;
+  isDemoMaster?: boolean;
+}
+
+export interface AuthAccount extends AuthUser {
+  password: string;
+  demoLabel?: string;
+  demoDescription?: string;
+  featuredOnLogin?: boolean;
+}
+
+export type SubscriptionStatus = 'trial' | 'active' | 'expired';
+
+export type BillingCycle = 'monthly' | 'yearly';
+
+export type PlatformModuleId =
+  | 'students'
+  | 'student-attendance'
+  | 'marks'
+  | 'homework'
+  | 'lesson-plans'
+  | 'calendar'
+  | 'hr'
+  | 'employee-attendance'
+  | 'leaves'
+  | 'branches'
+  | 'website';
+
+export type PlatformModuleGroup =
+  | 'Academics & Portal'
+  | 'HR & Operations'
+  | 'Governance & Website';
+
+export interface PlatformModuleMeta {
+  id: PlatformModuleId;
+  label: string;
+  description: string;
+  group: PlatformModuleGroup;
+  alwaysUnlocked?: boolean;
+}
+
+export const PLATFORM_MODULES: PlatformModuleMeta[] = [
+  {
+    id: 'students',
+    label: 'Student Directory & Enrollment',
+    description: 'Admission profiles, student portal credentials & capacity tracking',
+    group: 'Academics & Portal',
+    alwaysUnlocked: true,
+  },
+  {
+    id: 'student-attendance',
+    label: 'Student Attendance',
+    description: 'Daily section roll calls, late/leave logs & student portal sync',
+    group: 'Academics & Portal',
+    alwaysUnlocked: true,
+  },
+  {
+    id: 'marks',
+    label: 'Marks & Gradebook',
+    description: 'Exam scoring sheets, grade computation & published report cards',
+    group: 'Academics & Portal',
+  },
+  {
+    id: 'homework',
+    label: 'Homework & Assignments',
+    description: 'Worksheet publishing, due-date tracking & completion toggles',
+    group: 'Academics & Portal',
+  },
+  {
+    id: 'lesson-plans',
+    label: 'Lesson Plans & Syllabus',
+    description: 'Weekly teacher pacing plans and principal review notes',
+    group: 'Academics & Portal',
+  },
+  {
+    id: 'calendar',
+    label: 'Yearly Academic Calendar',
+    description: 'Term schedules, exam windows, holidays & PTM announcements',
+    group: 'Academics & Portal',
+  },
+  {
+    id: 'hr',
+    label: 'HR & Staff Directory',
+    description: 'Faculty onboarding, departments, roles & portal login provisioning',
+    group: 'HR & Operations',
+    alwaysUnlocked: true,
+  },
+  {
+    id: 'employee-attendance',
+    label: 'Employee Attendance',
+    description: 'Daily faculty check-in sheets and half-day/leave status sync',
+    group: 'HR & Operations',
+  },
+  {
+    id: 'leaves',
+    label: 'Leave Approvals & Requests',
+    description: 'Employee & student leave applications with quota deductions',
+    group: 'HR & Operations',
+  },
+  {
+    id: 'branches',
+    label: 'Multi-Branch Management (Level 2)',
+    description: 'Provision and oversee Level 2 Branch Campuses under Main School',
+    group: 'Governance & Website',
+  },
+  {
+    id: 'website',
+    label: 'Full Website & Custom Portal Access',
+    description: 'Branded campus portal landing pages and extended parent/student tools',
+    group: 'Governance & Website',
+  },
+];
+
+export type ModuleOverrideState = 'default' | 'enabled' | 'disabled';
+
+export type TenantPaymentMethod = 'Bank Transfer' | 'Cash' | 'Card / Online' | 'Cheque';
+
+export interface TenantPaymentRecord {
+  id: string;
+  schoolId: string;
+  paidDate: string; // YYYY-MM-DD
+  periodLabel: string;
+  amount: number;
+  method: TenantPaymentMethod;
+  referenceNo: string;
+  notes: string;
+  status: 'Paid';
+}
+
+export interface RecordTenantPaymentInput {
+  schoolId: string;
+  amount: number;
+  method: TenantPaymentMethod;
+  referenceNo: string;
+  periodLabel: string;
+  notes: string;
+  paidDate?: string;
+}
+
+export interface UpdateTenantControlsInput {
+  planId: string;
+  customMonthlyFee: number | null;
+  subscriptionStatus: SubscriptionStatus;
+  isActive: boolean;
+  auditNote?: string;
+}
+
+export interface SchoolStats {
+  studentsCount: number;
+  staffCount: number;
+  classesCount: number;
+}
+
+export interface School {
+  id: string;
+  name: string;
+  code: string;
+  city: string;
+  /**
+   * Strict 2-level hierarchy:
+   * - `null` => Level 1 Main School (allowed to create/own branches)
+   * - `string` => Level 2 Branch Campus linked to a Main School (cannot create sub-branches)
+   */
+  parentSchoolId: string | null;
+  adminName: string;
+  adminEmail: string;
+  phone: string;
+  trialStartsAt: string; // ISO timestamp
+  trialEndsAt: string; // ISO timestamp (+7 days default)
+  subscriptionStatus: SubscriptionStatus;
+  planId?: string;
+  planName: string;
+  billingCycle?: BillingCycle;
+  customMonthlyFee?: number | null;
+  auditNote?: string;
+  moduleOverrides?: Partial<Record<PlatformModuleId, ModuleOverrideState>>;
+  isActive: boolean;
+  stats: SchoolStats;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  code: string;
+  name: string;
+  audience: string;
+  description: string;
+  monthlyPrice: number;
+  yearlyMonthlyPrice: number; // per month when billed yearly (20% savings)
+  trialDays: number;
+  maxStudents: number | null;
+  maxStaff: number | null;
+  maxBranches: number | null;
+  maxStudentsLabel: string;
+  maxStaffLabel: string;
+  branchAllowanceLabel: string;
+  multiBranchEnabled: boolean;
+  fullWebsiteAccess: boolean;
+  isActive: boolean;
+  recommended?: boolean;
+  includedModules: PlatformModuleId[];
+  features: string[];
+}
+
+export interface PlanEditorInput {
+  code: string;
+  name: string;
+  audience: string;
+  description: string;
+  monthlyPrice: number;
+  trialDays: number;
+  maxStudents: number | null;
+  maxStaff: number | null;
+  maxBranches: number | null;
+  multiBranchEnabled: boolean;
+  fullWebsiteAccess: boolean;
+  isActive: boolean;
+  recommended: boolean;
+  includedModules: PlatformModuleId[];
+  features: string[];
+}
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
+  {
+    id: 'starter',
+    code: 'SINGLE-CAMPUS',
+    name: 'Single Campus',
+    audience: 'For standalone academies',
+    description: 'Essential academic operations, student/employee attendance, and HR directory for a single school.',
+    monthlyPrice: 15000,
+    yearlyMonthlyPrice: 12000,
+    trialDays: 7,
+    maxStudents: 500,
+    maxStaff: 40,
+    maxBranches: 0,
+    maxStudentsLabel: 'Up to 500',
+    maxStaffLabel: 'Up to 40',
+    branchAllowanceLabel: 'Single Campus Only — 0 Branches',
+    multiBranchEnabled: false,
+    fullWebsiteAccess: false,
+    isActive: true,
+    includedModules: [
+      'students',
+      'student-attendance',
+      'marks',
+      'homework',
+      'calendar',
+      'hr',
+      'employee-attendance',
+    ],
+    features: [
+      'Student & employee daily attendance',
+      'Marks gradebook & homework publishing',
+      'Yearly academic calendar & holidays',
+      'Core HR staff directory & profiles',
+    ],
+  },
+  {
+    id: 'growth',
+    code: 'GROWTH-CAMPUS',
+    name: 'Growth Campus',
+    audience: 'For expanding high-capacity campuses',
+    description: 'Complete HR leave workflows, lesson plan audits, and expanded seat capacity.',
+    monthlyPrice: 35000,
+    yearlyMonthlyPrice: 28000,
+    trialDays: 7,
+    maxStudents: 1500,
+    maxStaff: 150,
+    maxBranches: 0,
+    maxStudentsLabel: 'Up to 1,500',
+    maxStaffLabel: 'Up to 150',
+    branchAllowanceLabel: 'Single Campus Only — 0 Branches',
+    multiBranchEnabled: false,
+    fullWebsiteAccess: false,
+    isActive: true,
+    recommended: true,
+    includedModules: [
+      'students',
+      'student-attendance',
+      'marks',
+      'homework',
+      'lesson-plans',
+      'calendar',
+      'hr',
+      'employee-attendance',
+      'leaves',
+    ],
+    features: [
+      'Everything in Single Campus plan',
+      'Up to 1,500 students & 150 staff seats',
+      'Staff & student leave approval workflows',
+      'Lesson plans & syllabus coverage audits',
+    ],
+  },
+  {
+    id: 'enterprise',
+    code: 'PREMIUM-MULTI-BRANCH',
+    name: 'Premium Multi-Branch',
+    audience: 'For multi-campus school networks',
+    description: 'Unlimited campuses under strict 2-level governance with full website access and consolidated HR.',
+    monthlyPrice: 75000,
+    yearlyMonthlyPrice: 60000,
+    trialDays: 7,
+    maxStudents: null,
+    maxStaff: null,
+    maxBranches: null,
+    maxStudentsLabel: 'Unlimited',
+    maxStaffLabel: 'Unlimited',
+    branchAllowanceLabel: 'Multi-Branch Enabled (Unlimited Level 2)',
+    multiBranchEnabled: true,
+    fullWebsiteAccess: true,
+    isActive: true,
+    includedModules: [
+      'students',
+      'student-attendance',
+      'marks',
+      'homework',
+      'lesson-plans',
+      'calendar',
+      'hr',
+      'employee-attendance',
+      'leaves',
+      'branches',
+      'website',
+    ],
+    features: [
+      'Everything in Growth Campus plan',
+      'Unlimited Level 2 Branch Campuses',
+      'Full website & custom portal access',
+      'Unlimited students & HR staff seats',
+      'Audit-ready term & cross-campus oversight',
+    ],
+  },
+];
+
+export interface LinkedChild {
+  id: string;
+  fullName: string;
+  rollNumber: string;
+  grade: string;
+  section: string;
+  schoolId: string;
+  parentName?: string;
+  attendanceRate: number;
+  averageGrade: string;
+  pendingHomeworkCount: number;
+  upcomingExam: string;
+  classTeacher: string;
+}
+
+export interface LinkChildInput {
+  /** Optional existing StudentRecord id when linking a pre-enrolled student */
+  existingStudentId?: string;
+  fullName: string;
+  rollNumber: string;
+  schoolId: string;
+  grade: string;
+  section: string;
+  parentName: string;
+}
+
+export interface TeacherClassSlot {
+  id: string;
+  time: string;
+  subject: string;
+  gradeSection: string;
+  room: string;
+  studentsCount: number;
+  attendanceMarked: boolean;
+}
+
+export interface LeavePreviewItem {
+  id: string;
+  applicantName: string;
+  roleLabel: string;
+  leaveType: string;
+  dateRange: string;
+  days: number;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface AcademicEventItem {
+  id: string;
+  title: string;
+  dateLabel: string;
+  category: 'Exam' | 'Holiday' | 'Parent Meeting' | 'Faculty';
+}
+
+export interface HomeworkPreviewItem {
+  id: string;
+  subject: string;
+  title: string;
+  dueDate: string;
+  status: 'pending' | 'submitted' | 'graded';
+  score?: string;
+}
+
+export interface RegisterSchoolInput {
+  name: string;
+  code: string;
+  city: string;
+  adminName: string;
+  adminEmail: string;
+  phone: string;
+  password?: string;
+}
+
+export interface AddBranchInput {
+  parentSchoolId: string;
+  name: string;
+  code: string;
+  city: string;
+  adminName: string;
+  adminEmail: string;
+  phone: string;
+  adminPassword?: string;
+}
+
+export interface CountdownParts {
+  isExpired: boolean;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  daysLeftCeil: number;
+  formatted: string;
+}
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  description: string;
+  variant: 'success' | 'info' | 'warning';
+}
+
+/**
+ * STRICT 2-LEVEL BRANCH RULE:
+ * Only a Main School (`parentSchoolId === null`) can create or own Branches.
+ * A Branch (`parentSchoolId !== null`) can NEVER create sub-branches.
+ */
+export function canCreateBranch(school: School | null | undefined): boolean {
+  if (!school) return false;
+  return school.parentSchoolId === null;
+}
+
+export function isMainSchool(school: School | null | undefined): boolean {
+  return canCreateBranch(school);
+}
+
+export function getChildBranches(schools: School[], mainSchoolId: string): School[] {
+  return schools.filter((s) => s.parentSchoolId === mainSchoolId);
+}
+
+export function getParentSchool(schools: School[], school: School | null | undefined): School | null {
+  if (!school || !school.parentSchoolId) return null;
+  return schools.find((s) => s.id === school.parentSchoolId) ?? null;
+}
+
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
+export function formatPKR(amount: number, compact = false): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  if (compact) {
+    const abs = Math.abs(safe);
+    if (abs >= 1_000_000) {
+      return `PKR ${(safe / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+    }
+    if (abs >= 10_000) {
+      return `PKR ${(safe / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+    }
+  }
+  return `PKR ${safe.toLocaleString('en-US')}`;
+}
+
+export function getTrialDaysRemaining(trialEndsAt: string, nowMs: number = Date.now()): number {
+  const diffMs = new Date(trialEndsAt).getTime() - nowMs;
+  return Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+}
+
+export function getCountdownParts(trialEndsAt: string, nowMs: number = Date.now()): CountdownParts {
+  const diffMs = new Date(trialEndsAt).getTime() - nowMs;
+  if (diffMs <= 0) {
+    return {
+      isExpired: true,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      daysLeftCeil: 0,
+      formatted: '00d : 00h : 00m : 00s',
+    };
+  }
+
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const daysLeftCeil = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    isExpired: false,
+    days,
+    hours,
+    minutes,
+    seconds,
+    daysLeftCeil,
+    formatted: `${pad(days)}d : ${pad(hours)}h : ${pad(minutes)}m : ${pad(seconds)}s`,
+  };
+}
+
+export function formatShortDate(isoDate: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date(isoDate));
+}
+
+export function slugifySchoolCode(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 32);
+}
+
+export const ROLE_META: Record<
+  UserRole,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    personaName: string;
+    personaTitle: string;
+  }
+> = {
+  SUPER_ADMIN: {
+    label: 'Super Admin',
+    shortLabel: 'Super Admin',
+    description: 'Complete A-to-Z platform & campus access across schools, branches, academics, HR, finance, and transport.',
+    personaName: 'Salman Farooq',
+    personaTitle: 'Platform Owner',
+  },
+  SCHOOL_ADMIN: {
+    label: 'Principal / School Admin',
+    shortLabel: 'Principal / School Admin',
+    description: 'School owner & campus leadership — manages staff, students, attendance, fee vouchers, salaries, leaves, and branches.',
+    personaName: 'Dr. Ayesha Siddiqui',
+    personaTitle: 'Principal / School Owner',
+  },
+  STAFF_ADMIN: {
+    label: 'Admin Staff',
+    shortLabel: 'Admin Staff',
+    description: 'Campus office operations — manages student admissions, HR directory, attendance, leaves, and transport without financial access.',
+    personaName: 'Faisal Nadeem',
+    personaTitle: 'Campus Office Admin',
+  },
+  TEACHER: {
+    label: 'Teacher',
+    shortLabel: 'Teacher',
+    description: 'Daily student attendance, marks uploading, homework, and lesson plans.',
+    personaName: 'Bilal Mahmood',
+    personaTitle: 'Senior Mathematics Faculty',
+  },
+  STUDENT_PARENT: {
+    label: 'Student',
+    shortLabel: 'Student',
+    description: 'Individual student attendance, published marks, homework, and leave requests.',
+    personaName: 'Zainab Tariq',
+    personaTitle: 'Student Portal Account',
+  },
+};
+
+export function getSystemRoleDisplayLabel(role: UserRole): string {
+  switch (role) {
+    case 'SCHOOL_ADMIN':
+      return 'Principal';
+    case 'STAFF_ADMIN':
+      return 'Admin Staff';
+    case 'TEACHER':
+      return 'Teacher';
+    case 'STUDENT_PARENT':
+      return 'Parent';
+    case 'SUPER_ADMIN':
+      return 'Super Admin';
+    default:
+      return 'Staff';
+  }
+}
+
+export function getUserDisplayRoleLabel(params: {
+  role: UserRole;
+  staffMember?: Pick<StaffMember, 'roleTitle'> | null;
+}): string {
+  const hrRole = params.staffMember?.roleTitle?.trim();
+  if (hrRole) {
+    return normalizeStaffRoleName(hrRole) || hrRole;
+  }
+  return getSystemRoleDisplayLabel(params.role);
+}
+
+/* ============================================================================
+ * PHASE 3: HR, ATTENDANCE & LEAVE MANAGEMENT TYPES
+ * ========================================================================== */
+
+export type StaffRoleTitle = string;
+
+export const DEFAULT_STAFF_ROLES = [
+  'Teacher',
+  'Admin Staff',
+  'Coordinator',
+  'Accountant',
+  'Support',
+] as const;
+
+/** Core system roles whose portal authentication & teacher-class logic depend on exact role semantics. */
+export const PROTECTED_SYSTEM_STAFF_ROLES = ['Teacher', 'Admin Staff'] as const;
+
+export type StaffRolesBySchool = Record<string, string[]>;
+
+export interface AddStaffRoleResult {
+  ok: boolean;
+  roleName?: string;
+  error?: string;
+}
+
+export interface RemoveStaffRoleResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Normalizes an HR / staff role name cleanly to Title Case while preserving short uppercase acronyms
+ * (e.g., "office boy" -> "Office Boy", "it coordinator" -> "IT Coordinator", "watch-man" -> "Watch-Man").
+ */
+export function normalizeStaffRoleName(raw: string): string {
+  const cleaned = (raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+
+  const formatSegment = (segment: string): string => {
+    if (!segment) return '';
+    if (segment.length >= 2 && segment.length <= 4 && segment === segment.toUpperCase() && /^[A-Z]+$/.test(segment)) {
+      return segment;
+    }
+    const lower = segment.toLowerCase();
+    if (lower === 'it' || lower === 'hr' || lower === 'pt' || lower === 'pe' || lower === 'vp') {
+      return lower.toUpperCase();
+    }
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  };
+
+  return cleaned
+    .split(' ')
+    .map((word) => word.split('-').map(formatSegment).join('-'))
+    .join(' ');
+}
+
+export function isProtectedStaffRole(roleName: string): boolean {
+  const lower = normalizeStaffRoleName(roleName).toLowerCase();
+  return PROTECTED_SYSTEM_STAFF_ROLES.some((core) => core.toLowerCase() === lower);
+}
+
+/**
+ * Deduplicates staff role labels case-insensitively and sorts:
+ * Default EduCore roles in canonical order first, followed by custom campus roles alphabetically.
+ */
+export function sortStaffRoleLabels(roles: string[]): string[] {
+  const deduped = new Map<string, string>();
+  for (const raw of roles) {
+    if (typeof raw !== 'string') continue;
+    const normalized = normalizeStaffRoleName(raw);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (!deduped.has(key)) {
+      deduped.set(key, normalized);
+    }
+  }
+
+  const defaultOrder = new Map<string, number>(
+    DEFAULT_STAFF_ROLES.map((role, index) => [role.toLowerCase(), index])
+  );
+
+  return Array.from(deduped.values()).sort((a, b) => {
+    const idxA = defaultOrder.get(a.toLowerCase());
+    const idxB = defaultOrder.get(b.toLowerCase());
+    if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+    if (idxA !== undefined) return -1;
+    if (idxB !== undefined) return 1;
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  });
+}
+
+export type StaffStatus = 'Active' | 'On Leave';
+
+export interface StaffLeaveBalance {
+  casual: number;
+  sick: number;
+  annual: number;
+}
+
+export interface StaffMember {
+  id: string;
+  schoolId: string;
+  name: string;
+  email: string;
+  phone: string;
+  roleTitle: StaffRoleTitle;
+  department: string;
+  joiningDate: string; // YYYY-MM-DD
+  status: StaffStatus;
+  /** Principal/Admin-only monthly salary in PKR (never exposed to TEACHER role UI) */
+  monthlySalary: number;
+  leaveBalance: StaffLeaveBalance;
+  /** Canonical EduCore classes assigned to this teacher (1, 2, or more) */
+  assignedClasses: string[];
+  /** Optional section scope (e.g., ['Section A', 'Section B']). Empty/undefined = all sections of assignedClasses */
+  assignedSections?: string[];
+  /** Legacy flag used during hydration cleanup to exclude auto-seeded Principal / School Owner records */
+  isSchoolOwner?: boolean;
+}
+
+export interface AddStaffInput {
+  schoolId: string;
+  name: string;
+  email: string;
+  phone: string;
+  roleTitle: StaffRoleTitle;
+  department: string;
+  joiningDate: string;
+  monthlySalary: number;
+  leaveBalance: StaffLeaveBalance;
+  password?: string;
+  assignedClasses?: string[];
+  assignedSections?: string[];
+}
+
+export interface UpdateStaffInput {
+  name: string;
+  phone: string;
+  roleTitle: StaffRoleTitle;
+  department: string;
+  status: StaffStatus;
+  monthlySalary?: number;
+  leaveBalance: StaffLeaveBalance;
+}
+
+/** Safe fallback default monthly salary (PKR) for legacy localStorage staff records or newly added custom roles. */
+export function getDefaultStaffSalary(roleTitle: StaffRoleTitle): number {
+  const normalized = normalizeStaffRoleName(roleTitle).toLowerCase();
+  switch (normalized) {
+    case 'coordinator':
+      return 55000;
+    case 'accountant':
+      return 50000;
+    case 'teacher':
+      return 45000;
+    case 'admin staff':
+      return 42000;
+    case 'librarian':
+    case 'lab assistant':
+      return 38000;
+    case 'clerk':
+      return 35000;
+    case 'support':
+      return 32000;
+    case 'watchman':
+    case 'guard':
+    case 'security guard':
+    case 'office boy':
+      return 30000;
+    default:
+      return 35000;
+  }
+}
+
+/**
+ * Returns true when a staff record represents a legacy auto-generated
+ * Principal / School Owner (SCHOOL_ADMIN) rather than a genuine hired employee.
+ */
+export function isPrincipalOwnerStaffRecord(
+  member: Pick<StaffMember, 'id' | 'email' | 'roleTitle' | 'department' | 'isSchoolOwner'>,
+  schools: Pick<School, 'adminEmail'>[],
+  authAccounts: Pick<AuthAccount, 'id' | 'email' | 'role'>[]
+): boolean {
+  if (member.isSchoolOwner) return true;
+
+  const id = (member.id || '').trim();
+  if (id.startsWith('stf-admin-') || id.startsWith('stf-br-')) {
+    return true;
+  }
+
+  const email = (member.email || '').trim().toLowerCase();
+  if (!email) return false;
+
+  // Any email registered as a Main School or Branch Campus Principal / Owner
+  if (schools.some((s) => (s.adminEmail || '').trim().toLowerCase() === email)) {
+    return true;
+  }
+
+  // Any non-hired SCHOOL_ADMIN auth account (excludes employees hired via addStaffMember whose ids start with usr-stf-)
+  if (
+    authAccounts.some(
+      (acc) =>
+        acc.role === 'SCHOOL_ADMIN' &&
+        !acc.id.startsWith('usr-stf-') &&
+        (acc.email || '').trim().toLowerCase() === email
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export interface SaveStudentAttendanceResult {
+  ok: boolean;
+  savedCount: number;
+  blockedCount: number;
+  error?: string;
+}
+
+export type StudentGender = 'Male' | 'Female' | 'Other';
+
+export const EARLY_YEARS_CLASS_OPTIONS = [
+  'Playgroup',
+  'Nursery',
+  'Preschool',
+  'Prep',
+] as const;
+
+export const PRIMARY_CLASS_OPTIONS = [
+  'Class 1',
+  'Class 2',
+  'Class 3',
+  'Class 4',
+  'Class 5',
+] as const;
+
+export const MIDDLE_CLASS_OPTIONS = [
+  'Class 6',
+  'Class 7',
+  'Class 8',
+] as const;
+
+export const SECONDARY_CLASS_OPTIONS = [
+  'Class 9',
+  'Class 10',
+] as const;
+
+export const CANONICAL_CLASSES = [
+  'Playgroup',
+  'Nursery',
+  'Preschool',
+  'Prep',
+  'Class 1',
+  'Class 2',
+  'Class 3',
+  'Class 4',
+  'Class 5',
+  'Class 6',
+  'Class 7',
+  'Class 8',
+  'Class 9',
+  'Class 10',
+] as const;
+
+export const ALL_CLASS_OPTIONS = CANONICAL_CLASSES;
+
+export type ClassOption = (typeof CANONICAL_CLASSES)[number];
+
+export interface ClassOptionGroup {
+  label: string;
+  options: readonly ClassOption[];
+}
+
+export const CLASS_OPTION_GROUPS: readonly ClassOptionGroup[] = [
+  {
+    label: 'Early Years',
+    options: EARLY_YEARS_CLASS_OPTIONS,
+  },
+  {
+    label: 'Primary (Class 1 – Class 5)',
+    options: PRIMARY_CLASS_OPTIONS,
+  },
+  {
+    label: 'Middle (Class 6 – Class 8)',
+    options: MIDDLE_CLASS_OPTIONS,
+  },
+  {
+    label: 'Secondary (Class 9 – Class 10)',
+    options: SECONDARY_CLASS_OPTIONS,
+  },
+] as const;
+
+export const DEFAULT_CLASS_OPTION: ClassOption = 'Class 7';
+
+/**
+ * Universal normalizer mapping any legacy Grade/Class label (e.g. "Grade 1"–"Grade 10",
+ * "Classes 1–5 (Primary)", "Classes 6–8 (Middle)", "Classes 9–10 (Matric / Secondary)",
+ * "KG", "Montessori") into an individual canonical EduCore ClassOption ("Playgroup"–"Class 10").
+ */
+export function normalizeClassLabel(rawClass?: string | null): ClassOption {
+  const cleaned = (rawClass ?? '').trim();
+  if (!cleaned) return DEFAULT_CLASS_OPTION;
+
+  const exact = CANONICAL_CLASSES.find(
+    (opt) => opt.toLowerCase() === cleaned.toLowerCase()
+  );
+  if (exact) return exact;
+
+  const lower = cleaned.toLowerCase();
+
+  if (lower.includes('playgroup') || lower === 'pg' || lower === 'play group') {
+    return 'Playgroup';
+  }
+  if (lower.includes('nursery')) {
+    return 'Nursery';
+  }
+  if (
+    lower.includes('preschool') ||
+    lower.includes('pre-school') ||
+    lower.includes('pre school')
+  ) {
+    return 'Preschool';
+  }
+  if (
+    lower === 'prep' ||
+    lower.startsWith('prep ') ||
+    lower === 'kg' ||
+    lower.includes('kg-') ||
+    lower.includes('kindergarten') ||
+    lower.includes('montessori')
+  ) {
+    return 'Prep';
+  }
+
+  // Backward-compatible migration for legacy grouped ranges
+  if (lower.includes('primary') || lower.includes('1–5') || lower.includes('1-5')) {
+    return 'Class 3';
+  }
+  if (lower.includes('middle') || lower.includes('6–8') || lower.includes('6-8')) {
+    return 'Class 7';
+  }
+  if (
+    lower.includes('matric') ||
+    lower.includes('secondary') ||
+    lower.includes('9–10') ||
+    lower.includes('9-10')
+  ) {
+    return 'Class 9';
+  }
+
+  const numMatch = lower.match(/\b(?:grade|class|std|standard)?\s*(\d{1,2})\b/);
+  if (numMatch) {
+    const num = parseInt(numMatch[1], 10);
+    if (num >= 1 && num <= 10) return `Class ${num}` as ClassOption;
+    if (num >= 11 && num <= 12) return 'Class 10';
+  }
+
+  return DEFAULT_CLASS_OPTION;
+}
+
+/**
+ * Replaces embedded legacy "Grade 1"–"Grade 10" or legacy grouped range strings in metadata
+ * (e.g. leave applicantMeta or demo labels) with their individual canonical class label.
+ */
+export function normalizeLegacyGradeText(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/Classes\s*1[–-]5\s*\(Primary\)/gi, 'Class 3')
+    .replace(/Classes\s*6[–-]8\s*\(Middle\)/gi, 'Class 7')
+    .replace(/Classes\s*9[–-]10\s*\(Matric\s*\/\s*Secondary\)/gi, 'Class 9')
+    .replace(/\bGrade\s*(\d{1,2})\b/gi, (match) => normalizeClassLabel(match));
+}
+
+/** Backward-compatible alias pointing to the canonical EduCore class list */
+export const STUDENT_GRADE_OPTIONS: string[] = [...CANONICAL_CLASSES];
+
+export const DEFAULT_CLASS_SECTIONS = ['Section A', 'Section B', 'Section C'] as const;
+/** @deprecated Use dynamic campus class sections from TenantContext (`getSectionsForClass`) */
+export const CANONICAL_SECTIONS = DEFAULT_CLASS_SECTIONS;
+/** @deprecated Use dynamic campus class sections from TenantContext (`getSectionsForClass`) */
+export const STUDENT_SECTION_OPTIONS: string[] = [...DEFAULT_CLASS_SECTIONS];
+/** @deprecated Use dynamic campus class sections from TenantContext (`getSectionsForClass`) */
+export const STANDARD_SECTIONS: readonly string[] = DEFAULT_CLASS_SECTIONS;
+
+export type ClassSectionsMap = Record<string, string[]>;
+export type ClassSectionsBySchool = Record<string, ClassSectionsMap>;
+
+export interface AddClassSectionResult {
+  ok: boolean;
+  normalizedName?: string;
+  error?: string;
+}
+
+export interface RemoveClassSectionResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Normalizes a section name:
+ * - "d" or "section d" -> "Section D"
+ * - "section blue" -> "Section Blue"
+ * - "Girls Section" -> "Girls Section"
+ */
+export function normalizeSectionName(raw: string): string {
+  const cleaned = (raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+
+  if (/^[A-Za-z]$/.test(cleaned)) {
+    return `Section ${cleaned.toUpperCase()}`;
+  }
+
+  const singleLetterMatch = cleaned.match(/^section\s+([A-Za-z])$/i);
+  if (singleLetterMatch) {
+    return `Section ${singleLetterMatch[1].toUpperCase()}`;
+  }
+
+  const sectionPrefixMatch = cleaned.match(/^section\s+(.+)$/i);
+  if (sectionPrefixMatch) {
+    const rest = sectionPrefixMatch[1].trim();
+    if (!rest) return '';
+    return `Section ${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+  }
+
+  return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;
+}
+
+/**
+ * Sorts dynamic section labels cleanly:
+ * Standard letter sections ("Section A" .. "Section Z") first in A-Z order,
+ * followed by named/custom sections in natural alphabetical order, deduplicated case-insensitively.
+ */
+export function sortSectionLabels(sections: string[]): string[] {
+  const deduped = new Map<string, string>();
+  for (const raw of sections) {
+    if (typeof raw !== 'string') continue;
+    const normalized = normalizeSectionName(raw);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (!deduped.has(key)) {
+      deduped.set(key, normalized);
+    }
+  }
+
+  return Array.from(deduped.values()).sort((a, b) => {
+    const matchA = a.match(/^Section\s+([A-Z])$/);
+    const matchB = b.match(/^Section\s+([A-Z])$/);
+    if (matchA && matchB) {
+      return matchA[1].localeCompare(matchB[1]);
+    }
+    if (matchA) return -1;
+    if (matchB) return 1;
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  });
+}
+
+/**
+ * Suggests the next sequential alphabetical section name (e.g., "Section D") for quick creation.
+ */
+export function suggestNextSectionName(existingSections: string[]): string {
+  const existingSet = new Set(
+    existingSections
+      .map((s) => normalizeSectionName(s).toLowerCase())
+      .filter(Boolean)
+  );
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (let i = 0; i < alphabet.length; i += 1) {
+    const candidate = `Section ${alphabet[i]}`;
+    if (!existingSet.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `Section ${existingSections.length + 1}`;
+}
+
+/**
+ * Deduplicates and normalizes a list of assigned class names into canonical EduCore order.
+ */
+export function normalizeAssignedClasses(classes?: string[] | null): ClassOption[] {
+  if (!Array.isArray(classes) || classes.length === 0) return [];
+  const normalizedSet = new Set<ClassOption>();
+  for (const raw of classes) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    normalizedSet.add(normalizeClassLabel(raw));
+  }
+  return ALL_CLASS_OPTIONS.filter((opt) => normalizedSet.has(opt));
+}
+
+/**
+ * Deduplicates and normalizes optional assigned sections while preserving ALL dynamic/custom sections.
+ */
+export function normalizeAssignedSections(sections?: string[] | null): string[] {
+  if (!Array.isArray(sections) || sections.length === 0) return [];
+  return sortSectionLabels(sections);
+}
+
+/**
+ * Verifies whether a student falls within a teacher's assigned campus, class(es),
+ * and optional assigned section(s).
+ */
+export function isStudentAssignedToTeacher(
+  student: Pick<StudentRecord, 'schoolId' | 'className' | 'section'>,
+  teacher: Pick<StaffMember, 'schoolId' | 'assignedClasses' | 'assignedSections'> | null | undefined
+): boolean {
+  if (!teacher) return false;
+  if (student.schoolId !== teacher.schoolId) return false;
+  const assignedClasses = normalizeAssignedClasses(teacher.assignedClasses);
+  if (assignedClasses.length === 0) return false;
+  const stuClass = normalizeClassLabel(student.className);
+  if (!assignedClasses.includes(stuClass)) return false;
+  const assignedSections = normalizeAssignedSections(teacher.assignedSections);
+  if (assignedSections.length > 0) {
+    const stuSectionLower = normalizeSectionName(student.section).toLowerCase();
+    if (!assignedSections.some((sec) => sec.toLowerCase() === stuSectionLower)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export interface StudentRecord {
+  id: string;
+  schoolId: string;
+  admissionNo: string;
+  name: string;
+  className: string;
+  section: string;
+  /** Mandatory Father Name (synced with legacy parentName for backward compatibility) */
+  fatherName?: string;
+  /** Mandatory Mother Name on enrollment */
+  motherName?: string;
+  /** Optional Guardian Name */
+  guardianName?: string;
+  /** Optional Guardian Email */
+  guardianEmail?: string;
+  /** Legacy compatibility field mirrored from fatherName / guardianName */
+  parentName: string;
+  /** Legacy compatibility field mirrored from optional guardianEmail */
+  parentEmail: string;
+  loginId: string;
+  password: string;
+  phone?: string;
+  contactPhone?: string;
+  gender?: StudentGender;
+  photoUrl?: string;
+  /** Principal/Admin-only monthly tuition fee in PKR (never exposed to STUDENT_PARENT UI) */
+  monthlyFee: number;
+  /** Optional assigned transport van/driver ID (campus-scoped) */
+  assignedDriverId?: string | null;
+  admissionDate?: string; // YYYY-MM-DD
+  status: 'Active';
+}
+
+export interface AddStudentInput {
+  schoolId: string;
+  name: string;
+  admissionNo?: string;
+  className: string;
+  section: string;
+  fatherName: string;
+  motherName: string;
+  guardianName?: string;
+  guardianEmail?: string;
+  email?: string;
+  loginId: string;
+  password: string;
+  phone: string;
+  contactPhone?: string;
+  gender: StudentGender;
+  monthlyFee: number;
+  assignedDriverId?: string | null;
+  photoUrl?: string;
+  admissionDate?: string;
+}
+
+export interface UpdateStudentDetailsInput {
+  className?: string;
+  section?: string;
+  fatherName?: string;
+  motherName?: string;
+  guardianName?: string;
+  guardianEmail?: string;
+  phone?: string;
+  contactPhone?: string;
+  gender?: StudentGender;
+  monthlyFee?: number;
+  assignedDriverId?: string | null;
+  photoUrl?: string | null;
+}
+
+/** Returns student's Father Name with graceful fallback to legacy parentName/guardianName records. */
+export function getStudentFatherName(
+  student: Pick<StudentRecord, 'fatherName' | 'parentName' | 'guardianName'>
+): string {
+  return (
+    student.fatherName?.trim() ||
+    student.parentName?.trim() ||
+    student.guardianName?.trim() ||
+    'Not Provided'
+  );
+}
+
+/** Returns student's emergency contact phone with graceful fallback across contactPhone/phone. */
+export function getStudentContactPhone(
+  student: Pick<StudentRecord, 'contactPhone' | 'phone'>
+): string {
+  return student.contactPhone?.trim() || student.phone?.trim() || 'Not Provided';
+}
+
+/** Safe fallback default monthly tuition fee (PKR) for legacy localStorage student records. */
+export function getDefaultStudentMonthlyFee(className: string): number {
+  const normalized = normalizeClassLabel(className);
+  if (
+    normalized === 'Playgroup' ||
+    normalized === 'Nursery' ||
+    normalized === 'Preschool' ||
+    normalized === 'Prep'
+  ) {
+    return 7500;
+  }
+  if (
+    normalized === 'Class 1' ||
+    normalized === 'Class 2' ||
+    normalized === 'Class 3' ||
+    normalized === 'Class 4' ||
+    normalized === 'Class 5'
+  ) {
+    return 9500;
+  }
+  if (normalized === 'Class 6' || normalized === 'Class 7' || normalized === 'Class 8') {
+    return 12500;
+  }
+  return 14500;
+}
+
+export interface AddStudentResult {
+  ok: boolean;
+  student?: StudentRecord;
+  error?: string;
+  capReached?: boolean;
+  planLimit?: number;
+  currentCount?: number;
+}
+
+export interface PlanStudentCapacity {
+  limit: number | null;
+  planLabel: string;
+}
+
+/**
+ * Subscription plan student enrollment caps:
+ * - 7-Day Trial => Unlimited (`null`)
+ * - Dynamic match against `plans` list (if provided), falling back to legacy name matching.
+ */
+export function resolveSchoolPlan(
+  school: School,
+  plans: SubscriptionPlan[] = SUBSCRIPTION_PLANS
+): SubscriptionPlan | undefined {
+  if (school.planId) {
+    const byId = plans.find((p) => p.id === school.planId);
+    if (byId) return byId;
+  }
+  const normalized = (school.planName || '').toLowerCase();
+  const byName = plans.find((p) => p.name.toLowerCase() === normalized);
+  if (byName) return byName;
+
+  if (normalized.includes('starter') || normalized.includes('single')) {
+    return plans.find(
+      (p) => p.id === 'starter' || p.name.toLowerCase().includes('single')
+    );
+  }
+  if (normalized.includes('growth')) {
+    return plans.find(
+      (p) => p.id === 'growth' || p.name.toLowerCase().includes('growth')
+    );
+  }
+  if (normalized.includes('enterprise') || normalized.includes('premium') || normalized.includes('multi')) {
+    return plans.find(
+      (p) => p.id === 'enterprise' || p.name.toLowerCase().includes('multi')
+    );
+  }
+  return undefined;
+}
+
+export function getEffectiveMonthlyFee(
+  school: School,
+  plans: SubscriptionPlan[] = SUBSCRIPTION_PLANS
+): number {
+  if (typeof school.customMonthlyFee === 'number' && !Number.isNaN(school.customMonthlyFee)) {
+    return Math.max(0, school.customMonthlyFee);
+  }
+  const matchedPlan = resolveSchoolPlan(school, plans);
+  if (matchedPlan) {
+    return school.billingCycle === 'yearly'
+      ? matchedPlan.yearlyMonthlyPrice
+      : matchedPlan.monthlyPrice;
+  }
+  return 0;
+}
+
+export function getPlanStudentCap(
+  school: School,
+  plans: SubscriptionPlan[] = SUBSCRIPTION_PLANS
+): PlanStudentCapacity {
+  if (school.subscriptionStatus === 'trial') {
+    return { limit: null, planLabel: '7-Day Free Trial (Unlimited)' };
+  }
+  const matched = resolveSchoolPlan(school, plans);
+  if (matched) {
+    if (matched.maxStudents === null) {
+      return { limit: null, planLabel: `${matched.name} (Unlimited)` };
+    }
+    return {
+      limit: matched.maxStudents,
+      planLabel: `${matched.name} (${formatNumber(matched.maxStudents)} max)`,
+    };
+  }
+  const normalized = (school.planName || '').toLowerCase();
+  if (normalized.includes('starter') || normalized.includes('single')) {
+    return { limit: 500, planLabel: 'Single Campus (500 max)' };
+  }
+  if (normalized.includes('growth')) {
+    return { limit: 1500, planLabel: 'Growth Campus (1,500 max)' };
+  }
+  return { limit: null, planLabel: `${school.planName || 'Multi-Branch'} (Unlimited)` };
+}
+
+/**
+ * Generates a guaranteed globally unique Student ID / Roll Number across all
+ * students and linkedChildren (e.g., ADM-2026-0001). Never collides with any
+ * existing record across any campus.
+ */
+export function generateUniqueStudentRollNumber(
+  students: Pick<StudentRecord, 'admissionNo' | 'schoolId'>[],
+  linkedChildren: Pick<LinkedChild, 'rollNumber'>[] = [],
+  _schoolId?: string
+): string {
+  const year = new Date().getFullYear();
+  const existingSet = new Set<string>();
+
+  for (const s of students) {
+    if (s.admissionNo) {
+      existingSet.add(s.admissionNo.trim().toLowerCase());
+    }
+  }
+  for (const child of linkedChildren) {
+    if (child.rollNumber) {
+      existingSet.add(child.rollNumber.trim().toLowerCase());
+    }
+  }
+
+  let seq = 1;
+  let candidate = `ADM-${year}-${String(seq).padStart(4, '0')}`;
+  while (existingSet.has(candidate.toLowerCase())) {
+    seq += 1;
+    candidate = `ADM-${year}-${String(seq).padStart(4, '0')}`;
+  }
+  return candidate;
+}
+
+export function suggestNextAdmissionNo(
+  students: StudentRecord[],
+  schoolId: string,
+  linkedChildren: LinkedChild[] = []
+): string {
+  return generateUniqueStudentRollNumber(students, linkedChildren, schoolId);
+}
+
+export function getSchoolEmailDomain(school: School | null | undefined): string {
+  const adminEmail = school?.adminEmail?.trim().toLowerCase() ?? '';
+  const atIdx = adminEmail.indexOf('@');
+  if (atIdx !== -1 && atIdx < adminEmail.length - 1) {
+    return adminEmail.slice(atIdx + 1);
+  }
+  const code = school?.code?.trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'educore';
+  return `${code}.edu`;
+}
+
+export function suggestStudentLoginId(
+  name: string,
+  admissionNo: string,
+  school: School | null | undefined,
+  existingLoginIds: string[] = []
+): string {
+  const domain = getSchoolEmailDomain(school);
+  const taken = new Set(existingLoginIds.map((id) => id.trim().toLowerCase()));
+
+  const cleanNameParts = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const admSlug = admissionNo
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]/g, '');
+
+  const baseLocal =
+    cleanNameParts.length >= 2
+      ? `${cleanNameParts[0]}.${cleanNameParts[cleanNameParts.length - 1]}`
+      : cleanNameParts.length === 1
+      ? cleanNameParts[0]
+      : `std.${admSlug || 'student'}`;
+
+  const primary = `${baseLocal}@${domain}`;
+  if (!taken.has(primary)) return primary;
+
+  if (admSlug) {
+    const withAdm = `${baseLocal}.${admSlug}@${domain}`;
+    if (!taken.has(withAdm)) return withAdm;
+  }
+
+  let counter = 2;
+  while (taken.has(`${baseLocal}${counter}@${domain}`)) {
+    counter += 1;
+  }
+  return `${baseLocal}${counter}@${domain}`;
+}
+
+export function generateRandomStudentPassword(): string {
+  const digits = Math.floor(1000 + Math.random() * 9000);
+  const prefixes = ['edu', 'std', 'cam', 'sch'];
+  const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+  return `${prefix}-${digits}`;
+}
+
+export type EmployeeAttendanceStatus = 'Present' | 'Absent' | 'Half Day' | 'On Leave';
+
+export interface EmployeeAttendanceRecord {
+  id: string;
+  schoolId: string;
+  staffId: string;
+  date: string; // YYYY-MM-DD
+  status: EmployeeAttendanceStatus;
+  remarks: string;
+}
+
+export type StudentAttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Leave';
+
+export interface StudentAttendanceRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  className: string;
+  section: string;
+  date: string; // YYYY-MM-DD
+  status: StudentAttendanceStatus;
+  remarks: string;
+}
+
+export type LeaveApplicantType = 'EMPLOYEE' | 'STUDENT';
+export type LeaveType = 'Casual' | 'Sick' | 'Annual' | 'Emergency';
+export type LeaveRequestStatus = 'Pending' | 'Approved' | 'APPROVED' | 'Rejected';
+export type LeavePayType = 'PAID' | 'UNPAID' | null;
+export type LeaveDecision = 'PAID' | 'UNPAID' | 'APPROVED' | 'REJECTED';
+export type LeaveDisplayBadge =
+  | 'Paid Approved'
+  | 'Unpaid Approved'
+  | 'Approved'
+  | 'Rejected'
+  | 'Pending';
+
+export interface LeaveRequest {
+  id: string;
+  schoolId: string;
+  applicantType: LeaveApplicantType;
+  applicantId: string;
+  applicantName: string;
+  applicantMeta: string;
+  leaveType: LeaveType;
+  fromDate: string; // YYYY-MM-DD
+  toDate: string; // YYYY-MM-DD
+  daysCount: number;
+  reason: string;
+  status: LeaveRequestStatus;
+  /** Tracks whether an approved employee leave was granted as Paid ('PAID') or Unpaid ('UNPAID'); null for students, Pending, or Rejected */
+  payType: LeavePayType;
+  reviewNote: string;
+  reviewedAt: string | null;
+  reviewedBy?: string | null;
+}
+
+export function isLeaveApproved(status: LeaveRequestStatus): boolean {
+  return status === 'Approved' || status === 'APPROVED';
+}
+
+export function resolveLeavePayType(
+  status: LeaveRequestStatus,
+  payType?: LeavePayType,
+  applicantType?: LeaveApplicantType
+): LeavePayType {
+  if (!isLeaveApproved(status) || applicantType === 'STUDENT') return null;
+  return payType === 'UNPAID' ? 'UNPAID' : 'PAID';
+}
+
+export function getLeaveDisplayBadge(
+  req: Pick<LeaveRequest, 'status' | 'payType' | 'applicantType'>
+): LeaveDisplayBadge {
+  if (isLeaveApproved(req.status)) {
+    if (req.applicantType === 'STUDENT') return 'Approved';
+    return req.payType === 'UNPAID' ? 'Unpaid Approved' : 'Paid Approved';
+  }
+  if (req.status === 'Rejected') return 'Rejected';
+  return 'Pending';
+}
+
+export interface ApplyLeaveInput {
+  schoolId: string;
+  applicantType: LeaveApplicantType;
+  applicantId: string;
+  applicantName: string;
+  applicantMeta: string;
+  leaveType: LeaveType;
+  fromDate: string;
+  toDate: string;
+  daysCount: number;
+  reason: string;
+}
+
+export function getTodayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function offsetIsoDate(daysOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function calculateInclusiveDays(fromDate: string, toDate: string): number {
+  if (!fromDate || !toDate) return 0;
+  const start = new Date(`${fromDate}T00:00:00`);
+  const end = new Date(`${toDate}T00:00:00`);
+  const diff = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+  return diff >= 0 ? diff + 1 : 0;
+}
+
+export function formatIsoDateReadable(isoDate: string): string {
+  if (!isoDate) return '—';
+  const trimmed = isoDate.trim();
+  const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const parsed = dateOnlyMatch
+    ? new Date(
+        parseInt(dateOnlyMatch[1], 10),
+        parseInt(dateOnlyMatch[2], 10) - 1,
+        parseInt(dateOnlyMatch[3], 10)
+      )
+    : new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(parsed);
+}
+
+/** Formats a day-of-month integer as an ordinal string (e.g., 1 -> "1st", 10 -> "10th"). */
+export function formatOrdinalDay(day: number): string {
+  const safe = Math.max(1, Math.round(Number(day) || 10));
+  const mod100 = safe % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${safe}th`;
+  switch (safe % 10) {
+    case 1:
+      return `${safe}st`;
+    case 2:
+      return `${safe}nd`;
+    case 3:
+      return `${safe}rd`;
+    default:
+      return `${safe}th`;
+  }
+}
+
+/* ============================================================================
+ * PHASE 4: MARKS, HOMEWORK, YEARLY CALENDAR & LESSON PLANS TYPES
+ * ========================================================================== */
+
+export type ExamName = 'Monthly Test' | 'Midterm Exam' | 'Final Exam';
+export type ExamMarkStatus = 'Draft' | 'Published';
+export type LetterGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+
+export const EXAM_NAMES: ExamName[] = ['Monthly Test', 'Midterm Exam', 'Final Exam'];
+
+export const DEFAULT_SUBJECTS: string[] = [
+  'Mathematics',
+  'English Language',
+  'English Literature',
+  'Urdu',
+  'Sindhi',
+  'Islamiat',
+  'Pak Studies',
+  'History',
+  'General Science',
+  'Physics',
+  'Chemistry',
+  'Biology',
+  'Computer Science',
+  'Social Studies',
+];
+
+/** Backward-compatible alias pointing to canonical default subjects list */
+export const ACADEMIC_SUBJECTS: string[] = DEFAULT_SUBJECTS;
+
+export type CustomSubjectsBySchool = Record<string, string[]>;
+
+export interface AddCustomSubjectResult {
+  ok: boolean;
+  subject?: string;
+  error?: string;
+}
+
+export interface ExamMarkRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  className: string;
+  section: string;
+  examName: ExamName;
+  subject: string;
+  obtainedMarks: number;
+  totalMarks: number;
+  status: ExamMarkStatus;
+  updatedAt: string; // ISO timestamp
+}
+
+export interface SaveExamMarkEntryInput {
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  className: string;
+  section: string;
+  obtainedMarks: number;
+}
+
+export interface HomeworkItem {
+  id: string;
+  schoolId: string;
+  className: string;
+  section: string;
+  subject: string;
+  title: string;
+  instructions: string;
+  dueDate: string; // YYYY-MM-DD (Today-only on newly published homework)
+  attachmentName?: string;
+  attachmentFileName?: string;
+  attachmentFileSize?: number;
+  attachmentDataUrl?: string;
+  assignedBy: string;
+  createdAt: string; // ISO timestamp
+  completedStudentIds: string[];
+}
+
+export interface CreateHomeworkInput {
+  schoolId: string;
+  className: string;
+  section: string;
+  subject: string;
+  title: string;
+  instructions: string;
+  dueDate: string;
+  attachmentName?: string;
+  attachmentFileName?: string;
+  attachmentFileSize?: number;
+  attachmentDataUrl?: string;
+  assignedBy: string;
+}
+
+export interface CreateHomeworkResult {
+  ok: boolean;
+  homework?: HomeworkItem;
+  error?: string;
+}
+
+export interface StudentHomeworkSubmission {
+  key: string; // `${homeworkId}_${studentId}`
+  homeworkId: string;
+  studentId: string;
+  schoolId: string;
+  studentName: string;
+  admissionNo: string;
+  fileName: string;
+  fileSize: number;
+  dataUrl: string;
+  submittedAt: string; // ISO timestamp
+}
+
+export interface SubmitHomeworkPdfInput {
+  homeworkId: string;
+  studentId: string;
+  schoolId: string;
+  studentName: string;
+  admissionNo: string;
+  fileName: string;
+  fileSize: number;
+  dataUrl: string;
+}
+
+export interface SubmitHomeworkPdfResult {
+  ok: boolean;
+  submission?: StudentHomeworkSubmission;
+  error?: string;
+}
+
+export type StudentSubmissionsMap = Record<string, StudentHomeworkSubmission>;
+
+export type CalendarEventCategory = 'Holiday' | 'Exam' | 'PTM' | 'School Event';
+
+export const CALENDAR_CATEGORIES: CalendarEventCategory[] = [
+  'Holiday',
+  'Exam',
+  'PTM',
+  'School Event',
+];
+
+export interface CalendarEvent {
+  id: string;
+  schoolId: string;
+  title: string;
+  category: CalendarEventCategory;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  description: string;
+}
+
+export interface CreateCalendarEventInput {
+  schoolId: string;
+  title: string;
+  category: CalendarEventCategory;
+  startDate: string;
+  endDate: string;
+  description: string;
+}
+
+export type LessonPlanStatus = 'Planned' | 'In Progress' | 'Completed';
+
+export const LESSON_PLAN_STATUSES: LessonPlanStatus[] = [
+  'Planned',
+  'In Progress',
+  'Completed',
+];
+
+/** Backward-compatible alias pointing to the canonical EduCore class list */
+export const LESSON_PLAN_CLASS_OPTIONS: string[] = [...ALL_CLASS_OPTIONS];
+
+export const LESSON_PLAN_SECTION_OPTIONS: string[] = [
+  'Section A',
+  'Section B',
+  'Section C',
+];
+
+/**
+ * Maps legacy individual Grade labels (e.g. "Grade 8") or Early Years names
+ * to their canonical EduCore ClassOption.
+ */
+export function resolveLessonPlanClassGroup(className: string): ClassOption {
+  return normalizeClassLabel(className);
+}
+
+export interface LessonPlan {
+  id: string;
+  schoolId: string;
+  teacherName: string;
+  teacherId?: string;
+  authorEmail?: string;
+  createdBy?: string;
+  className: string;
+  section: string;
+  subject: string;
+  weekLabel: string;
+  targetDate: string; // YYYY-MM-DD
+  topic: string;
+  objectives: string;
+  teachingMethod: string;
+  resources?: string;
+  attachmentFileName?: string;
+  attachmentFileSize?: number;
+  attachmentDataUrl?: string;
+  status: LessonPlanStatus;
+  adminReviewed: boolean;
+  adminNote?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  lastEditedAt?: string;
+  lastEditedBy?: string;
+}
+
+export interface CreateLessonPlanInput {
+  schoolId: string;
+  teacherName: string;
+  teacherId?: string;
+  authorEmail?: string;
+  createdBy?: string;
+  className: string;
+  section: string;
+  subject: string;
+  weekLabel: string;
+  targetDate: string;
+  topic: string;
+  objectives: string;
+  teachingMethod: string;
+  resources?: string;
+  attachmentFileName?: string;
+  attachmentFileSize?: number;
+  attachmentDataUrl?: string;
+}
+
+export interface CreateLessonPlanResult {
+  ok: boolean;
+  lessonPlan?: LessonPlan;
+  error?: string;
+}
+
+export interface UpdateLessonPlanInput {
+  className: string;
+  section: string;
+  subject: string;
+  weekLabel: string;
+  targetDate: string;
+  topic: string;
+  objectives: string;
+  teachingMethod: string;
+  resources?: string;
+  status?: LessonPlanStatus;
+  attachmentFileName?: string;
+  attachmentFileSize?: number;
+  attachmentDataUrl?: string | null;
+  removeAttachment?: boolean;
+}
+
+export interface UpdateLessonPlanResult {
+  ok: boolean;
+  lessonPlan?: LessonPlan;
+  error?: string;
+}
+
+export interface LessonPlanEditAuthContext {
+  role: UserRole;
+  activeSchoolId: string;
+  currentUser?: Pick<AuthUser, 'id' | 'email' | 'name' | 'staffId'> | null;
+  currentStaffMember?: Pick<
+    StaffMember,
+    'id' | 'email' | 'name' | 'schoolId' | 'assignedClasses' | 'assignedSections'
+  > | null;
+}
+
+export function isTeacherLessonPlanOwner(
+  plan: Pick<LessonPlan, 'teacherId' | 'authorEmail' | 'createdBy' | 'teacherName'>,
+  ctx: Pick<LessonPlanEditAuthContext, 'currentUser' | 'currentStaffMember'>
+): boolean {
+  const staffId = ctx.currentStaffMember?.id;
+  if (staffId && plan.teacherId && plan.teacherId === staffId) {
+    return true;
+  }
+
+  const userId = ctx.currentUser?.id;
+  if (userId && plan.createdBy && plan.createdBy === userId) {
+    return true;
+  }
+
+  const userEmail = (ctx.currentStaffMember?.email || ctx.currentUser?.email || '')
+    .trim()
+    .toLowerCase();
+  if (userEmail && plan.authorEmail && plan.authorEmail.trim().toLowerCase() === userEmail) {
+    return true;
+  }
+
+  const authorOrUserName = (ctx.currentStaffMember?.name || ctx.currentUser?.name || '')
+    .trim()
+    .toLowerCase();
+  if (authorOrUserName && plan.teacherName.trim().toLowerCase() === authorOrUserName) {
+    return true;
+  }
+
+  return false;
+}
+
+export function canEditLessonPlan(
+  plan: LessonPlan,
+  ctx: LessonPlanEditAuthContext
+): boolean {
+  if (!ctx.activeSchoolId || plan.schoolId !== ctx.activeSchoolId) {
+    return false;
+  }
+
+  if (ctx.role === 'STAFF_ADMIN' || ctx.role === 'STUDENT_PARENT') {
+    return false;
+  }
+
+  if (ctx.role === 'SUPER_ADMIN' || ctx.role === 'SCHOOL_ADMIN') {
+    return true;
+  }
+
+  if (ctx.role === 'TEACHER') {
+    if (isTeacherLessonPlanOwner(plan, ctx)) {
+      return true;
+    }
+
+    const assignedClasses = normalizeAssignedClasses(ctx.currentStaffMember?.assignedClasses);
+    if (assignedClasses.length > 0) {
+      const planClass = normalizeClassLabel(plan.className);
+      if (!assignedClasses.includes(planClass)) {
+        return false;
+      }
+      const assignedSections = normalizeAssignedSections(ctx.currentStaffMember?.assignedSections);
+      if (assignedSections.length > 0) {
+        const planSection = normalizeSectionName(plan.section).toLowerCase();
+        return assignedSections.some((sec) => sec.toLowerCase() === planSection);
+      }
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function computeGradeFromPercentage(percentage: number): LetterGrade {
+  if (percentage >= 90) return 'A+';
+  if (percentage >= 80) return 'A';
+  if (percentage >= 70) return 'B';
+  if (percentage >= 60) return 'C';
+  if (percentage >= 50) return 'D';
+  return 'F';
+}
+
+/* ============================================================================
+ * TRANSPORT & DRIVERS MANAGEMENT TYPES
+ * ========================================================================== */
+
+export type DriverTransportType = 'SCHOOL_VAN' | 'OUTSOURCED';
+export type VanType = 'SCHOOL_VAN' | 'OUTSOURCE_VAN';
+
+export type DriverStatus = 'ACTIVE' | 'INACTIVE';
+
+export const VAN_NAME_PRESETS: string[] = [
+  'Suzuki Bolan',
+  'Toyota HiAce',
+  'Suzuki Every',
+  'Honda BR-V',
+  'Other Van',
+];
+
+export interface DriverRecord {
+  id: string;
+  schoolId: string;
+  driverName: string;
+  contactNo: string;
+  transportType: DriverTransportType;
+  /** Legacy compatibility field mirrored from transportType ('SCHOOL_VAN' | 'OUTSOURCE_VAN') */
+  vanType: VanType;
+  vanName: string;
+  vehicleNumber: string;
+  routeArea?: string;
+  /** Principal-only monthly salary in PKR for SCHOOL_VAN drivers (always 0 for OUTSOURCED) */
+  monthlySalary?: number;
+  assignedStudentsCount?: number;
+  status: DriverStatus;
+  createdAt: string; // ISO timestamp
+}
+
+export interface AddDriverInput {
+  schoolId: string;
+  driverName: string;
+  contactNo: string;
+  transportType?: DriverTransportType;
+  vanType?: VanType;
+  vanName: string;
+  vehicleNumber: string;
+  routeArea?: string;
+  monthlySalary?: number;
+  assignedStudentsCount?: number;
+  status?: DriverStatus;
+}
+
+export interface UpdateDriverInput {
+  driverName?: string;
+  contactNo?: string;
+  transportType?: DriverTransportType;
+  vanType?: VanType;
+  vanName?: string;
+  vehicleNumber?: string;
+  routeArea?: string;
+  monthlySalary?: number;
+  assignedStudentsCount?: number;
+  status?: DriverStatus;
+}
+
+export function normalizeDriverTransportType(
+  transportType?: unknown,
+  vanType?: unknown
+): DriverTransportType {
+  if (
+    transportType === 'OUTSOURCED' ||
+    transportType === 'OUTSOURCE_VAN' ||
+    vanType === 'OUTSOURCE_VAN' ||
+    vanType === 'OUTSOURCED'
+  ) {
+    return 'OUTSOURCED';
+  }
+  return 'SCHOOL_VAN';
+}
+
+export function toLegacyVanType(transportType: DriverTransportType): VanType {
+  return transportType === 'OUTSOURCED' ? 'OUTSOURCE_VAN' : 'SCHOOL_VAN';
+}
+
+export function getDriverTransportLabel(
+  driver: Pick<DriverRecord, 'transportType' | 'vanType'>
+): string {
+  return normalizeDriverTransportType(driver.transportType, driver.vanType) === 'SCHOOL_VAN'
+    ? 'School Van'
+    : 'Outsourced';
+}
+
+export function formatDriverSelectOption(
+  driver: Pick<
+    DriverRecord,
+    'vanName' | 'vehicleNumber' | 'driverName' | 'transportType' | 'vanType' | 'routeArea'
+  >
+): string {
+  const typeLabel = getDriverTransportLabel(driver);
+  const routePart = driver.routeArea ? ` · ${driver.routeArea}` : '';
+  return `${driver.vehicleNumber} (${driver.vanName}) — ${driver.driverName} (${typeLabel}${routePart})`;
+}
+
+/* ============================================================================
+ * FEE SLIPS & VOUCHERS TYPES (CAMPUS-SCOPED, PKR)
+ * ========================================================================== */
+
+export type FeeSlipStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+
+export type FeeSlipPaymentMethod =
+  | 'Cash'
+  | 'Bank Transfer'
+  | 'JazzCash / Easypaisa'
+  | 'Card';
+
+export const FEE_SLIP_PAYMENT_METHODS: FeeSlipPaymentMethod[] = [
+  'Cash',
+  'Bank Transfer',
+  'JazzCash / Easypaisa',
+  'Card',
+];
+
+export const FEE_BILLING_MONTH_PRESETS: string[] = [
+  'November 2026',
+  'December 2026',
+  'January 2027',
+  'February 2027',
+  'March 2027',
+];
+
+export interface FeeChargeItem {
+  id: string;
+  label: string;
+  amount: number; // PKR (>= 0)
+}
+
+export const VOUCHER_COPY_LABELS = ['Bank Copy', 'Student Copy', 'School Copy'] as const;
+export type VoucherCopyLabel = (typeof VOUCHER_COPY_LABELS)[number];
+
+export interface BankAccountInfo {
+  bankName: string;
+  accountTitle: string;
+  accountNumber: string;
+  iban: string;
+}
+
+export type BankAccountActiveMode = 'PRIMARY' | 'SECONDARY' | 'BOTH';
+
+export interface BankAccountSettings {
+  primary: BankAccountInfo;
+  secondary: BankAccountInfo;
+  activeMode: BankAccountActiveMode;
+}
+
+export type BankAccountSettingsBySchool = Record<string, BankAccountSettings>;
+
+export interface ResolvedBankAccountEntry {
+  role: 'PRIMARY' | 'SECONDARY';
+  label: string;
+  account: BankAccountInfo;
+}
+
+export function createDefaultBankAccountSettings(schoolName = 'EduCore Campus'): BankAccountSettings {
+  const safeTitle = (schoolName || 'EduCore Campus').trim();
+  return {
+    primary: {
+      bankName: 'HBL (Habib Bank Limited)',
+      accountTitle: `${safeTitle} Fee Collection`,
+      accountNumber: '0142-79014825-03',
+      iban: 'PK36HABB0001427901482503',
+    },
+    secondary: {
+      bankName: 'Meezan Bank Limited',
+      accountTitle: `${safeTitle} Backup Account`,
+      accountNumber: '0214-01059283-01',
+      iban: 'PK82MEZN0002140105928301',
+    },
+    activeMode: 'PRIMARY',
+  };
+}
+
+export function normalizeBankAccountInfo(
+  raw?: Partial<BankAccountInfo> | null,
+  fallback?: BankAccountInfo
+): BankAccountInfo {
+  return {
+    bankName: typeof raw?.bankName === 'string' ? raw.bankName.trim() : fallback?.bankName ?? '',
+    accountTitle:
+      typeof raw?.accountTitle === 'string' ? raw.accountTitle.trim() : fallback?.accountTitle ?? '',
+    accountNumber:
+      typeof raw?.accountNumber === 'string'
+        ? raw.accountNumber.trim()
+        : fallback?.accountNumber ?? '',
+    iban: typeof raw?.iban === 'string' ? raw.iban.trim().toUpperCase().replace(/\s+/g, '') : fallback?.iban ?? '',
+  };
+}
+
+export function normalizeBankAccountSettings(
+  raw?: Partial<BankAccountSettings> | null,
+  schoolName = 'EduCore Campus'
+): BankAccountSettings {
+  const defaults = createDefaultBankAccountSettings(schoolName);
+  const rawMode = String(raw?.activeMode ?? defaults.activeMode).toUpperCase();
+  const activeMode: BankAccountActiveMode =
+    rawMode === 'SECONDARY' ? 'SECONDARY' : rawMode === 'BOTH' ? 'BOTH' : 'PRIMARY';
+  return {
+    primary: normalizeBankAccountInfo(raw?.primary, defaults.primary),
+    secondary: normalizeBankAccountInfo(raw?.secondary, defaults.secondary),
+    activeMode,
+  };
+}
+
+export function isBankAccountConfigured(account?: Partial<BankAccountInfo> | null): boolean {
+  if (!account) return false;
+  return Boolean(
+    (account.iban && account.iban.trim()) ||
+      (account.accountNumber && account.accountNumber.trim()) ||
+      (account.bankName && account.bankName.trim())
+  );
+}
+
+export function resolveActiveBankAccounts(
+  settings?: BankAccountSettings | null
+): ResolvedBankAccountEntry[] {
+  if (!settings) return [];
+  const primaryValid = isBankAccountConfigured(settings.primary);
+  const secondaryValid = isBankAccountConfigured(settings.secondary);
+  const entries: ResolvedBankAccountEntry[] = [];
+
+  if (settings.activeMode === 'PRIMARY' && primaryValid) {
+    entries.push({ role: 'PRIMARY', label: 'Primary Bank', account: settings.primary });
+  } else if (settings.activeMode === 'SECONDARY' && secondaryValid) {
+    entries.push({ role: 'SECONDARY', label: 'Backup Bank', account: settings.secondary });
+  } else if (settings.activeMode === 'BOTH') {
+    if (primaryValid) {
+      entries.push({ role: 'PRIMARY', label: 'Primary', account: settings.primary });
+    }
+    if (secondaryValid) {
+      entries.push({ role: 'SECONDARY', label: 'Backup', account: settings.secondary });
+    }
+  } else if (primaryValid) {
+    entries.push({ role: 'PRIMARY', label: 'Primary Bank', account: settings.primary });
+  } else if (secondaryValid) {
+    entries.push({ role: 'SECONDARY', label: 'Backup Bank', account: settings.secondary });
+  }
+
+  return entries;
+}
+
+export function normalizeExtraCharges(items?: FeeChargeItem[] | null): FeeChargeItem[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const cleaned: FeeChargeItem[] = [];
+  items.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const label = typeof item.label === 'string' ? item.label.trim().replace(/\s+/g, ' ') : '';
+    const amount = Math.max(0, Math.round(Number(item.amount) || 0));
+    if (!label || amount <= 0) return;
+    const id =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim()
+        : `chg-${Date.now()}-${idx}`;
+    cleaned.push({ id, label, amount });
+  });
+  return cleaned;
+}
+
+export function getExtraChargesTotal(items?: FeeChargeItem[] | null): number {
+  if (!Array.isArray(items) || items.length === 0) return 0;
+  let sum = 0;
+  for (const item of items) {
+    const amount = Math.max(0, Math.round(Number(item?.amount) || 0));
+    if (item?.label?.trim() && amount > 0) {
+      sum += amount;
+    }
+  }
+  return sum;
+}
+
+export interface LateFeePolicy {
+  /** Day of month (1-28) up to which NO late fee applies. Default: 10 (1st-10th grace period). */
+  graceDay: number;
+  /** Default late fee amount in PKR applied when past graceDay and auto-apply is enabled. */
+  defaultLateFeeAmount: number;
+  /** Automatically apply defaultLateFeeAmount when reference/due date is after graceDay. */
+  autoApplyAfterGrace: boolean;
+}
+
+export type LateFeePolicyBySchool = Record<string, LateFeePolicy>;
+
+export type LateFeeResolutionSource = 'GRACE' | 'AUTO' | 'MANUAL' | 'DISABLED';
+
+export interface LateFeeResolution {
+  lateFeeAmount: number;
+  isPastGrace: boolean;
+  graceDay: number;
+  dayOfMonth: number | null;
+  source: LateFeeResolutionSource;
+}
+
+export function createDefaultLateFeePolicy(): LateFeePolicy {
+  return {
+    graceDay: 10,
+    defaultLateFeeAmount: 500,
+    autoApplyAfterGrace: true,
+  };
+}
+
+export function normalizeLateFeePolicy(raw?: Partial<LateFeePolicy> | null): LateFeePolicy {
+  const defaults = createDefaultLateFeePolicy();
+  const rawGrace = Number(raw?.graceDay);
+  const graceDay = Number.isFinite(rawGrace)
+    ? Math.min(28, Math.max(1, Math.round(rawGrace)))
+    : defaults.graceDay;
+  const rawAmount = Number(raw?.defaultLateFeeAmount);
+  const defaultLateFeeAmount = Number.isFinite(rawAmount)
+    ? Math.max(0, Math.round(rawAmount))
+    : defaults.defaultLateFeeAmount;
+  const autoApplyAfterGrace =
+    typeof raw?.autoApplyAfterGrace === 'boolean'
+      ? raw.autoApplyAfterGrace
+      : defaults.autoApplyAfterGrace;
+  return {
+    graceDay,
+    defaultLateFeeAmount,
+    autoApplyAfterGrace,
+  };
+}
+
+/** Extracts the calendar day (1..31) from a YYYY-MM-DD string safely with zero timezone drift. */
+export function getDateDayOfMonth(isoDate?: string | null): number | null {
+  if (typeof isoDate !== 'string') return null;
+  const match = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const day = parseInt(match[3], 10);
+  return Number.isFinite(day) && day >= 1 && day <= 31 ? day : null;
+}
+
+/** Returns true strictly when the date's day-of-month exceeds graceDay (default 10 => 1st-10th grace = false, 11+ = true). */
+export function isPastLateFeeGracePeriod(
+  referenceDate?: string | null,
+  graceDay = 10
+): boolean {
+  const day = getDateDayOfMonth(referenceDate);
+  if (day === null) return false;
+  const safeGrace = Math.min(28, Math.max(1, Math.round(Number(graceDay) || 10)));
+  return day > safeGrace;
+}
+
+export function resolveLateFeeAmount(params: {
+  referenceDate?: string | null;
+  policy?: LateFeePolicy | null;
+  manualOverrideAmount?: number | null;
+  isManualOverride?: boolean;
+  autoApply?: boolean;
+}): LateFeeResolution {
+  const policy = normalizeLateFeePolicy(params.policy);
+  const dayOfMonth = getDateDayOfMonth(params.referenceDate);
+  const isPastGrace = dayOfMonth !== null && dayOfMonth > policy.graceDay;
+
+  if (params.isManualOverride) {
+    return {
+      lateFeeAmount: Math.max(0, Math.round(Number(params.manualOverrideAmount) || 0)),
+      isPastGrace,
+      graceDay: policy.graceDay,
+      dayOfMonth,
+      source: 'MANUAL',
+    };
+  }
+
+  const autoApply =
+    typeof params.autoApply === 'boolean' ? params.autoApply : policy.autoApplyAfterGrace;
+  if (!autoApply) {
+    return {
+      lateFeeAmount: 0,
+      isPastGrace,
+      graceDay: policy.graceDay,
+      dayOfMonth,
+      source: 'DISABLED',
+    };
+  }
+
+  if (isPastGrace) {
+    return {
+      lateFeeAmount: policy.defaultLateFeeAmount,
+      isPastGrace: true,
+      graceDay: policy.graceDay,
+      dayOfMonth,
+      source: 'AUTO',
+    };
+  }
+
+  return {
+    lateFeeAmount: 0,
+    isPastGrace: false,
+    graceDay: policy.graceDay,
+    dayOfMonth,
+    source: 'GRACE',
+  };
+}
+
+export interface FeeSlip {
+  id: string;
+  slipNumber: string; // e.g., SLIP-2026-1042
+  schoolId: string;
+  campusName: string;
+  studentId?: string;
+  studentName: string;
+  rollNumber?: string;
+  className: string; // Canonical EduCore ClassOption
+  section?: string;
+  billingMonth: string; // e.g., December 2026
+  issueDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  tuitionFee: number; // PKR
+  transportFee?: number; // PKR
+  otherCharges?: number; // PKR (legacy lump-sum exam/lab/activity)
+  extraCharges?: FeeChargeItem[]; // PKR (itemized Exam Fee, Picnic Fee, custom charges)
+  lateFeeAmount?: number; // PKR (actually charged late fee when paid after graceDay or manually applied; 0 on fresh issued vouchers)
+  lateFeeAfterDueDate?: number; // PKR (scheduled dynamic late fee shown for "After 10th" — NOT baked into base payable)
+  isLateFeeManualOverride?: boolean;
+  discount?: number; // PKR
+  paidAmount: number; // PKR
+  status: FeeSlipStatus;
+  paymentMethod?: FeeSlipPaymentMethod;
+  remarks?: string;
+}
+
+export type FeeVoucher = FeeSlip;
+
+export interface CreateFeeSlipInput {
+  schoolId: string;
+  campusName?: string;
+  studentId?: string;
+  studentName: string;
+  rollNumber?: string;
+  className: string;
+  section?: string;
+  billingMonth: string;
+  issueDate: string;
+  dueDate: string;
+  tuitionFee: number;
+  transportFee?: number;
+  otherCharges?: number;
+  extraCharges?: FeeChargeItem[];
+  lateFeeAmount?: number;
+  lateFeeAfterDueDate?: number;
+  isLateFeeManualOverride?: boolean;
+  discount?: number;
+  paidAmount?: number;
+  status?: FeeSlipStatus;
+  paymentMethod?: FeeSlipPaymentMethod;
+  remarks?: string;
+}
+
+export interface UpdateFeeSlipStatusInput {
+  status?: FeeSlipStatus;
+  paidAmount?: number;
+  paymentMethod?: FeeSlipPaymentMethod;
+  remarks?: string;
+  extraCharges?: FeeChargeItem[];
+  lateFeeAmount?: number;
+  lateFeeAfterDueDate?: number;
+  isLateFeeManualOverride?: boolean;
+}
+
+export interface BulkCreateFeeVouchersInput {
+  className: string;
+  section: string; // 'ALL' or specific section name
+  billingMonth: string; // e.g., 'January 2027'
+  issueDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  extraCharges?: FeeChargeItem[];
+  lateFeeAmount?: number;
+  /** Dynamic late fee shown for payments after the grace day (NOT baked into base payable total) */
+  lateFeeAfterDueDate?: number;
+  isLateFeeManualOverride?: boolean;
+  paymentMethod?: FeeSlipPaymentMethod;
+  remarks?: string;
+  /** Legacy flag retained for compatibility; duplicate creation for the same student/month is always prevented */
+  skipExistingForMonth?: boolean;
+  /** Include already-paid vouchers for this exact billing month in the returned print batch (default: false) */
+  includePaidForMonth?: boolean;
+}
+
+export interface BulkCreateFeeVouchersResult {
+  ok: boolean;
+  error?: string;
+  createdCount: number;
+  skippedCount: number;
+  totalActiveStudents?: number;
+  existingUnpaidCount?: number;
+  paidThisMonthCount?: number;
+  skippedPaidCount?: number;
+  vouchers: FeeSlip[];
+}
+
+export interface FeeSlipTotals {
+  extraChargesTotal: number;
+  lateFeeAmount: number;
+  grossTotal: number;
+  discountAmount: number;
+  /** Pure normal fee (Tuition + Transport + Other + Extra Charges - Discount), excluding any late fee */
+  payableWithinDueDate: number;
+  netPayable: number;
+  paidAmount: number;
+  balanceDue: number;
+}
+
+/**
+ * Resolves the dynamic late fee amount that applies ONLY if paid after the grace day (e.g., after the 10th).
+ * Uses the voucher's configured `lateFeeAfterDueDate` when present, falling back to the campus policy amount
+ * (never hardcoded to 500 in templates).
+ */
+export function resolveVoucherAfterDueDateLateFee(
+  slip: Pick<FeeSlip, 'lateFeeAfterDueDate' | 'lateFeeAmount' | 'isLateFeeManualOverride'>,
+  campusDefaultLateFeeAmount?: number | null
+): number {
+  if (typeof slip.lateFeeAfterDueDate === 'number' && Number.isFinite(slip.lateFeeAfterDueDate)) {
+    return Math.max(0, Math.round(slip.lateFeeAfterDueDate));
+  }
+  const charged = Math.max(0, Math.round(Number(slip.lateFeeAmount) || 0));
+  if (slip.isLateFeeManualOverride) {
+    return charged;
+  }
+  if (charged > 0) {
+    return charged;
+  }
+  const fallback = Number(campusDefaultLateFeeAmount);
+  return Number.isFinite(fallback) ? Math.max(0, Math.round(fallback)) : createDefaultLateFeePolicy().defaultLateFeeAmount;
+}
+
+export function calculateFeeSlipTotals(
+  slip: Pick<
+    FeeSlip,
+    'tuitionFee' | 'transportFee' | 'otherCharges' | 'discount' | 'paidAmount'
+  > & {
+    extraCharges?: FeeChargeItem[] | null;
+    lateFeeAmount?: number | null;
+  }
+): FeeSlipTotals {
+  const tuition = Math.max(0, Math.round(Number(slip.tuitionFee) || 0));
+  const transport = Math.max(0, Math.round(Number(slip.transportFee) || 0));
+  const other = Math.max(0, Math.round(Number(slip.otherCharges) || 0));
+  const extraChargesTotal = getExtraChargesTotal(slip.extraCharges);
+  const lateFeeAmount = Math.max(0, Math.round(Number(slip.lateFeeAmount) || 0));
+  const baseGross = tuition + transport + other + extraChargesTotal;
+  const grossTotal = baseGross + lateFeeAmount;
+  const rawDiscount = Math.max(0, Math.round(Number(slip.discount) || 0));
+  const discountAmount = Math.min(grossTotal, rawDiscount);
+  const payableWithinDueDate = Math.max(0, baseGross - Math.min(baseGross, rawDiscount));
+  const netPayable = Math.max(0, grossTotal - discountAmount);
+  const paidAmount = Math.min(netPayable, Math.max(0, Math.round(Number(slip.paidAmount) || 0)));
+  const balanceDue = Math.max(0, netPayable - paidAmount);
+
+  return {
+    extraChargesTotal,
+    lateFeeAmount,
+    grossTotal,
+    discountAmount,
+    payableWithinDueDate,
+    netPayable,
+    paidAmount,
+    balanceDue,
+  };
+}
+
+export function resolveFeeSlipPaymentState(
+  netPayable: number,
+  rawPaidAmount: number,
+  requestedStatus?: FeeSlipStatus
+): { status: FeeSlipStatus; paidAmount: number } {
+  const safeNet = Math.max(0, Math.round(netPayable));
+  if (safeNet === 0) {
+    return { status: 'PAID', paidAmount: 0 };
+  }
+
+  if (requestedStatus === 'PAID') {
+    return { status: 'PAID', paidAmount: safeNet };
+  }
+
+  if (requestedStatus === 'UNPAID') {
+    return { status: 'UNPAID', paidAmount: 0 };
+  }
+
+  const clampedPaid = Math.min(safeNet, Math.max(0, Math.round(rawPaidAmount || 0)));
+  if (requestedStatus === 'PARTIAL') {
+    if (clampedPaid <= 0) {
+      return { status: 'PARTIAL', paidAmount: Math.min(safeNet, Math.max(1, Math.round(safeNet / 2))) };
+    }
+    if (clampedPaid >= safeNet) {
+      return { status: 'PAID', paidAmount: safeNet };
+    }
+    return { status: 'PARTIAL', paidAmount: clampedPaid };
+  }
+
+  if (clampedPaid >= safeNet) {
+    return { status: 'PAID', paidAmount: safeNet };
+  }
+  if (clampedPaid > 0) {
+    return { status: 'PARTIAL', paidAmount: clampedPaid };
+  }
+  return { status: 'UNPAID', paidAmount: 0 };
+}
+
+export function getMaxFeeSlipSequence(slips: FeeSlip[]): number {
+  let maxSeq = 1040;
+  for (const s of slips) {
+    const match = s.slipNumber.match(/(\d{4,})$/);
+    if (match) {
+      const seq = parseInt(match[1], 10);
+      if (Number.isFinite(seq) && seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+  }
+  return maxSeq;
+}
+
+export function suggestNextFeeSlipNumber(slips: FeeSlip[]): string {
+  const year = new Date().getFullYear();
+  return `SLIP-${year}-${getMaxFeeSlipSequence(slips) + 1}`;
+}
+
+/* ============================================================================
+ * PAYROLL & DRIVER / STAFF PAYSLIP TYPES (PRINCIPAL-ONLY, PKR)
+ * ========================================================================== */
+
+export type PayslipPaymentStatus = 'PAID' | 'PENDING';
+
+export const PAYROLL_MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+export const PAYROLL_YEAR_OPTIONS = ['2025', '2026', '2027'] as const;
+
+export const DEFAULT_PAYROLL_MONTH = 'December 2026';
+
+export interface DriverPayslipRecord {
+  id: string;
+  schoolId: string;
+  driverId: string;
+  payMonth: string; // e.g., 'December 2026'
+  baseSalary: number; // PKR
+  bonus: number; // PKR (>= 0)
+  deductions: number; // Other / manual deductions in PKR (>= 0) — excludes unpaidLeaveDeduction to avoid double cuts
+  unpaidLeaveDays?: number;
+  unpaidLeaveDeduction?: number; // Auto-calculated PKR deduction from approved unpaid leaves
+  unpaidLeaveNote?: string;
+  perDayRate?: number;
+  daysInMonth?: number;
+  status: PayslipPaymentStatus;
+  paidAt?: string;
+  remarks?: string;
+  updatedAt: string;
+}
+
+export interface UpsertDriverPayslipInput {
+  driverId: string;
+  payMonth: string;
+  bonus?: number;
+  deductions?: number;
+  unpaidLeaveDays?: number;
+  unpaidLeaveDeduction?: number;
+  unpaidLeaveNote?: string;
+  perDayRate?: number;
+  daysInMonth?: number;
+  status?: PayslipPaymentStatus;
+  remarks?: string;
+  silentToast?: boolean;
+}
+
+export interface StaffPayslipRecord {
+  id: string;
+  schoolId: string;
+  staffId: string;
+  payMonth: string; // e.g., 'December 2026'
+  baseSalary: number; // PKR
+  bonus: number; // PKR (>= 0)
+  deductions: number; // Other / manual deductions in PKR (>= 0) — excludes unpaidLeaveDeduction to avoid double cuts
+  unpaidLeaveDays?: number;
+  unpaidLeaveDeduction?: number; // Auto-calculated PKR deduction from approved unpaid leaves
+  unpaidLeaveNote?: string;
+  perDayRate?: number;
+  daysInMonth?: number;
+  status: PayslipPaymentStatus;
+  paidAt?: string;
+  remarks?: string;
+  updatedAt: string;
+}
+
+export interface UpsertStaffPayslipInput {
+  staffId: string;
+  payMonth: string;
+  bonus?: number;
+  deductions?: number;
+  unpaidLeaveDays?: number;
+  unpaidLeaveDeduction?: number;
+  unpaidLeaveNote?: string;
+  perDayRate?: number;
+  daysInMonth?: number;
+  status?: PayslipPaymentStatus;
+  remarks?: string;
+  silentToast?: boolean;
+}
+
+export function isEligibleForDriverPayslip(
+  driver: Pick<DriverRecord, 'transportType' | 'vanType'>
+): boolean {
+  return normalizeDriverTransportType(driver.transportType, driver.vanType) === 'SCHOOL_VAN';
+}
+
+export function computePayslipNetPayable(
+  baseSalary: number,
+  bonus = 0,
+  deductions = 0,
+  unpaidLeaveDeduction = 0
+): number {
+  const safeBase = Math.max(0, Math.round(Number(baseSalary) || 0));
+  const safeBonus = Math.max(0, Math.round(Number(bonus) || 0));
+  const safeDeductions = Math.max(0, Math.round(Number(deductions) || 0));
+  const safeUnpaid = Math.max(0, Math.round(Number(unpaidLeaveDeduction) || 0));
+  return Math.max(0, safeBase + safeBonus - safeDeductions - safeUnpaid);
+}
+
+export function parsePayMonthParts(payMonth: string): { month: string; year: string } {
+  const parts = (payMonth || DEFAULT_PAYROLL_MONTH).trim().split(/\s+/);
+  const rawMonth = parts[0] || 'December';
+  const rawYear = parts[1] || '2026';
+  const matchedMonth =
+    PAYROLL_MONTH_NAMES.find((m) => m.toLowerCase() === rawMonth.toLowerCase()) ?? 'December';
+  const matchedYear = /^\d{4}$/.test(rawYear) ? rawYear : '2026';
+  return { month: matchedMonth, year: matchedYear };
+}
+
+export function buildPayMonthLabel(month: string, year: string): string {
+  return `${month.trim()} ${year.trim()}`;
+}

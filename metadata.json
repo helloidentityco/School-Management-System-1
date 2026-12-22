@@ -1,0 +1,6 @@
+{
+  "name": "EduCore SaaS — Multi-Tenant School & HR Management",
+  "description": "Enterprise multi-tenant SaaS School and HR Management platform with strict 2-level Main School and Branch hierarchy, 4 unified role workspaces, and 7-day free trial self-registration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

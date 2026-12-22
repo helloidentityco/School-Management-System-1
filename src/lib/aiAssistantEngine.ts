@@ -1,0 +1,2002 @@
+import {
+  AuthUser,
+  CalendarEvent,
+  ClassSectionsBySchool,
+  ClassSectionsMap,
+  DEFAULT_CLASS_SECTIONS,
+  DEFAULT_STAFF_ROLES,
+  DriverPayslipRecord,
+  DriverRecord,
+  EmployeeAttendanceRecord,
+  ExamMarkRecord,
+  FeeSlip,
+  HomeworkItem,
+  LeaveRequest,
+  LessonPlan,
+  StaffMember,
+  StaffPayslipRecord,
+  StaffRolesBySchool,
+  StudentAttendanceRecord,
+  StudentRecord,
+  UserRole,
+  calculateFeeSlipTotals,
+  canViewFinancials as roleCanViewFinancials,
+  computePayslipNetPayable,
+  formatIsoDateReadable,
+  formatNumber,
+  formatPKR,
+  getTodayIsoDate,
+  isLeaveApproved,
+  isStudentAssignedToTeacher,
+  normalizeAssignedClasses,
+  normalizeAssignedSections,
+  normalizeClassLabel,
+  normalizeDriverTransportType,
+  normalizeSectionName,
+  normalizeStaffRoleName,
+  resolveLeavePayType,
+  sortSectionLabels,
+  sortStaffRoleLabels,
+} from './types';
+
+/* ============================================================================
+ * PUBLIC INTERFACES & TYPES
+ * ========================================================================== */
+
+export interface AiAssistantSnapshotAttendance {
+  studentAttendance?: StudentAttendanceRecord[];
+  employeeAttendance?: EmployeeAttendanceRecord[];
+}
+
+export interface AiAssistantPayrollEntryLike {
+  id?: string;
+  schoolId?: string;
+  staffId?: string;
+  driverId?: string;
+  payMonth?: string;
+  baseSalary?: number;
+  monthlySalary?: number;
+  bonus?: number;
+  deductions?: number;
+  netPayable?: number;
+  status?: string;
+}
+
+export interface AiAssistantContextSnapshot {
+  activeRole: UserRole;
+  activeDisplayRoleLabel?: string;
+  canViewFinancials?: boolean;
+  schoolId?: string;
+  schoolName: string;
+  schoolCity?: string;
+  activeUser?: AuthUser | null;
+  currentStaffMember?: StaffMember | null;
+  students?: StudentRecord[];
+  staffMembers?: StaffMember[];
+  classSectionsBySchool?: ClassSectionsBySchool | ClassSectionsMap;
+  classSectionsByCampus?: ClassSectionsMap;
+  staffRolesBySchool?: StaffRolesBySchool;
+  campusStaffRoles?: string[];
+  drivers?: DriverRecord[];
+  attendance?: AiAssistantSnapshotAttendance | StudentAttendanceRecord[];
+  studentAttendance?: StudentAttendanceRecord[];
+  employeeAttendance?: EmployeeAttendanceRecord[];
+  leaves?: LeaveRequest[];
+  homework?: HomeworkItem[];
+  lessonPlans?: LessonPlan[];
+  marks?: ExamMarkRecord[];
+  calendarEvents?: CalendarEvent[];
+  payroll?: AiAssistantPayrollEntryLike[];
+  payslips?: Array<StaffPayslipRecord | DriverPayslipRecord | AiAssistantPayrollEntryLike>;
+  staffPayslips?: StaffPayslipRecord[];
+  driverPayslips?: DriverPayslipRecord[];
+  feeSlips?: FeeSlip[];
+}
+
+export interface AiAssistantResponse {
+  replyText: string;
+  copyableDraft?: string;
+  draftTitle?: string;
+  suggestedFollowUps: string[];
+}
+
+/* ============================================================================
+ * INTERNAL NORMALIZED SNAPSHOT
+ * ========================================================================== */
+
+interface NormalizedSnapshot {
+  activeRole: UserRole;
+  displayRoleLabel: string;
+  canFinancial: boolean;
+  schoolId?: string;
+  schoolName: string;
+  schoolCity?: string;
+  activeUser: AuthUser | null;
+  students: StudentRecord[];
+  staffMembers: StaffMember[];
+  classSectionsMap: ClassSectionsMap;
+  staffRoles: string[];
+  drivers: DriverRecord[];
+  studentAttendance: StudentAttendanceRecord[];
+  employeeAttendance: EmployeeAttendanceRecord[];
+  leaves: LeaveRequest[];
+  homework: HomeworkItem[];
+  lessonPlans: LessonPlan[];
+  marks: ExamMarkRecord[];
+  calendarEvents: CalendarEvent[];
+  payrollEntries: AiAssistantPayrollEntryLike[];
+  staffPayslips: StaffPayslipRecord[];
+  driverPayslips: DriverPayslipRecord[];
+  feeSlips: FeeSlip[];
+}
+
+function scopeArrayBySchool<T extends { schoolId?: string }>(
+  items: unknown,
+  schoolId?: string
+): T[] {
+  if (!Array.isArray(items)) return [];
+  const valid = items.filter((item): item is T => Boolean(item && typeof item === 'object'));
+  if (!schoolId) return valid;
+  return valid.filter((item) => !item.schoolId || item.schoolId === schoolId);
+}
+
+function resolveClassSectionsMap(
+  snapshot: AiAssistantContextSnapshot
+): ClassSectionsMap {
+  if (snapshot.classSectionsByCampus && typeof snapshot.classSectionsByCampus === 'object') {
+    return snapshot.classSectionsByCampus;
+  }
+
+  const raw = snapshot.classSectionsBySchool;
+  if (!raw || typeof raw !== 'object') return {};
+
+  if (snapshot.schoolId && snapshot.schoolId in raw) {
+    const byCampus = (raw as ClassSectionsBySchool)[snapshot.schoolId];
+    if (byCampus && typeof byCampus === 'object') {
+      return byCampus;
+    }
+  }
+
+  // Detect whether raw is already a ClassSectionsMap (values are string[]) vs ClassSectionsBySchool
+  const firstVal = Object.values(raw)[0];
+  if (Array.isArray(firstVal)) {
+    return raw as ClassSectionsMap;
+  }
+
+  // If schoolId omitted and ClassSectionsBySchool passed, merge or pick first campus map
+  if (firstVal && typeof firstVal === 'object') {
+    return firstVal as ClassSectionsMap;
+  }
+
+  return {};
+}
+
+function resolveStaffRoles(
+  snapshot: AiAssistantContextSnapshot,
+  staffMembers: StaffMember[]
+): string[] {
+  const fromCampus = Array.isArray(snapshot.campusStaffRoles)
+    ? snapshot.campusStaffRoles
+    : [];
+  const fromBySchool =
+    snapshot.schoolId &&
+    snapshot.staffRolesBySchool &&
+    Array.isArray(snapshot.staffRolesBySchool[snapshot.schoolId])
+      ? snapshot.staffRolesBySchool[snapshot.schoolId]
+      : [];
+  const fromStaff = staffMembers.map((s) => s.roleTitle).filter(Boolean);
+
+  return sortStaffRoleLabels([
+    ...DEFAULT_STAFF_ROLES,
+    ...fromBySchool,
+    ...fromCampus,
+    ...fromStaff,
+  ]);
+}
+
+function normalizeSnapshot(snapshot: AiAssistantContextSnapshot): NormalizedSnapshot {
+  const schoolId = snapshot.schoolId || snapshot.activeUser?.schoolId || undefined;
+  const students = scopeArrayBySchool<StudentRecord>(snapshot.students, schoolId);
+  const staffMembers = scopeArrayBySchool<StaffMember>(snapshot.staffMembers, schoolId);
+
+  let studentAttendance: StudentAttendanceRecord[] = [];
+  let employeeAttendance: EmployeeAttendanceRecord[] = [];
+
+  if (Array.isArray(snapshot.studentAttendance)) {
+    studentAttendance = scopeArrayBySchool<StudentAttendanceRecord>(
+      snapshot.studentAttendance,
+      schoolId
+    );
+  } else if (Array.isArray(snapshot.attendance)) {
+    studentAttendance = scopeArrayBySchool<StudentAttendanceRecord>(
+      snapshot.attendance,
+      schoolId
+    );
+  } else if (snapshot.attendance && typeof snapshot.attendance === 'object') {
+    studentAttendance = scopeArrayBySchool<StudentAttendanceRecord>(
+      snapshot.attendance.studentAttendance,
+      schoolId
+    );
+    employeeAttendance = scopeArrayBySchool<EmployeeAttendanceRecord>(
+      snapshot.attendance.employeeAttendance,
+      schoolId
+    );
+  }
+
+  if (Array.isArray(snapshot.employeeAttendance)) {
+    employeeAttendance = scopeArrayBySchool<EmployeeAttendanceRecord>(
+      snapshot.employeeAttendance,
+      schoolId
+    );
+  }
+
+  const staffPayslips = scopeArrayBySchool<StaffPayslipRecord>(
+    snapshot.staffPayslips,
+    schoolId
+  );
+  const driverPayslips = scopeArrayBySchool<DriverPayslipRecord>(
+    snapshot.driverPayslips,
+    schoolId
+  );
+  const genericPayslips = scopeArrayBySchool<AiAssistantPayrollEntryLike>(
+    snapshot.payslips,
+    schoolId
+  );
+  const payrollEntries = scopeArrayBySchool<AiAssistantPayrollEntryLike>(
+    snapshot.payroll,
+    schoolId
+  );
+
+  // Double-lock RBAC financial gate: must satisfy both role check and snapshot flag (default true if role allows and flag omitted)
+  const roleAllowedFinancial = roleCanViewFinancials(snapshot.activeRole);
+  const canFinancial =
+    roleAllowedFinancial &&
+    (snapshot.canViewFinancials === undefined ? true : Boolean(snapshot.canViewFinancials));
+
+  return {
+    activeRole: snapshot.activeRole,
+    displayRoleLabel: snapshot.activeDisplayRoleLabel?.trim() || getFallbackRoleLabel(snapshot.activeRole),
+    canFinancial,
+    schoolId,
+    schoolName: snapshot.schoolName?.trim() || 'Active Campus',
+    schoolCity: snapshot.schoolCity?.trim() || undefined,
+    activeUser: snapshot.activeUser ?? null,
+    students,
+    staffMembers,
+    classSectionsMap: resolveClassSectionsMap(snapshot),
+    staffRoles: resolveStaffRoles(snapshot, staffMembers),
+    drivers: scopeArrayBySchool<DriverRecord>(snapshot.drivers, schoolId),
+    studentAttendance,
+    employeeAttendance,
+    leaves: scopeArrayBySchool<LeaveRequest>(snapshot.leaves, schoolId),
+    homework: scopeArrayBySchool<HomeworkItem>(snapshot.homework, schoolId),
+    lessonPlans: scopeArrayBySchool<LessonPlan>(snapshot.lessonPlans, schoolId),
+    marks: scopeArrayBySchool<ExamMarkRecord>(snapshot.marks, schoolId),
+    calendarEvents: scopeArrayBySchool<CalendarEvent>(snapshot.calendarEvents, schoolId),
+    payrollEntries: [...payrollEntries, ...genericPayslips],
+    staffPayslips,
+    driverPayslips,
+    feeSlips: scopeArrayBySchool<FeeSlip>(snapshot.feeSlips, schoolId),
+  };
+}
+
+function getFallbackRoleLabel(role: UserRole): string {
+  switch (role) {
+    case 'SUPER_ADMIN':
+      return 'Super Admin';
+    case 'SCHOOL_ADMIN':
+      return 'Principal';
+    case 'STAFF_ADMIN':
+      return 'Admin Staff';
+    case 'TEACHER':
+      return 'Teacher';
+    case 'STUDENT_PARENT':
+      return 'Parent';
+    default:
+      return 'Staff';
+  }
+}
+
+/* ============================================================================
+ * ROLE SUGGESTED QUICK PROMPTS
+ * ========================================================================== */
+
+export function getSuggestedPromptsForRole(
+  activeRole: UserRole,
+  canViewFinancials: boolean
+): string[] {
+  const effectiveFinancial = roleCanViewFinancials(activeRole) && canViewFinancials;
+
+  if (activeRole === 'STUDENT_PARENT') {
+    return [];
+  }
+
+  if (activeRole === 'TEACHER') {
+    return [
+      "Summarize today's attendance for my classes",
+      'Check homework & lesson plan status',
+      'Check marks entry status',
+      'Generate 5 homework questions',
+      'Create a lesson plan outline',
+      'Draft polite parent-teacher remarks',
+    ];
+  }
+
+  if (activeRole === 'STAFF_ADMIN' || !effectiveFinancial) {
+    return [
+      "Give me today's campus summary",
+      'Who is absent today?',
+      'Show pending leave requests',
+      'Show transport vans & drivers',
+      'List classes, sections & HR roles',
+      'Draft an admission reminder',
+    ];
+  }
+
+  // SUPER_ADMIN & SCHOOL_ADMIN (Principal)
+  return [
+    "Give me today's school overview",
+    'How much is pending fee dues?',
+    'Summarize staff & School Van payroll',
+    'Who is absent today & pending leaves?',
+    'Show transport fleet & driver summary',
+    'Draft a parent PTM WhatsApp notice',
+  ];
+}
+
+/* ============================================================================
+ * KEYWORD & INTENT DETECTION (ENGLISH + ROMAN URDU)
+ * ========================================================================== */
+
+function normalizeQuery(raw: string): string {
+  return (raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function matchesAny(text: string, patterns: RegExp[]): boolean {
+  return patterns.some((re) => re.test(text));
+}
+
+function isFinancialQuery(q: string): boolean {
+  // Explicitly allow "paid leave" / "unpaid leave" / "leave balance" HR queries when no money terms are present
+  const hasMoneyTerm = matchesAny(q, [
+    /\bsalar(?:y|ies)\b/,
+    /\bpayroll\b/,
+    /\bpayslips?\b/,
+    /\btankhw(?:a|ah)\b/,
+    /\bwages?\b/,
+    /\bcompensation\b/,
+    /\bpay\s*(?:slip|slips|roll|scale|check|cheque|ment|ments|able|out)\b/,
+    /\b(?:monthly|staff|teacher|driver|van|his|her|their|total|pending|net|base)\s+pay\b/,
+    /\bkitn[aei]\s+pay\b/,
+    /\bfees?\b/,
+    /\bfee\s*slips?\b/,
+    /\btuition\b/,
+    /\bvouchers?\b/,
+    /\bchallans?\b/,
+    /\bdues\b/,
+    /\bcollection(?:s)?\b/,
+    /\bcollected\b/,
+    /\brevenue\b/,
+    /\bincome\b/,
+    /\bwasooli\b/,
+    /\bkamai\b/,
+    /\bpais(?:a|e|ay)\b/,
+    /\brupees?\b/,
+    /\bpkr\b/,
+    /\bbudget\b/,
+    /\bprofit\b/,
+    /\bearning(?:s)?\b/,
+    /\bbonuses?\b|\bbonus\b/,
+    /\bdeductions?\b/,
+    /\bfinancial(?:s)?\b/,
+    /\bfinance\b/,
+    /\baccount\s*balance\b/,
+    /\bbalance\s*due\b/,
+    /\bunpaid\b(?!\s+leaves?\b)/,
+  ]);
+
+  if (hasMoneyTerm) return true;
+
+  // Catch "how much ... earn / paid / charge / cost"
+  if (/\bhow\s+much\b.*\b(?:earn|earning|paid|cost|charge|owe|owing)\b/.test(q)) {
+    return true;
+  }
+
+  return false;
+}
+
+function isDraftIntent(q: string): boolean {
+  return matchesAny(q, [
+    /\bdraft\b/,
+    /\bwrite\b/,
+    /\bgenerate\b/,
+    /\bcompose\b/,
+    /\bcreate\b/,
+    /\btemplate\b/,
+    /\bprepare\b/,
+    /\bformat\b/,
+    /\blikho\b/,
+    /\blikh\b/,
+    /\bbanao\b/,
+    /\bbana\b/,
+    /\bnotice\b/,
+    /\bannouncement\b/,
+    /\bcircular\b/,
+    /\bwhatsapp\b/,
+    /\bwarning\s+letter\b/,
+    /\bletter\b/,
+    /\bagenda\b/,
+    /\bremarks?\b/,
+    /\b5\s+(?:homework\s+)?questions\b/,
+    /\bquestions?\s+(?:for|on)\b/,
+    /\boutline\b/,
+    /\backnowledg(?:e|ment|ement)\b/,
+    /\breminder\b/,
+  ]);
+}
+
+function detectSubjectFromQuery(q: string, fallback = 'Mathematics'): string {
+  const subjects = [
+    'Mathematics',
+    'English Literature',
+    'English Language',
+    'English',
+    'General Science',
+    'Computer Science',
+    'Social Studies',
+    'Pak Studies',
+    'Pakistan Studies',
+    'Islamiat',
+    'Physics',
+    'Chemistry',
+    'Biology',
+    'History',
+    'Geography',
+    'Urdu',
+    'Sindhi',
+    'Science',
+    'Math',
+  ];
+
+  for (const subj of subjects) {
+    const escaped = subj.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(q)) {
+      if (subj.toLowerCase() === 'math') return 'Mathematics';
+      if (subj.toLowerCase() === 'pakistan studies') return 'Pak Studies';
+      return subj;
+    }
+  }
+  return fallback;
+}
+
+function extractRequestedClassesFromQuery(q: string): string[] {
+  const matches = new Set<string>();
+  const regex =
+    /\b(playgroup|nursery|preschool|pre-school|prep|kindergarten|kg|class\s*\d{1,2}|grade\s*\d{1,2})\b/gi;
+  let m: RegExpExecArray | null = regex.exec(q);
+  while (m !== null) {
+    matches.add(normalizeClassLabel(m[1]));
+    m = regex.exec(q);
+  }
+  return Array.from(matches);
+}
+
+function extractRequestedSectionsFromQuery(q: string): string[] {
+  const matches = new Set<string>();
+  const regex = /\bsection\s+([a-z0-9]+)\b/gi;
+  let m: RegExpExecArray | null = regex.exec(q);
+  while (m !== null) {
+    const normalized = normalizeSectionName(`Section ${m[1]}`);
+    if (normalized) matches.add(normalized);
+    m = regex.exec(q);
+  }
+  return Array.from(matches);
+}
+
+/* ============================================================================
+ * DATA AGGREGATION HELPERS
+ * ========================================================================== */
+
+function resolveTeacherMember(
+  rawSnapshot: AiAssistantContextSnapshot,
+  staffMembers: StaffMember[]
+): StaffMember | null {
+  if (rawSnapshot.currentStaffMember) {
+    return rawSnapshot.currentStaffMember;
+  }
+
+  const user = rawSnapshot.activeUser;
+  if (!user) return null;
+
+  if (user.staffId) {
+    const byId = staffMembers.find((s) => s.id === user.staffId);
+    if (byId) return byId;
+  }
+
+  const email = (user.email || '').trim().toLowerCase();
+  if (email) {
+    const byEmail = staffMembers.find(
+      (s) => (s.email || '').trim().toLowerCase() === email
+    );
+    if (byEmail) return byEmail;
+  }
+
+  const name = (user.name || '').trim().toLowerCase();
+  if (name) {
+    const byName = staffMembers.find(
+      (s) => (s.name || '').trim().toLowerCase() === name
+    );
+    if (byName) return byName;
+  }
+
+  return null;
+}
+
+function getLatestDateFromRecords<T extends { date?: string }>(records: T[]): string | null {
+  let latest: string | null = null;
+  for (const r of records) {
+    if (typeof r.date === 'string' && r.date.trim()) {
+      if (!latest || r.date > latest) {
+        latest = r.date;
+      }
+    }
+  }
+  return latest;
+}
+
+function summarizeCampusSections(
+  classSectionsMap: ClassSectionsMap,
+  students: StudentRecord[]
+): {
+  classesCount: number;
+  uniqueSectionLabels: string[];
+  classNames: string[];
+} {
+  const classMap = new Map<string, Set<string>>();
+
+  for (const [cls, secs] of Object.entries(classSectionsMap)) {
+    const normalizedCls = normalizeClassLabel(cls);
+    const set = classMap.get(normalizedCls) ?? new Set<string>();
+    if (Array.isArray(secs)) {
+      for (const s of secs) {
+        const norm = normalizeSectionName(s);
+        if (norm) set.add(norm);
+      }
+    }
+    classMap.set(normalizedCls, set);
+  }
+
+  for (const stu of students) {
+    const normalizedCls = normalizeClassLabel(stu.className);
+    const set = classMap.get(normalizedCls) ?? new Set<string>();
+    const normSec = normalizeSectionName(stu.section);
+    if (normSec) set.add(normSec);
+    classMap.set(normalizedCls, set);
+  }
+
+  const allSecs: string[] = [];
+  for (const set of classMap.values()) {
+    for (const s of set) {
+      allSecs.push(s);
+    }
+  }
+
+  const uniqueSectionLabels =
+    allSecs.length > 0 ? sortSectionLabels(allSecs) : [...DEFAULT_CLASS_SECTIONS];
+
+  return {
+    classesCount: classMap.size,
+    uniqueSectionLabels,
+    classNames: Array.from(classMap.keys()),
+  };
+}
+
+function summarizeFeeSlips(feeSlips: FeeSlip[]) {
+  let totalNetPayable = 0;
+  let totalPaid = 0;
+  let totalBalanceDue = 0;
+  let paidCount = 0;
+  let partialCount = 0;
+  let unpaidCount = 0;
+
+  const pendingList: Array<{
+    studentName: string;
+    className: string;
+    slipNumber: string;
+    balanceDue: number;
+    status: string;
+    billingMonth: string;
+  }> = [];
+
+  for (const slip of feeSlips) {
+    const totals = calculateFeeSlipTotals({
+      tuitionFee: slip.tuitionFee ?? 0,
+      transportFee: slip.transportFee ?? 0,
+      otherCharges: slip.otherCharges ?? 0,
+      discount: slip.discount ?? 0,
+      paidAmount: slip.paidAmount ?? 0,
+    });
+
+    totalNetPayable += totals.netPayable;
+    totalPaid += totals.paidAmount;
+    totalBalanceDue += totals.balanceDue;
+
+    if (slip.status === 'PAID' || totals.balanceDue === 0) {
+      paidCount += 1;
+    } else if (slip.status === 'PARTIAL') {
+      partialCount += 1;
+      pendingList.push({
+        studentName: slip.studentName || 'Student',
+        className: slip.className || '—',
+        slipNumber: slip.slipNumber || slip.id,
+        balanceDue: totals.balanceDue,
+        status: 'Partial',
+        billingMonth: slip.billingMonth || 'Current',
+      });
+    } else {
+      unpaidCount += 1;
+      pendingList.push({
+        studentName: slip.studentName || 'Student',
+        className: slip.className || '—',
+        slipNumber: slip.slipNumber || slip.id,
+        balanceDue: totals.balanceDue,
+        status: 'Unpaid',
+        billingMonth: slip.billingMonth || 'Current',
+      });
+    }
+  }
+
+  pendingList.sort((a, b) => b.balanceDue - a.balanceDue);
+
+  return {
+    totalSlips: feeSlips.length,
+    totalNetPayable,
+    totalPaid,
+    totalBalanceDue,
+    paidCount,
+    partialCount,
+    unpaidCount,
+    pendingList,
+  };
+}
+
+function summarizePayroll(data: NormalizedSnapshot) {
+  const staffMonthlyCommitment = data.staffMembers.reduce(
+    (sum, s) => sum + Math.max(0, Math.round(Number(s.monthlySalary) || 0)),
+    0
+  );
+
+  const schoolVanDrivers = data.drivers.filter(
+    (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
+  );
+  const outsourcedDrivers = data.drivers.filter(
+    (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'OUTSOURCED'
+  );
+
+  const driverMonthlyCommitment = schoolVanDrivers.reduce(
+    (sum, d) => sum + Math.max(0, Math.round(Number(d.monthlySalary) || 0)),
+    0
+  );
+
+  const totalMonthlyPayrollRoll = staffMonthlyCommitment + driverMonthlyCommitment;
+
+  // Combine typed payslips + generic payroll records cleanly without double counting by id
+  const seenIds = new Set<string>();
+  const allSlips: Array<{ netPayable: number; isPaid: boolean }> = [];
+
+  const pushSlip = (
+    id: string | undefined,
+    rawNet: number | undefined,
+    base: number | undefined,
+    bonus: number | undefined,
+    deductions: number | undefined,
+    status: string | undefined
+  ) => {
+    if (id && seenIds.has(id)) return;
+    if (id) seenIds.add(id);
+    const net =
+      typeof rawNet === 'number' && Number.isFinite(rawNet)
+        ? Math.max(0, Math.round(rawNet))
+        : computePayslipNetPayable(base ?? 0, bonus ?? 0, deductions ?? 0);
+    const isPaid = String(status || '').toUpperCase() === 'PAID';
+    allSlips.push({ netPayable: net, isPaid });
+  };
+
+  for (const s of data.staffPayslips) {
+    pushSlip(s.id, undefined, s.baseSalary, s.bonus, s.deductions, s.status);
+  }
+  for (const d of data.driverPayslips) {
+    pushSlip(d.id, undefined, d.baseSalary, d.bonus, d.deductions, d.status);
+  }
+  for (const p of data.payrollEntries) {
+    pushSlip(
+      p.id,
+      p.netPayable,
+      p.baseSalary ?? p.monthlySalary,
+      p.bonus,
+      p.deductions,
+      p.status
+    );
+  }
+
+  let paidSlipsCount = 0;
+  let paidSlipsTotal = 0;
+  let pendingSlipsCount = 0;
+  let pendingSlipsTotal = 0;
+
+  for (const slip of allSlips) {
+    if (slip.isPaid) {
+      paidSlipsCount += 1;
+      paidSlipsTotal += slip.netPayable;
+    } else {
+      pendingSlipsCount += 1;
+      pendingSlipsTotal += slip.netPayable;
+    }
+  }
+
+  // Group monthly staff commitment by custom HR role
+  const byRole = new Map<string, { count: number; totalSalary: number }>();
+  for (const member of data.staffMembers) {
+    const roleLabel = normalizeStaffRoleName(member.roleTitle) || 'Staff';
+    const curr = byRole.get(roleLabel) ?? { count: 0, totalSalary: 0 };
+    curr.count += 1;
+    curr.totalSalary += Math.max(0, Math.round(Number(member.monthlySalary) || 0));
+    byRole.set(roleLabel, curr);
+  }
+
+  return {
+    staffCount: data.staffMembers.length,
+    staffMonthlyCommitment,
+    schoolVanDriversCount: schoolVanDrivers.length,
+    outsourcedDriversCount: outsourcedDrivers.length,
+    driverMonthlyCommitment,
+    totalMonthlyPayrollRoll,
+    totalPayslipsRecorded: allSlips.length,
+    paidSlipsCount,
+    paidSlipsTotal,
+    pendingSlipsCount,
+    pendingSlipsTotal,
+    byRole,
+  };
+}
+
+/* ============================================================================
+ * DRAFT GENERATORS
+ * ========================================================================== */
+
+function buildTeacherDraftResponse(
+  q: string,
+  data: NormalizedSnapshot,
+  assignedClasses: string[],
+  assignedSections: string[],
+  teacherName: string
+): AiAssistantResponse | null {
+  const scopeLabel =
+    assignedClasses.length > 0
+      ? `${assignedClasses.join(', ')}${
+          assignedSections.length > 0 ? ` (${assignedSections.join(', ')})` : ''
+        }`
+      : 'Your Assigned Class';
+
+  const defaultSubject =
+    data.lessonPlans.find((lp) =>
+      assignedClasses.includes(normalizeClassLabel(lp.className))
+    )?.subject ||
+    data.homework.find((hw) =>
+      assignedClasses.includes(normalizeClassLabel(hw.className))
+    )?.subject ||
+    'Mathematics';
+
+  const subject = detectSubjectFromQuery(q, defaultSubject);
+  const targetClass = assignedClasses[0] ?? 'Assigned Class';
+
+  // 1. Lesson Plan Outline
+  if (matchesAny(q, [/\blesson\s*plan\b/, /\bsabaq\b/, /\bsyllabus\b/, /\boutline\b/, /\bpacing\b/])) {
+    const topicHint = matchesAny(q, [/\bfraction/])
+      ? 'Fractions & Equivalent Operations'
+      : matchesAny(q, [/\balgebra|equation|linear/])
+      ? 'Linear Equations & Problem Solving'
+      : matchesAny(q, [/\bgrammar|essay|tense|comprehension/])
+      ? 'Grammar Structure & Guided Writing'
+      : matchesAny(q, [/\bphotosynthesis|plant|cell|science|energy/])
+      ? 'Core Concept Inquiry & Observation'
+      : `${subject} Core Concept Review & Guided Practice`;
+
+    const draft = [
+      `LESSON PLAN OUTLINE — ${data.schoolName}`,
+      `Class: ${scopeLabel} | Subject: ${subject}`,
+      `Teacher: ${teacherName} (${data.displayRoleLabel})`,
+      `Topic: ${topicHint}`,
+      ``,
+      `1. Learning Objectives (5 mins):`,
+      `   - Students will understand the key concept and apply it accurately in classwork.`,
+      `   - Students will solve at least 3 guided examples independently.`,
+      ``,
+      `2. Warm-Up / Prior Knowledge Check (5 mins):`,
+      `   - Quick oral recap of the previous lesson with 2 short board questions.`,
+      ``,
+      `3. Direct Instruction & Board Modeling (15 mins):`,
+      `   - Introduce "${topicHint}" step by step using 2 worked examples.`,
+      `   - Highlight common mistakes and check student notebooks.`,
+      ``,
+      `4. Guided Pair / Group Practice (10 mins):`,
+      `   - Students complete 3 practice problems while teacher circulates for support.`,
+      ``,
+      `5. Wrap-Up & Exit Ticket / Homework (5 mins):`,
+      `   - Quick 2-minute recap quiz and assign today's homework practice.`,
+    ].join('\n');
+
+    return {
+      replyText: `Here is a structured 40-minute lesson plan outline tailored for **${subject}** (${scopeLabel}). You can copy and paste it into the Lesson Plans module.`,
+      draftTitle: `Lesson Plan Outline (${subject})`,
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        `Generate 5 homework questions for ${subject}`,
+        'Draft polite parent-teacher remarks',
+        'Check my lesson plan status',
+      ],
+    };
+  }
+
+  // 2. 5 Homework Questions
+  if (matchesAny(q, [/\bhomework\b/, /\bquestions?\b/, /\b5\s+/, /\bsawal\b/, /\bworksheet\b/, /\bassignment\b/])) {
+    const questionsBySubject: Record<string, string[]> = {
+      Mathematics: [
+        '1. Solve and show all working steps: 3x + 7 = 22.',
+        '2. Simplify the expression: 4(2a + 3) - 5a.',
+        '3. A student scored 36 out of 45 in a quiz. Calculate the percentage.',
+        '4. Find the perimeter and area of a rectangle measuring 12 cm by 7 cm.',
+        '5. Word Problem: A library shelf holds 48 books across 4 equal rows. If 9 books are issued to students, how many books remain on the shelf?',
+      ],
+      English: [
+        '1. Identify the noun, verb, and adjective in this sentence: "The diligent student completed the neat project."',
+        '2. Rewrite the following sentence in the past continuous tense: "Bilal reads a chapter in the library."',
+        '3. Write 3 synonyms for "confident" and use any one in an original sentence.',
+        '4. Correct the punctuation and capitalization: "on monday morning zainab visited lahore museum"',
+        '5. Write a short 5-sentence paragraph describing how you prepare for weekly class tests.',
+      ],
+      'General Science': [
+        '1. Define photosynthesis in two clear sentences and name the gas absorbed by leaves.',
+        '2. State two differences between solids, liquids, and gases based on particle arrangement.',
+        '3. Why is the sun considered the primary source of energy for life on Earth?',
+        '4. Label and briefly explain the function of any three parts of a flowering plant.',
+        '5. Give two practical ways students can conserve clean water at school and home.',
+      ],
+      'Computer Science': [
+        '1. Differentiate between hardware and software with two examples of each.',
+        '2. What is an algorithm? Write a 4-step algorithm to calculate the average of three numbers.',
+        '3. Name two input devices and two output devices used in a school computer lab.',
+        '4. Why should students create strong passwords and never share login credentials?',
+        '5. Draw or describe a simple flowchart decision step to check if marks >= 50 (Pass/Fail).',
+      ],
+      Urdu: [
+        '1. درج ذیل الفاظ کے متضاد لکھیں: روشنی، محنت، آغاز، کامیابی۔',
+        '2. اسم، فعل اور حرف کی ایک ایک مثال جملے میں استعمال کر کے لکھیں۔',
+        '3. "وقت کی پابندی" کے موضوع پر 5 سطروں کا مختصر پیراگراف تحریر کریں۔',
+        '4. اپنے پسندیدہ سبق کا مرکزی خیال دو سے تین جملوں میں بیان کریں۔',
+        '5. روزمرہ گفتگو میں استعمال ہونے والے پانچ باادب جملے تحریر کریں۔',
+      ],
+    };
+
+    const selectedQuestions =
+      questionsBySubject[subject] ??
+      questionsBySubject[subject.startsWith('English') ? 'English' : ''] ??
+      [
+        `1. Define two key terms covered in today's ${subject} lesson in your own words.`,
+        `2. Explain the main rule or principle discussed in ${subject} today with one clear example.`,
+        `3. Compare two related concepts from the current ${subject} chapter in 2-3 lines.`,
+        `4. Solve or analyze one short practical scenario based on today's ${subject} topic.`,
+        `5. Write one thoughtful question you would like to review in the next ${subject} class.`,
+      ];
+
+    const draft = [
+      `HOMEWORK PRACTICE — ${subject.toUpperCase()}`,
+      `Class: ${targetClass}${assignedSections.length > 0 ? ` (${assignedSections.join(', ')})` : ''} · ${data.schoolName}`,
+      `Assigned By: ${teacherName}`,
+      ``,
+      ...selectedQuestions,
+      ``,
+      `Submission Note: Please complete neatly in your ${subject} notebook before the next class.`,
+    ].join('\n');
+
+    return {
+      replyText: `I generated 5 ready-to-assign **${subject}** homework questions for **${scopeLabel}**. Copy and publish them in Homework Uploading.`,
+      draftTitle: `5 Homework Questions (${subject})`,
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        `Create a lesson plan outline for ${subject}`,
+        'Draft polite parent-teacher remarks',
+        "Summarize today's attendance for my classes",
+      ],
+    };
+  }
+
+  // 3. Polite Parent-Teacher Remarks
+  if (matchesAny(q, [/\bremarks?\b/, /\bparent\b/, /\bptm\b/, /\bfeedback\b/, /\bprogress\b/, /\bnotice\b/, /\bmessage\b/])) {
+    const isAttendanceFocus = matchesAny(q, [/\babsent\b/, /\battendance\b/, /\blate\b/, /\bpunctual/]);
+    const isEncouragementFocus = matchesAny(q, [/\bweak\b/, /\bimprov/, /\bhw\b/, /\bhomework\b/, /\bmarks\b/, /\btest\b/]);
+
+    const draft = isAttendanceFocus
+      ? [
+          `Subject: Polite Attendance & Punctuality Update — ${data.schoolName}`,
+          ``,
+          `Assalam-o-Alaikum Respected Parent / Guardian,`,
+          ``,
+          `I hope you and your family are doing well. This is a gentle update regarding your child's attendance and morning punctuality in ${scopeLabel}. Regular presence in class helps students follow daily explanations and complete guided classwork comfortably.`,
+          ``,
+          `Kindly ensure timely arrival before assembly and share a quick leave note whenever absence is unavoidable. Thank you for your continued cooperation.`,
+          ``,
+          `Warm regards,`,
+          `${teacherName} (${data.displayRoleLabel})`,
+          `${data.schoolName}`,
+        ].join('\n')
+      : isEncouragementFocus
+      ? [
+          `Subject: Student Progress & Homework Support Remarks — ${data.schoolName}`,
+          ``,
+          `Assalam-o-Alaikum Respected Parent / Guardian,`,
+          ``,
+          `Your child shows good potential in ${scopeLabel} and participates respectfully during class activities. With a little more daily revision and timely homework completion at home, they can strengthen their confidence ahead of upcoming assessments.`,
+          ``,
+          `Thank you for encouraging a consistent 20-minute daily study routine at home. Please feel free to connect during scheduled PTM hours for any academic support.`,
+          ``,
+          `Warm regards,`,
+          `${teacherName} (${data.displayRoleLabel})`,
+          `${data.schoolName}`,
+        ].join('\n')
+      : [
+          `Parent-Teacher Remarks (${scopeLabel} · ${data.schoolName})`,
+          ``,
+          `Assalam-o-Alaikum Respected Parent / Guardian,`,
+          ``,
+          `Your child maintains positive classroom conduct and participates attentively in ${scopeLabel} lessons. Continuing steady homework practice and regular attendance will support even stronger results this term. Thank you for your ongoing partnership with ${data.schoolName}.`,
+          ``,
+          `Warm regards,`,
+          `${teacherName} (${data.displayRoleLabel})`,
+        ].join('\n');
+
+    return {
+      replyText: `Here is a polite, ready-to-share parent-teacher remark template for **${scopeLabel}**.`,
+      draftTitle: 'Polite Parent-Teacher Remarks',
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        'Generate 5 homework questions',
+        'Create a lesson plan outline',
+        'Check marks entry status',
+      ],
+    };
+  }
+
+  return null;
+}
+
+function buildAdminDraftResponse(
+  q: string,
+  data: NormalizedSnapshot
+): AiAssistantResponse | null {
+  const senderName = data.activeUser?.name || data.displayRoleLabel;
+  const upcomingEvent = [...data.calendarEvents]
+    .filter((ev) => ev.startDate >= getTodayIsoDate())
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+
+  // 1. Principal-only Fee Reminder Notice (never reached by STAFF_ADMIN due to Financial Gate)
+  if (
+    data.canFinancial &&
+    matchesAny(q, [/\bfee\b/, /\bdues\b/, /\bchallan\b/, /\bvoucher\b/, /\bcollection\b/])
+  ) {
+    const slipStats = summarizeFeeSlips(data.feeSlips);
+    const samplePending = slipStats.pendingList[0];
+    const sampleAmountLine = samplePending
+      ? formatPKR(samplePending.balanceDue)
+      : 'the applicable monthly fee in PKR';
+
+    const draft = [
+      `Assalam-o-Alaikum Respected Parents / Guardians,`,
+      ``,
+      `Gentle Reminder from ${data.schoolName}: Monthly tuition fee vouchers for the current billing cycle are now due. Kindly ensure settlement of ${sampleAmountLine} (or the net payable shown on your student fee voucher) at the Campus Accounts Desk or via approved Bank Transfer / JazzCash / Easypaisa before the due date.`,
+      ``,
+      `If you have already submitted the payment, please disregard this reminder or share the receipt reference with the school office.`,
+      ``,
+      `Regards,`,
+      `${senderName} (${data.displayRoleLabel})`,
+      `${data.schoolName}`,
+    ].join('\n');
+
+    return {
+      replyText: `Here is a polite WhatsApp/SMS fee reminder notice for **${data.schoolName}**. Currently there are **${formatNumber(slipStats.unpaidCount + slipStats.partialCount)}** pending fee vouchers totaling **${formatPKR(slipStats.totalBalanceDue)}**.`,
+      draftTitle: 'Parent Fee Reminder Notice (PKR)',
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        'How much is total pending fee dues?',
+        'Draft a parent PTM WhatsApp notice',
+        'Draft a staff meeting agenda',
+      ],
+    };
+  }
+
+  // 2. Warning Letter (Principal / Super Admin only)
+  if (matchesAny(q, [/\bwarning\b/, /\bdiscipline\b/, /\bshow\s*cause\b/])) {
+    if (!data.canFinancial) {
+      return {
+        replyText:
+          'Formal disciplinary warning letters are issued by the Principal (SCHOOL_ADMIN) or Super Admin. I can still draft an admission reminder, leave acknowledgment, or routine parent circular for you.',
+        suggestedFollowUps: [
+          'Draft an admission verification reminder',
+          'Draft a leave acknowledgment',
+          'Draft a parent PTM notice',
+        ],
+      };
+    }
+
+    const isStaffWarning = matchesAny(q, [/\bstaff\b/, /\bteacher\b/, /\bemployee\b/, /\bdriver\b/, /\boffice\b/]);
+    const draft = isStaffWarning
+      ? [
+          `OFFICIAL ATTENDANCE & PUNCTUALITY ADVISORY`,
+          `Date: ${formatIsoDateReadable(getTodayIsoDate())}`,
+          `Institution: ${data.schoolName}`,
+          ``,
+          `To: [Employee Name & Designation]`,
+          `Subject: First Written Advisory — Attendance & Reporting Punctuality`,
+          ``,
+          `Dear [Employee Name],`,
+          ``,
+          `This is to formally bring to your attention repeated late arrivals / unapproved absences recorded during the current month. Punctual reporting is essential to maintain smooth campus operations and student supervision.`,
+          ``,
+          `You are advised to strictly observe official campus timings and submit prior leave applications through EduCore HR whenever absence is unavoidable. Continued non-compliance may result in further administrative review.`,
+          ``,
+          `Sincerely,`,
+          `${senderName} (${data.displayRoleLabel})`,
+          `${data.schoolName}`,
+        ].join('\n')
+      : [
+          `STUDENT CONDUCT & ATTENDANCE NOTICE TO PARENTS`,
+          `Date: ${formatIsoDateReadable(getTodayIsoDate())}`,
+          `Institution: ${data.schoolName}`,
+          ``,
+          `To: Parent / Guardian of [Student Name, Class & Section]`,
+          `Subject: Formal Advisory Regarding Regular Attendance & Classroom Conduct`,
+          ``,
+          `Assalam-o-Alaikum,`,
+          ``,
+          `This letter is to formally notify you that [Student Name] has recorded consecutive unexcused absences / conduct concerns requiring immediate attention. Kindly meet the Principal's Office on [Day, Date & Time] so we can support your child's academic continuity together.`,
+          ``,
+          `Sincerely,`,
+          `${senderName} (${data.displayRoleLabel})`,
+          `${data.schoolName}`,
+        ].join('\n');
+
+    return {
+      replyText: `I prepared a formal **${isStaffWarning ? 'Staff Advisory / Warning Letter' : 'Student Conduct & Attendance Warning Letter'}** for **${data.schoolName}**.`,
+      draftTitle: isStaffWarning ? 'Staff Warning Letter' : 'Parent / Student Warning Notice',
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        'Draft a staff meeting agenda',
+        'Draft a parent WhatsApp announcement',
+        'Show pending leave requests',
+      ],
+    };
+  }
+
+  // 3. Meeting Agenda
+  if (matchesAny(q, [/\bagenda\b/, /\bmeeting\b/])) {
+    const draft = [
+      `CAMPUS COORDINATION MEETING AGENDA`,
+      `School: ${data.schoolName}${data.schoolCity ? ` (${data.schoolCity})` : ''}`,
+      `Date: ${formatIsoDateReadable(getTodayIsoDate())} | Chaired By: ${senderName}`,
+      ``,
+      `1. Welcome & Daily Attendance Review (${formatNumber(data.students.length)} enrolled students, ${formatNumber(data.staffMembers.length)} HR staff).`,
+      `2. Academic Progress Check — Lesson plan pacing, homework consistency & upcoming exam readiness.`,
+      `3. Pending Leave Requests & Class Coverage Planning (${formatNumber(data.leaves.filter((l) => l.status === 'Pending').length)} pending requests).`,
+      `4. Transport & Gate Dispersal Coordination (${formatNumber(data.drivers.length)} registered transport vans).`,
+      `5. Upcoming Calendar Milestones${upcomingEvent ? ` — Next: ${upcomingEvent.title} (${formatIsoDateReadable(upcomingEvent.startDate)})` : ''}.`,
+      `6. Action Items & Closing Remarks.`,
+    ].join('\n');
+
+    return {
+      replyText: `Here is a crisp **Campus Meeting Agenda** grounded in **${data.schoolName}**'s current live numbers (with zero confidential financial figures included).`,
+      draftTitle: 'Campus Meeting Agenda',
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        'Draft a parent PTM WhatsApp announcement',
+        'Show pending leave requests',
+        "Give me today's campus summary",
+      ],
+    };
+  }
+
+  // 4. Admission / Document Reminder (ideal for STAFF_ADMIN & Principals)
+  if (matchesAny(q, [/\badmission\b/, /\bdocument\b/, /\benroll/, /\bdakhla\b/])) {
+    const draft = [
+      `Assalam-o-Alaikum Respected Parents / Guardians,`,
+      ``,
+      `Greetings from the Admissions Office at ${data.schoolName}! This is a friendly reminder to complete any pending admission verification documents (B-Form / Birth Certificate copy, 2 passport-size photographs, and previous school leaving certificate where applicable) at the Campus Admin Desk between 08:30 AM and 01:30 PM.`,
+      ``,
+      `Student ID cards and transport van passes are finalized promptly once verification is complete. Thank you for your cooperation.`,
+      ``,
+      `Regards,`,
+      `Campus Admin Office · ${data.schoolName}`,
+    ].join('\n');
+
+    return {
+      replyText: `Here is a clean **Admission & Document Verification Reminder** ready for WhatsApp or SMS broadcast.`,
+      draftTitle: 'Admission Verification Reminder',
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        'Draft a leave acknowledgment',
+        'Draft a parent PTM announcement',
+        'List classes, sections & HR roles',
+      ],
+    };
+  }
+
+  // 5. Leave Acknowledgment
+  if (matchesAny(q, [/\bleave\b/, /\bchutti\b/, /\backnowledg/])) {
+    const samplePending = data.leaves.find((l) => l.status === 'Pending');
+    const applicantLine = samplePending ? samplePending.applicantName : '[Applicant Name]';
+    const dateRangeLine = samplePending
+      ? `${formatIsoDateReadable(samplePending.fromDate)} to ${formatIsoDateReadable(samplePending.toDate)}`
+      : '[Start Date] to [End Date]';
+
+    const draft = [
+      `Assalam-o-Alaikum ${applicantLine},`,
+      ``,
+      `This is to acknowledge receipt of your leave application for ${dateRangeLine} at ${data.schoolName}. Your request has been logged in the EduCore Leave Queue for administrative review, and you will be notified once the final status is updated.`,
+      ``,
+      `Regards,`,
+      `${senderName} (${data.displayRoleLabel})`,
+      `${data.schoolName}`,
+    ].join('\n');
+
+    return {
+      replyText: `Here is a polite **Leave Request Acknowledgment** template${samplePending ? ` pre-filled with pending applicant **${samplePending.applicantName}**` : ''}.`,
+      draftTitle: 'Leave Request Acknowledgment',
+      copyableDraft: draft,
+      suggestedFollowUps: [
+        'Show pending leave requests',
+        'Draft an admission verification reminder',
+        'Who is absent today?',
+      ],
+    };
+  }
+
+  // 6. General Parent Notice / WhatsApp / Email Announcement (PTM, Holiday, Exam, Attendance)
+  const isPtm = matchesAny(q, [/\bptm\b/, /\bparent[- ]teacher\b/, /\bprogress\s*conference\b/]);
+  const isHoliday = matchesAny(q, [/\bholiday\b/, /\bclosed\b/, /\bbreak\b/, /\bvacation\b/, /\bchutti\b/]);
+  const isExam = matchesAny(q, [/\bexam\b/, /\btest\b/, /\bdate\s*sheet\b/, /\bassessment\b/]);
+
+  const draft = isPtm
+    ? [
+        `Assalam-o-Alaikum Respected Parents / Guardians,`,
+        ``,
+        `You are warmly invited to the Parent-Teacher Meeting (PTM) at ${data.schoolName}${upcomingEvent ? ` (${upcomingEvent.title} · ${formatIsoDateReadable(upcomingEvent.startDate)})` : ''}.`,
+        ``,
+        `Timings: 09:00 AM – 01:00 PM`,
+        `Venue: Respective Classrooms`,
+        ``,
+        `Your presence helps us review your child's attendance, classwork, and upcoming academic targets together. Kindly arrive within your assigned slot.`,
+        ``,
+        `Warm regards,`,
+        `${senderName} (${data.displayRoleLabel})`,
+        `${data.schoolName}`,
+      ].join('\n')
+    : isHoliday
+    ? [
+        `IMPORTANT CAMPUS NOTICE — ${data.schoolName}`,
+        ``,
+        `Assalam-o-Alaikum Respected Parents & Staff,`,
+        ``,
+        `Please be informed that ${data.schoolName} will remain closed on [Holiday Date] on account of [Occasion / Gazetted Holiday]. Regular classes and school van routes will resume on [Reopening Date] as per standard schedule.`,
+        ``,
+        `Regards,`,
+        `${senderName} (${data.displayRoleLabel})`,
+        `${data.schoolName}`,
+      ].join('\n')
+    : isExam
+    ? [
+        `ASSESSMENT SCHEDULE NOTICE — ${data.schoolName}`,
+        ``,
+        `Assalam-o-Alaikum Respected Parents / Guardians,`,
+        ``,
+        `Upcoming term assessments at ${data.schoolName} will commence from [Start Date]. Kindly ensure regular attendance, daily revision, and timely arrival at 07:50 AM. Students must bring complete stationery and their official Student ID Card.`,
+        ``,
+        `Best wishes to all students!`,
+        `${senderName} (${data.displayRoleLabel})`,
+      ].join('\n')
+    : [
+        `CAMPUS ANNOUNCEMENT — ${data.schoolName}`,
+        ``,
+        `Assalam-o-Alaikum Respected Parents & Guardians,`,
+        ``,
+        `This is an important update from ${data.schoolName}. Kindly ensure regular attendance, neat uniform compliance, and daily homework review with your child. For transport or leave updates, please coordinate with the Campus Office during school hours.`,
+        ``,
+        `Thank you for your continued partnership.`,
+        `${senderName} (${data.displayRoleLabel})`,
+      ].join('\n');
+
+  return {
+    replyText: `I drafted a ready-to-send **WhatsApp / Email Parent Announcement** for **${data.schoolName}**.`,
+    draftTitle: isPtm
+      ? 'Parent PTM Announcement'
+      : isHoliday
+      ? 'Campus Holiday Notice'
+      : isExam
+      ? 'Assessment Schedule Notice'
+      : 'Parent WhatsApp / Email Circular',
+    copyableDraft: draft,
+    suggestedFollowUps: [
+      'Draft a campus meeting agenda',
+      'Who is absent today?',
+      'Show pending leave requests',
+    ],
+  };
+}
+
+/* ============================================================================
+ * TEACHER RESPONSE HANDLER (STRICTLY ASSIGNED CLASSES/SECTIONS ONLY)
+ * ========================================================================== */
+
+function handleTeacherQuery(
+  q: string,
+  rawSnapshot: AiAssistantContextSnapshot,
+  data: NormalizedSnapshot
+): AiAssistantResponse {
+  const teacherMember = resolveTeacherMember(rawSnapshot, data.staffMembers);
+  const teacherName =
+    teacherMember?.name || data.activeUser?.name || data.displayRoleLabel;
+
+  const assignedClasses = normalizeAssignedClasses(teacherMember?.assignedClasses);
+  const assignedSections = normalizeAssignedSections(teacherMember?.assignedSections);
+
+  const scopeLabel =
+    assignedClasses.length > 0
+      ? `${assignedClasses.join(', ')}${
+          assignedSections.length > 0 ? ` · ${assignedSections.join(', ')}` : ' (All Sections)'
+        }`
+      : 'No classes assigned yet';
+
+  // Block unassigned class/section probing explicitly
+  const requestedClasses = extractRequestedClassesFromQuery(q);
+  const unassignedRequestedClass = requestedClasses.find(
+    (cls) => !assignedClasses.includes(normalizeClassLabel(cls))
+  );
+  if (unassignedRequestedClass) {
+    return {
+      replyText: `Your Classroom Co-Pilot access is strictly scoped to **${scopeLabel}**. I cannot view or share students, attendance, marks, or details for **${unassignedRequestedClass}** or any unassigned class.`,
+      suggestedFollowUps:
+        assignedClasses.length > 0
+          ? [
+              "Summarize today's attendance for my classes",
+              'Check my homework & lesson plan status',
+              'Generate 5 homework questions',
+            ]
+          : ['Create a lesson plan outline', 'Generate 5 homework questions'],
+    };
+  }
+
+  const requestedSections = extractRequestedSectionsFromQuery(q);
+  if (assignedSections.length > 0 && requestedSections.length > 0) {
+    const allowedSet = new Set(assignedSections.map((s) => s.toLowerCase()));
+    const unauthorizedSection = requestedSections.find(
+      (sec) => !allowedSet.has(sec.toLowerCase())
+    );
+    if (unauthorizedSection) {
+      return {
+        replyText: `Your access is scoped strictly to **${scopeLabel}**. I cannot share records from **${unauthorizedSection}**.`,
+        suggestedFollowUps: [
+          "Summarize today's attendance for my classes",
+          'Check marks entry status',
+        ],
+      };
+    }
+  }
+
+  // Block campus-wide HR directory, transport/driver lists, or other staff queries for Teacher role
+  if (
+    matchesAny(q, [
+      /\bdriver\b/,
+      /\bvan\b/,
+      /\btransport\b/,
+      /\ball\s+staff\b/,
+      /\bstaff\s+directory\b/,
+      /\bhr\s+roles?\b/,
+      /\boffice\s+boy\b/,
+      /\bwatchman\b/,
+      /\bother\s+teachers?\b/,
+    ])
+  ) {
+    return {
+      replyText: `As a **${data.displayRoleLabel}** (Classroom Co-Pilot), whole-campus HR directory and Transport management records are restricted to Campus Admins. I can assist you with your assigned classes (**${scopeLabel}**): attendance, homework, lesson plans, marks status, or classroom drafts.`,
+      suggestedFollowUps: [
+        "Summarize today's attendance for my classes",
+        'Check my homework & lesson plan status',
+        'Generate 5 homework questions',
+      ],
+    };
+  }
+
+  // Draft requests first
+  if (isDraftIntent(q)) {
+    const draftRes = buildTeacherDraftResponse(
+      q,
+      data,
+      assignedClasses,
+      assignedSections,
+      teacherName
+    );
+    if (draftRes) return draftRes;
+  }
+
+  // Strictly filter datasets to assigned class/section scope
+  const scopedStudents = data.students.filter((stu) =>
+    isStudentAssignedToTeacher(stu, teacherMember)
+  );
+  const scopedStudentIds = new Set(scopedStudents.map((s) => s.id));
+
+  const isInScopeClassSection = (className?: string, section?: string): boolean => {
+    if (assignedClasses.length === 0) return false;
+    const normCls = normalizeClassLabel(className);
+    if (!assignedClasses.includes(normCls)) return false;
+    if (assignedSections.length > 0 && section) {
+      const normSec = normalizeSectionName(section).toLowerCase();
+      return assignedSections.some((sec) => sec.toLowerCase() === normSec);
+    }
+    return true;
+  };
+
+  const scopedAttendance = data.studentAttendance.filter(
+    (rec) => scopedStudentIds.has(rec.studentId) || isInScopeClassSection(rec.className, rec.section)
+  );
+  const scopedHomework = data.homework.filter((hw) =>
+    isInScopeClassSection(hw.className, hw.section)
+  );
+  const scopedLessonPlans = data.lessonPlans.filter((lp) =>
+    isInScopeClassSection(lp.className, lp.section)
+  );
+  const scopedMarks = data.marks.filter(
+    (mk) => scopedStudentIds.has(mk.studentId) || isInScopeClassSection(mk.className, mk.section)
+  );
+
+  if (assignedClasses.length === 0) {
+    return {
+      replyText: `Hi **${teacherName}** (${data.displayRoleLabel}) — you currently have **0 classes assigned** at **${data.schoolName}**, so no student lists or attendance records are visible yet. Once an Admin assigns your class(es), I can summarize attendance, homework, lesson plans, and marks. Meanwhile, I can still generate classroom drafts for you!`,
+      suggestedFollowUps: [
+        'Create a lesson plan outline',
+        'Generate 5 homework questions',
+        'Draft polite parent-teacher remarks',
+      ],
+    };
+  }
+
+  // Teacher's own personal leaves (strictly self only)
+  if (matchesAny(q, [/\bleave\b/, /\bchutti\b/, /\bquota\b/])) {
+    const myLeaves = teacherMember
+      ? data.leaves.filter(
+          (l) =>
+            l.applicantType === 'EMPLOYEE' &&
+            (l.applicantId === teacherMember.id ||
+              l.applicantName.toLowerCase() === teacherMember.name.toLowerCase())
+        )
+      : [];
+    const balance = teacherMember?.leaveBalance;
+    const pendingMine = myLeaves.filter((l) => l.status === 'Pending').length;
+    const approvedMine = myLeaves.filter((l) => isLeaveApproved(l.status)).length;
+
+    return {
+      replyText: [
+        `**Personal Leave Summary — ${teacherName} (${data.displayRoleLabel})**`,
+        balance
+          ? `• Remaining Quota: Casual **${balance.casual}d**, Sick **${balance.sick}d**, Annual **${balance.annual}d**`
+          : `• Leave quota details are synced with your HR profile.`,
+        `• Your Requests: **${formatNumber(myLeaves.length)}** total (**${formatNumber(pendingMine)}** pending, **${formatNumber(approvedMine)}** approved).`,
+      ].join('\n'),
+      suggestedFollowUps: [
+        "Summarize today's attendance for my classes",
+        'Check my homework & lesson plan status',
+      ],
+    };
+  }
+
+  // Attendance query (Teacher)
+  if (matchesAny(q, [/\babsent\b/, /\battendance\b/, /\bhazri\b/, /\bhaziri\b/, /\bghair\b/, /\bpresent\b/, /\blate\b/, /\broll\s*call\b/])) {
+    const today = getTodayIsoDate();
+    const todayRows = scopedAttendance.filter((r) => r.date === today);
+    const targetDate = todayRows.length > 0 ? today : getLatestDateFromRecords(scopedAttendance);
+    const activeRows = targetDate
+      ? scopedAttendance.filter((r) => r.date === targetDate)
+      : [];
+
+    if (activeRows.length === 0) {
+      return {
+        replyText: `**Assigned Class Attendance (${scopeLabel})**\n• Enrolled Students in Scope: **${formatNumber(scopedStudents.length)}**\n• No attendance sheet has been saved yet for today (${formatIsoDateReadable(today)}). You can mark roll call in **Student Attendance**.`,
+        suggestedFollowUps: [
+          'Check my homework & lesson plan status',
+          'Check marks entry status',
+          'Draft polite parent-teacher remarks',
+        ],
+      };
+    }
+
+    const present = activeRows.filter((r) => r.status === 'Present').length;
+    const absentRows = activeRows.filter((r) => r.status === 'Absent');
+    const late = activeRows.filter((r) => r.status === 'Late').length;
+    const onLeave = activeRows.filter((r) => r.status === 'Leave').length;
+
+    const studentById = new Map(scopedStudents.map((s) => [s.id, s]));
+    const absentNames = absentRows
+      .map((r) => studentById.get(r.studentId)?.name)
+      .filter((n): n is string => Boolean(n));
+
+    const dateLabel =
+      targetDate === today
+        ? `Today (${formatIsoDateReadable(today)})`
+        : `Latest Marked Sheet (${formatIsoDateReadable(targetDate || today)}) — today's roll call not saved yet`;
+
+    const lines = [
+      `**Assigned Class Attendance — ${scopeLabel}**`,
+      `• Period: ${dateLabel}`,
+      `• Students in Scope: **${formatNumber(scopedStudents.length)}** · Marked: **${formatNumber(activeRows.length)}**`,
+      `• Present: **${formatNumber(present)}** · Absent: **${formatNumber(absentRows.length)}** · Late: **${formatNumber(late)}** · Leave: **${formatNumber(onLeave)}**`,
+    ];
+
+    if (absentNames.length > 0) {
+      lines.push(`• Absent Students: ${absentNames.slice(0, 8).join(', ')}${absentNames.length > 8 ? ` (+${absentNames.length - 8} more)` : ''}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'Draft polite parent-teacher remarks',
+        'Check my homework & lesson plan status',
+        'Check marks entry status',
+      ],
+    };
+  }
+
+  // Marks / Gradebook query (Teacher)
+  if (matchesAny(q, [/\bmarks?\b/, /\bexam\b/, /\bgradebook\b/, /\bresult\b/, /\bscore\b/, /\bnatija\b/])) {
+    const published = scopedMarks.filter((m) => m.status === 'Published').length;
+    const draft = scopedMarks.filter((m) => m.status === 'Draft').length;
+    const subjects = Array.from(new Set(scopedMarks.map((m) => m.subject))).filter(Boolean);
+
+    const avgPct =
+      scopedMarks.length > 0
+        ? Math.round(
+            scopedMarks.reduce(
+              (sum, m) =>
+                sum + (m.totalMarks > 0 ? (m.obtainedMarks / m.totalMarks) * 100 : 0),
+              0
+            ) / scopedMarks.length
+          )
+        : 0;
+
+    return {
+      replyText:
+        scopedMarks.length === 0
+          ? `**Marks Entry Status (${scopeLabel})**\n• No exam marks have been uploaded yet for your assigned classes.`
+          : [
+              `**Marks Entry Status — ${scopeLabel}**`,
+              `• Total Entries: **${formatNumber(scopedMarks.length)}** (**${formatNumber(published)}** Published · **${formatNumber(draft)}** Draft)`,
+              `• Average Score Across Entries: **${avgPct}%**`,
+              `• Subjects Recorded: ${subjects.join(', ') || '—'}`,
+            ].join('\n'),
+      suggestedFollowUps: [
+        'Check my homework & lesson plan status',
+        "Summarize today's attendance for my classes",
+        'Draft polite parent-teacher remarks',
+      ],
+    };
+  }
+
+  // Homework / Lesson Plans query (Teacher)
+  if (matchesAny(q, [/\bhomework\b/, /\bhw\b/, /\blesson\b/, /\bplan\b/, /\bsyllabus\b/])) {
+    const today = getTodayIsoDate();
+    const dueToday = scopedHomework.filter((h) => h.dueDate === today).length;
+    const planned = scopedLessonPlans.filter((l) => l.status === 'Planned').length;
+    const inProgress = scopedLessonPlans.filter((l) => l.status === 'In Progress').length;
+    const completed = scopedLessonPlans.filter((l) => l.status === 'Completed').length;
+    const reviewed = scopedLessonPlans.filter((l) => l.adminReviewed).length;
+
+    return {
+      replyText: [
+        `**Homework & Lesson Plans — ${scopeLabel}**`,
+        `• Homework Assigned: **${formatNumber(scopedHomework.length)}** item(s) (**${formatNumber(dueToday)}** due today)`,
+        `• Lesson Plans: **${formatNumber(scopedLessonPlans.length)}** total (**${formatNumber(completed)}** Completed, **${formatNumber(inProgress)}** In Progress, **${formatNumber(planned)}** Planned · **${formatNumber(reviewed)}** Principal-reviewed)`,
+      ].join('\n'),
+      suggestedFollowUps: [
+        'Generate 5 homework questions',
+        'Create a lesson plan outline',
+        'Check marks entry status',
+      ],
+    };
+  }
+
+  // Default Teacher Classroom Overview (Students + Attendance + Homework + Lesson Plans + Marks)
+  const today = getTodayIsoDate();
+  const todayRows = scopedAttendance.filter((r) => r.date === today);
+  const presentToday = todayRows.filter((r) => r.status === 'Present').length;
+  const absentToday = todayRows.filter((r) => r.status === 'Absent').length;
+  const publishedMarks = scopedMarks.filter((m) => m.status === 'Published').length;
+
+  return {
+    replyText: [
+      `**${data.displayRoleLabel} Classroom Co-Pilot — ${data.schoolName}**`,
+      `• Assigned Scope: **${scopeLabel}**`,
+      `• Assigned Students: **${formatNumber(scopedStudents.length)}**`,
+      `• Today's Roll Call: ${
+        todayRows.length > 0
+          ? `**${formatNumber(presentToday)}** Present · **${formatNumber(absentToday)}** Absent (${formatNumber(todayRows.length)} marked)`
+          : 'Not marked for today yet'
+      }`,
+      `• Homework & Lesson Plans: **${formatNumber(scopedHomework.length)}** homework · **${formatNumber(scopedLessonPlans.length)}** lesson plans`,
+      `• Marks Entries: **${formatNumber(scopedMarks.length)}** total (**${formatNumber(publishedMarks)}** Published)`,
+    ].join('\n'),
+    suggestedFollowUps: [
+      "Summarize today's attendance for my classes",
+      'Generate 5 homework questions',
+      'Create a lesson plan outline',
+      'Draft polite parent-teacher remarks',
+    ],
+  };
+}
+
+/* ============================================================================
+ * PRINCIPAL / SUPER ADMIN / STAFF ADMIN HANDLER
+ * ========================================================================== */
+
+function handleAdminOrStaffQuery(
+  q: string,
+  data: NormalizedSnapshot
+): AiAssistantResponse {
+  // 1. Drafting intents first (respecting financial permissions inside buildAdminDraftResponse)
+  if (isDraftIntent(q)) {
+    const draftRes = buildAdminDraftResponse(q, data);
+    if (draftRes) return draftRes;
+  }
+
+  // 2. Principal-Only Financial Queries: Fee Collection & Pending Dues (PKR)
+  if (
+    data.canFinancial &&
+    matchesAny(q, [
+      /\bfee\b/,
+      /\bfees\b/,
+      /\btuition\b/,
+      /\bslip\b/,
+      /\bvoucher\b/,
+      /\bchallan\b/,
+      /\bdues\b/,
+      /\bcollection\b/,
+      /\bcollected\b/,
+      /\brevenue\b/,
+      /\bincome\b/,
+      /\bwasooli\b/,
+      /\bkamai\b/,
+      /\bunpaid\b/,
+    ])
+  ) {
+    const expectedMonthlyRoll = data.students.reduce(
+      (sum, stu) => sum + Math.max(0, Math.round(Number(stu.monthlyFee) || 0)),
+      0
+    );
+    const slipStats = summarizeFeeSlips(data.feeSlips);
+
+    const lines = [
+      `**Student Fee & Collection Summary — ${data.schoolName}**`,
+      `• Expected Monthly Tuition Roll (${formatNumber(data.students.length)} students): **${formatPKR(expectedMonthlyRoll)}**`,
+      `• Generated Fee Vouchers (${formatNumber(slipStats.totalSlips)}): Net Billed **${formatPKR(slipStats.totalNetPayable)}**`,
+      `• Collected So Far: **${formatPKR(slipStats.totalPaid)}** (${formatNumber(slipStats.paidCount)} Paid vouchers)`,
+      `• Pending Dues Balance: **${formatPKR(slipStats.totalBalanceDue)}** (${formatNumber(slipStats.unpaidCount)} Unpaid · ${formatNumber(slipStats.partialCount)} Partial)`,
+    ];
+
+    if (slipStats.pendingList.length > 0) {
+      const topPending = slipStats.pendingList
+        .slice(0, 4)
+        .map(
+          (p) =>
+            `${p.studentName} (${p.className} · ${p.slipNumber}: ${formatPKR(p.balanceDue)})`
+        )
+        .join('; ');
+      lines.push(`• Highest Pending Vouchers: ${topPending}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'Draft a parent fee reminder notice',
+        'Summarize staff & School Van payroll',
+        "Give me today's school overview",
+      ],
+    };
+  }
+
+  // 3. Principal-Only Financial Queries: Salaries, Payroll & Payslips (PKR)
+  if (
+    data.canFinancial &&
+    matchesAny(q, [
+      /\bsalar(?:y|ies)\b/,
+      /\bpayroll\b/,
+      /\bpayslips?\b/,
+      /\btankhw(?:a|ah)\b/,
+      /\bcompensation\b/,
+      /\bwages?\b/,
+      /\bbonus\b/,
+      /\bdeduction\b/,
+      /\bpay\b/,
+    ])
+  ) {
+    const payroll = summarizePayroll(data);
+    const roleBreakdown = Array.from(payroll.byRole.entries())
+      .map(
+        ([role, stats]) =>
+          `${role} (${formatNumber(stats.count)}): ${formatPKR(stats.totalSalary)}`
+      )
+      .slice(0, 6)
+      .join(' · ');
+
+    const lines = [
+      `**Payroll & Salary Summary — ${data.schoolName}**`,
+      `• Total Monthly Payroll Commitment: **${formatPKR(payroll.totalMonthlyPayrollRoll)}**`,
+      `  – HR Staff (${formatNumber(payroll.staffCount)} employees): **${formatPKR(payroll.staffMonthlyCommitment)}**`,
+      `  – School Van Drivers (${formatNumber(payroll.schoolVanDriversCount)} drivers): **${formatPKR(payroll.driverMonthlyCommitment)}** (Outsourced vans: ${formatNumber(payroll.outsourcedDriversCount)} · PKR 0 school payroll)`,
+    ];
+
+    if (roleBreakdown) {
+      lines.push(`• Staff Salary by HR Role: ${roleBreakdown}`);
+    }
+
+    if (payroll.totalPayslipsRecorded > 0) {
+      lines.push(
+        `• Recorded Payslips (${formatNumber(payroll.totalPayslipsRecorded)}): **${formatNumber(payroll.paidSlipsCount)}** Paid (${formatPKR(payroll.paidSlipsTotal)}) · **${formatNumber(payroll.pendingSlipsCount)}** Pending (${formatPKR(payroll.pendingSlipsTotal)})`
+      );
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'How much is pending fee dues?',
+        'Show transport fleet & driver summary',
+        "Give me today's school overview",
+      ],
+    };
+  }
+
+  // 4. Transport & Drivers (Strictly non-financial when !canFinancial)
+  if (matchesAny(q, [/\btransport\b/, /\bdriver\b/, /\bvan\b/, /\bvehicle\b/, /\broute\b/, /\boutsource/, /\bgaari\b/])) {
+    const schoolVans = data.drivers.filter(
+      (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
+    );
+    const outsourcedVans = data.drivers.filter(
+      (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'OUTSOURCED'
+    );
+    const assignedStudentsTotal = data.students.filter((s) => Boolean(s.assignedDriverId)).length;
+
+    const lines = [
+      `**Transport & Drivers Summary — ${data.schoolName}**`,
+      `• Registered Drivers / Vans: **${formatNumber(data.drivers.length)}** total (**${formatNumber(schoolVans.length)}** School Van · **${formatNumber(outsourcedVans.length)}** Outsourced / Parent-Managed)`,
+      `• Students Assigned to Vans: **${formatNumber(assignedStudentsTotal)}**`,
+    ];
+
+    if (data.drivers.length > 0) {
+      const sampleDrivers = data.drivers
+        .slice(0, 6)
+        .map((d) => {
+          const typeLabel =
+            normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
+              ? 'School Van'
+              : 'Outsourced';
+          const count =
+            data.students.filter((s) => s.assignedDriverId === d.id).length ||
+            d.assignedStudentsCount ||
+            0;
+          const salaryPart =
+            data.canFinancial &&
+            normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
+              ? ` · Salary: ${formatPKR(d.monthlySalary ?? 0)}`
+              : '';
+          return `${d.driverName} — ${d.vanName} (${d.vehicleNumber}, ${typeLabel}${d.routeArea ? `, ${d.routeArea}` : ''}, ${formatNumber(count)} students${salaryPart})`;
+        })
+        .join('\n  – ');
+      lines.push(`• Active Fleet:\n  – ${sampleDrivers}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: data.canFinancial
+        ? [
+            'Summarize staff & School Van payroll',
+            'Who is absent today?',
+            'Show pending leave requests',
+          ]
+        : [
+            'Who is absent today?',
+            'Show pending leave requests',
+            'List classes, sections & HR roles',
+          ],
+    };
+  }
+
+  // 5. Leave Requests
+  if (matchesAny(q, [/\bleave\b/, /\bchutti/, /\bdarkhwast\b/])) {
+    const pending = data.leaves.filter((l) => l.status === 'Pending');
+    const pendingEmp = pending.filter((l) => l.applicantType === 'EMPLOYEE');
+    const pendingStu = pending.filter((l) => l.applicantType === 'STUDENT');
+    const approvedEmp = data.leaves.filter(
+      (l) => l.applicantType === 'EMPLOYEE' && isLeaveApproved(l.status)
+    );
+    const paidCount = approvedEmp.filter(
+      (l) => resolveLeavePayType(l.status, l.payType, l.applicantType) === 'PAID'
+    ).length;
+    const unpaidCount = approvedEmp.filter(
+      (l) => resolveLeavePayType(l.status, l.payType, l.applicantType) === 'UNPAID'
+    ).length;
+    const approvedStuCount = data.leaves.filter(
+      (l) => l.applicantType === 'STUDENT' && isLeaveApproved(l.status)
+    ).length;
+
+    const lines = [
+      `**Leave Queue Summary — ${data.schoolName}**`,
+      `• Pending Requests: **${formatNumber(pending.length)}** total (**${formatNumber(pendingEmp.length)}** Employees · **${formatNumber(pendingStu.length)}** Students)`,
+      `• Approved History: **${formatNumber(paidCount)}** Paid Staff · **${formatNumber(unpaidCount)}** Unpaid Staff · **${formatNumber(approvedStuCount)}** Student Approved`,
+    ];
+
+    if (pending.length > 0) {
+      const list = pending
+        .slice(0, 5)
+        .map(
+          (l) =>
+            `${l.applicantName} (${l.applicantType === 'EMPLOYEE' ? 'Staff' : 'Student'} · ${l.leaveType}, ${formatNumber(l.daysCount)}d from ${formatIsoDateReadable(l.fromDate)})`
+        )
+        .join('\n  – ');
+      lines.push(`• Pending Queue:\n  – ${list}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'Draft a leave acknowledgment',
+        'Who is absent today?',
+        'Show transport vans & drivers',
+      ],
+    };
+  }
+
+  // 6. Attendance (Today's Student + Staff Attendance)
+  if (matchesAny(q, [/\babsent\b/, /\battendance\b/, /\bhazri\b/, /\bhaziri\b/, /\bghair\b/, /\bpresent\b/, /\blate\b/])) {
+    const today = getTodayIsoDate();
+    const todayStu = data.studentAttendance.filter((r) => r.date === today);
+    const stuDate = todayStu.length > 0 ? today : getLatestDateFromRecords(data.studentAttendance);
+    const stuRows = stuDate ? data.studentAttendance.filter((r) => r.date === stuDate) : [];
+
+    const todayEmp = data.employeeAttendance.filter((r) => r.date === today);
+    const empDate = todayEmp.length > 0 ? today : getLatestDateFromRecords(data.employeeAttendance);
+    const empRows = empDate ? data.employeeAttendance.filter((r) => r.date === empDate) : [];
+
+    const stuById = new Map(data.students.map((s) => [s.id, s]));
+    const staffById = new Map(data.staffMembers.map((s) => [s.id, s]));
+
+    const stuPresent = stuRows.filter((r) => r.status === 'Present').length;
+    const stuAbsentRows = stuRows.filter((r) => r.status === 'Absent');
+    const stuLate = stuRows.filter((r) => r.status === 'Late').length;
+    const stuLeave = stuRows.filter((r) => r.status === 'Leave').length;
+
+    const empPresent = empRows.filter((r) => r.status === 'Present').length;
+    const empAbsentRows = empRows.filter((r) => r.status === 'Absent');
+    const empHalfDay = empRows.filter((r) => r.status === 'Half Day').length;
+    const empOnLeave = empRows.filter((r) => r.status === 'On Leave').length;
+
+    const absentStuNames = stuAbsentRows
+      .map((r) => {
+        const s = stuById.get(r.studentId);
+        return s ? `${s.name} (${s.className})` : null;
+      })
+      .filter((n): n is string => Boolean(n));
+
+    const absentStaffNames = empAbsentRows
+      .map((r) => {
+        const st = staffById.get(r.staffId);
+        return st ? `${st.name} (${st.roleTitle})` : null;
+      })
+      .filter((n): n is string => Boolean(n));
+
+    const lines = [
+      `**Campus Attendance Snapshot — ${data.schoolName}**`,
+      stuRows.length > 0
+        ? `• Students (${stuDate === today ? `Today · ${formatIsoDateReadable(today)}` : `Latest sheet · ${formatIsoDateReadable(stuDate || today)}`}): **${formatNumber(stuPresent)}** Present · **${formatNumber(stuAbsentRows.length)}** Absent · **${formatNumber(stuLate)}** Late · **${formatNumber(stuLeave)}** Leave`
+        : `• Students: No roll call marked for today (${formatIsoDateReadable(today)}) yet.`,
+      empRows.length > 0
+        ? `• Staff (${empDate === today ? `Today · ${formatIsoDateReadable(today)}` : `Latest sheet · ${formatIsoDateReadable(empDate || today)}`}): **${formatNumber(empPresent)}** Present · **${formatNumber(empAbsentRows.length)}** Absent · **${formatNumber(empHalfDay)}** Half Day · **${formatNumber(empOnLeave)}** On Leave`
+        : `• Staff: No employee attendance marked for today (${formatIsoDateReadable(today)}) yet.`,
+    ];
+
+    if (absentStuNames.length > 0) {
+      lines.push(
+        `• Absent Students: ${absentStuNames.slice(0, 8).join(', ')}${absentStuNames.length > 8 ? ` (+${absentStuNames.length - 8} more)` : ''}`
+      );
+    }
+    if (absentStaffNames.length > 0) {
+      lines.push(`• Absent Staff: ${absentStaffNames.join(', ')}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'Show pending leave requests',
+        'List staff breakdown by HR role',
+        'Draft a parent WhatsApp notice',
+      ],
+    };
+  }
+
+  // 7. Staff & Custom HR Roles (Office Boy, Watchman, Clerk, etc.)
+  if (matchesAny(q, [/\bstaff\b/, /\bemployee/, /\bhr\b/, /\broles?\b/, /\bdesignation/, /\bteacher/, /\boffice\s*boy\b/, /\bwatchman\b/, /\bguard\b/, /\bclerk\b/, /\blibrarian\b/, /\baccountant\b/, /\bamla\b/])) {
+    const roleCounts = new Map<string, number>();
+    for (const r of data.staffRoles) {
+      roleCounts.set(r, 0);
+    }
+    for (const m of data.staffMembers) {
+      const norm = normalizeStaffRoleName(m.roleTitle) || 'Staff';
+      roleCounts.set(norm, (roleCounts.get(norm) ?? 0) + 1);
+    }
+
+    const activeCount = data.staffMembers.filter((m) => m.status === 'Active').length;
+    const onLeaveCount = data.staffMembers.filter((m) => m.status === 'On Leave').length;
+
+    const roleBreakdownLines = Array.from(roleCounts.entries())
+      .filter(([, count]) => count > 0)
+      .map(([role, count]) => `${role}: **${formatNumber(count)}**`);
+
+    const lines = [
+      `**HR & Staff Roles Summary — ${data.schoolName}**`,
+      `• Total Hired Staff: **${formatNumber(data.staffMembers.length)}** (**${formatNumber(activeCount)}** Active · **${formatNumber(onLeaveCount)}** On Leave)`,
+      `• Configured HR Roles (${formatNumber(data.staffRoles.length)}): ${data.staffRoles.join(', ')}`,
+      roleBreakdownLines.length > 0
+        ? `• Headcount by Role: ${roleBreakdownLines.join(' · ')}`
+        : `• No hired staff records found for this campus yet.`,
+    ];
+
+    if (data.canFinancial) {
+      const totalSalaries = data.staffMembers.reduce(
+        (sum, s) => sum + Math.max(0, Math.round(Number(s.monthlySalary) || 0)),
+        0
+      );
+      lines.push(`• Combined Monthly Staff Salary Base: **${formatPKR(totalSalaries)}**`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: data.canFinancial
+        ? [
+            'Summarize staff & School Van payroll',
+            'Show pending leave requests',
+            'List classes, sections & enrollment',
+          ]
+        : [
+            'Show pending leave requests',
+            'List classes, sections & enrollment',
+            'Show transport vans & drivers',
+          ],
+    };
+  }
+
+  // 8. Students, Classes & Dynamic Sections
+  if (matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/])) {
+    const sectionSummary = summarizeCampusSections(data.classSectionsMap, data.students);
+    const byClass = new Map<string, number>();
+    for (const stu of data.students) {
+      const cls = normalizeClassLabel(stu.className);
+      byClass.set(cls, (byClass.get(cls) ?? 0) + 1);
+    }
+
+    const classLines = Array.from(byClass.entries())
+      .map(([cls, count]) => `${cls}: ${formatNumber(count)}`)
+      .slice(0, 8)
+      .join(' · ');
+
+    const lines = [
+      `**Students, Classes & Dynamic Sections — ${data.schoolName}**`,
+      `• Total Enrolled Students: **${formatNumber(data.students.length)}**`,
+      `• Active Classes: **${formatNumber(sectionSummary.classesCount)}** · Dynamic Sections Configured: ${sectionSummary.uniqueSectionLabels.join(', ')}`,
+    ];
+
+    if (classLines) {
+      lines.push(`• Enrollment by Class: ${classLines}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'Who is absent today?',
+        'List staff breakdown by HR role',
+        'Draft an admission verification reminder',
+      ],
+    };
+  }
+
+  // 9. Default Campus Overview / Summary / Greeting
+  const sectionSummary = summarizeCampusSections(data.classSectionsMap, data.students);
+  const today = getTodayIsoDate();
+  const todayStu = data.studentAttendance.filter((r) => r.date === today);
+  const presentStuToday = todayStu.filter((r) => r.status === 'Present').length;
+  const absentStuToday = todayStu.filter((r) => r.status === 'Absent').length;
+  const pendingLeavesCount = data.leaves.filter((l) => l.status === 'Pending').length;
+  const schoolVansCount = data.drivers.filter(
+    (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
+  ).length;
+  const outsourcedVansCount = data.drivers.length - schoolVansCount;
+
+  const lines = [
+    `**${data.schoolName} — ${data.displayRoleLabel} Executive Summary**`,
+    `• Students & Academics: **${formatNumber(data.students.length)}** students across **${formatNumber(sectionSummary.classesCount)}** classes (${sectionSummary.uniqueSectionLabels.join(', ')})`,
+    `• HR & Operations: **${formatNumber(data.staffMembers.length)}** staff across **${formatNumber(data.staffRoles.length)}** HR roles · **${formatNumber(pendingLeavesCount)}** pending leave requests`,
+    `• Today's Student Attendance: ${
+      todayStu.length > 0
+        ? `**${formatNumber(presentStuToday)}** Present · **${formatNumber(absentStuToday)}** Absent`
+        : 'Not marked for today yet'
+    }`,
+    `• Transport Fleet: **${formatNumber(data.drivers.length)}** vans (**${formatNumber(schoolVansCount)}** School Van · **${formatNumber(outsourcedVansCount)}** Outsourced)`,
+  ];
+
+  if (data.canFinancial) {
+    const payroll = summarizePayroll(data);
+    const slipStats = summarizeFeeSlips(data.feeSlips);
+    lines.push(
+      `• Monthly Payroll Roll (Staff + School Vans): **${formatPKR(payroll.totalMonthlyPayrollRoll)}**`,
+      `• Fee Vouchers (${formatNumber(slipStats.totalSlips)}): Collected **${formatPKR(slipStats.totalPaid)}** · Pending Dues **${formatPKR(slipStats.totalBalanceDue)}**`
+    );
+  }
+
+  return {
+    replyText: lines.join('\n'),
+    suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(1, 5),
+  };
+}
+
+/* ============================================================================
+ * MAIN ENTRY POINT
+ * ========================================================================== */
+
+export function generateEduCoreAiResponse(
+  query: string,
+  snapshot: AiAssistantContextSnapshot
+): AiAssistantResponse {
+  const data = normalizeSnapshot(snapshot);
+  const q = normalizeQuery(query);
+
+  // 1. Strict Block for STUDENT_PARENT
+  if (data.activeRole === 'STUDENT_PARENT') {
+    return {
+      replyText:
+        'AI Assistant is not enabled for Student / Parent accounts. Please use your Student Portal pages to check attendance, marks, homework, and leave status.',
+      suggestedFollowUps: [],
+    };
+  }
+
+  // 2. Strict Financial Privacy Gate for non-Principal / non-Super-Admin roles
+  if (!data.canFinancial && isFinancialQuery(q)) {
+    return {
+      replyText:
+        data.activeRole === 'TEACHER'
+          ? 'Financial, salary, payroll, and student fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. As a classroom co-pilot, I can help with your assigned classes’ attendance, homework, lesson plans, marks status, or parent remarks.'
+          : 'Financial, salary, payroll, and fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. I cannot access or disclose any salary, payslip, fee revenue, or pending dues figures.',
+      suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, false).slice(0, 4),
+    };
+  }
+
+  // 3. Empty query fallback
+  if (!q) {
+    return handleByRole('summary', snapshot, data);
+  }
+
+  return handleByRole(q, snapshot, data);
+}
+
+function handleByRole(
+  q: string,
+  rawSnapshot: AiAssistantContextSnapshot,
+  data: NormalizedSnapshot
+): AiAssistantResponse {
+  if (data.activeRole === 'TEACHER') {
+    return handleTeacherQuery(q, rawSnapshot, data);
+  }
+
+  return handleAdminOrStaffQuery(q, data);
+}

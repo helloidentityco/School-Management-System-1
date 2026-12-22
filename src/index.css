@@ -1,0 +1,193 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand-royal: #0023bc;
+  --color-brand-royal-hover: #001b91;
+  --color-brand-lime: #b8f00f;
+  --color-brand-lime-hover: #a6db09;
+  --color-brand-lime-tint: #f7fde6;
+  --color-brand-lime-border: #d9f285;
+  --color-brand-black: #000000;
+  --color-brand-tint: #eef2ff;
+  --color-brand-soft-border: #c7d2fe;
+  --color-brand-canvas: #f4f6fc;
+  --color-brand-border: #d4d8e8;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #f4f6fc;
+    color: #000000;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input.no-spinner::-webkit-outer-spin-button,
+input.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input.no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  @page fee-voucher-landscape {
+    size: A4 landscape;
+    margin: 6mm;
+  }
+
+  body.printing-fee-slip *,
+  body.printing-bulk-vouchers * {
+    visibility: hidden !important;
+  }
+
+  body.printing-fee-slip #fee-slip-printable-sheet,
+  body.printing-fee-slip #fee-slip-printable-sheet *,
+  body.printing-bulk-vouchers #bulk-vouchers-printable-area,
+  body.printing-bulk-vouchers #bulk-vouchers-printable-area * {
+    visibility: visible !important;
+  }
+
+  body.printing-fee-slip #fee-slip-printable-sheet {
+    page: fee-voucher-landscape;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-bulk-vouchers #bulk-vouchers-printable-area {
+    page: fee-voucher-landscape;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-bulk-vouchers .bulk-voucher-page {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: page !important;
+    page-break-after: always !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  body.printing-bulk-vouchers .bulk-voucher-page:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+
+  .voucher-3copy-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .voucher-cut-divider {
+    border-left: 1px dashed #64748b !important;
+    border-top: none !important;
+  }
+
+  body.printing-id-card * {
+    visibility: hidden !important;
+  }
+
+  body.printing-id-card #student-id-card-printable,
+  body.printing-id-card #student-id-card-printable * {
+    visibility: visible !important;
+  }
+
+  body.printing-id-card #student-id-card-printable {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 8mm !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-driver-payslip *,
+  body.printing-staff-payslip * {
+    visibility: hidden !important;
+  }
+
+  body.printing-driver-payslip #driver-payslip-printable-sheet,
+  body.printing-driver-payslip #driver-payslip-printable-sheet *,
+  body.printing-staff-payslip #staff-payslip-printable-sheet,
+  body.printing-staff-payslip #staff-payslip-printable-sheet * {
+    visibility: visible !important;
+  }
+
+  body.printing-driver-payslip #driver-payslip-printable-sheet,
+  body.printing-staff-payslip #staff-payslip-printable-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}
+
+
