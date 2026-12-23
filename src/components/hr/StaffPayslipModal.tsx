@@ -27,7 +27,11 @@ import {
 } from '../../lib/types';
 import {
   calculateEmployeeUnpaidLeaveDeduction,
+  formatCommaNumberInput,
   formatLeaveDateRange,
+  getEmployeeMonthlyLeaveBreakdown,
+  parseNumericAmount,
+  toMonthKey,
 } from '../../lib/payroll-utils';
 import { downloadStaffPayslipPdf } from '../../lib/staff-payslip-pdf';
 
@@ -48,7 +52,10 @@ export function StaffPayslipModal({
     parentSchool,
     activeStaffPayslips,
     activeLeaveRequests,
+    activeEmployeeAttendance,
     upsertStaffPayslip,
+    getEmployeeLeaveDeduction,
+    setEmployeeLeaveDeduction,
     showToast,
   } = useTenant();
 
@@ -70,7 +77,11 @@ export function StaffPayslipModal({
 
   const [bonusInput, setBonusInput] = useState('');
   const [deductionsInput, setDeductionsInput] = useState('');
+  const [leaveDeductionInput, setLeaveDeductionInput] = useState('');
   const [remarksInput, setRemarksInput] = useState('');
+
+  const monthKey = toMonthKey(selectedMonth, selectedYear);
+  const savedLeaveDeduction = staff ? getEmployeeLeaveDeduction(staff.id, monthKey) : 0;
 
   useEffect(() => {
     const parts = parsePayMonthParts(initialPayMonth);
@@ -84,8 +95,11 @@ export function StaffPayslipModal({
     setDeductionsInput(
       savedRecord && savedRecord.deductions > 0 ? String(savedRecord.deductions) : ''
     );
+    setLeaveDeductionInput(
+      savedLeaveDeduction > 0 ? formatCommaNumberInput(savedLeaveDeduction) : '0'
+    );
     setRemarksInput(savedRecord?.remarks ?? '');
-  }, [staff?.id, payMonth, savedRecord]);
+  }, [staff?.id, payMonth, savedRecord, savedLeaveDeduction]);
 
   useEffect(() => {
     if (!staff) return;
@@ -127,6 +141,7 @@ export function StaffPayslipModal({
   const baseSalary = Math.max(0, Math.round(Number(staff.monthlySalary) || 0));
   const bonus = Math.max(0, Math.round(Number(bonusInput) || 0));
   const deductions = Math.max(0, Math.round(Number(deductionsInput) || 0));
+  const appliedLeaveDeduction = parseNumericAmount(leaveDeductionInput);
   const leaveCalc = calculateEmployeeUnpaidLeaveDeduction({
     schoolId: activeSchool.id,
     employeeId: staff.id,
@@ -135,8 +150,17 @@ export function StaffPayslipModal({
     baseSalary,
     bonus,
     otherDeductions: deductions,
+    appliedLeaveDeduction,
     leaveRequests: activeLeaveRequests,
   });
+  const leaveBreakdown = getEmployeeMonthlyLeaveBreakdown(
+    staff.id,
+    monthKey,
+    activeLeaveRequests,
+    activeEmployeeAttendance,
+    baseSalary,
+    { schoolId: activeSchool.id, employeeName: staff.name }
+  );
   const unpaidLeaveReasonLines = leaveCalc.matchedLeaves.map(
     (m) =>
       `${m.daysInTargetMonth} day${m.daysInTargetMonth === 1 ? '' : 's'} (${formatLeaveDateRange(
@@ -149,22 +173,38 @@ export function StaffPayslipModal({
   const issueOrPaidDate = savedRecord?.paidAt || getTodayIsoDate();
 
   const handleSaveAdjustments = () => {
+    setEmployeeLeaveDeduction({
+      staffId: staff.id,
+      monthKey,
+      amount: appliedLeaveDeduction,
+      label: staff.name,
+      silentToast: true,
+    });
     upsertStaffPayslip({
       staffId: staff.id,
       payMonth,
       bonus,
       deductions,
+      unpaidLeaveDeduction: appliedLeaveDeduction,
       status,
       remarks: remarksInput,
     });
   };
 
   const handleTogglePaid = (nextStatus: PayslipPaymentStatus) => {
+    setEmployeeLeaveDeduction({
+      staffId: staff.id,
+      monthKey,
+      amount: appliedLeaveDeduction,
+      label: staff.name,
+      silentToast: true,
+    });
     upsertStaffPayslip({
       staffId: staff.id,
       payMonth,
       bonus,
       deductions,
+      unpaidLeaveDeduction: appliedLeaveDeduction,
       status: nextStatus,
       remarks: remarksInput,
     });
@@ -182,8 +222,12 @@ export function StaffPayslipModal({
       baseSalary,
       bonus,
       deductions,
+      paidLeaveDays: leaveBreakdown.paidLeaveDays,
       unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
-      unpaidLeaveDeduction: leaveCalc.unpaidLeaveDeduction,
+      absentOffDays: leaveBreakdown.absentOffDays,
+      totalOffDays: leaveBreakdown.totalOffDays,
+      suggestedLeaveDeduction: leaveBreakdown.suggestedLeaveDeduction,
+      unpaidLeaveDeduction: appliedLeaveDeduction,
       unpaidLeaveNote: leaveCalc.unpaidLeaveNote || undefined,
       unpaidLeaveReasonLines,
       perDayRate: leaveCalc.perDayRate,
@@ -396,7 +440,7 @@ export function StaffPayslipModal({
                 />
               </div>
               <p className="mt-1 text-[10px] text-slate-500">
-                Unpaid leave is auto-deducted separately below.
+                Leave deduction is editable separately below (default {formatPKR(0)}).
               </p>
             </div>
 
@@ -418,17 +462,66 @@ export function StaffPayslipModal({
             </div>
           </div>
 
-          {leaveCalc.unpaidLeaveDays > 0 && (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900">
-              <CalendarX2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+          <div className="flex flex-col gap-2.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 min-w-0">
+              <CalendarX2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0023BC]" />
               <div className="min-w-0">
-                <p className="font-bold">
-                  Auto-Applied Unpaid Leave Cut: - {formatPKR(leaveCalc.unpaidLeaveDeduction)}
+                <p className="font-bold text-[#000000]">
+                  Applied Leave Deduction: {formatPKR(appliedLeaveDeduction)}
+                  {leaveBreakdown.suggestedLeaveDeduction > 0 && (
+                    <span className="ml-2 font-mono font-semibold text-slate-600">
+                      (Suggested Ref: {formatPKR(leaveBreakdown.suggestedLeaveDeduction)})
+                    </span>
+                  )}
                 </p>
-                <p className="mt-0.5 text-rose-800">{leaveCalc.unpaidLeaveNote}</p>
+                {leaveCalc.unpaidLeaveNote && (
+                  <p className="mt-0.5 text-slate-600">{leaveCalc.unpaidLeaveNote}</p>
+                )}
               </div>
             </div>
-          )}
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="relative w-28">
+                <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[9px] font-bold text-slate-500">
+                  PKR
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-label="Applied leave deduction in PKR"
+                  value={leaveDeductionInput}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setLeaveDeductionInput(digits ? formatCommaNumberInput(digits) : '0');
+                  }}
+                  placeholder="0"
+                  className="no-spinner h-7 w-full rounded-md border border-[#C7D2FE] bg-white pl-9 pr-2 font-mono text-xs font-bold text-rose-700 tabular-nums focus:border-[#0023BC] focus:outline-none"
+                />
+              </div>
+              {leaveBreakdown.suggestedLeaveDeduction > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLeaveDeductionInput(
+                      formatCommaNumberInput(leaveBreakdown.suggestedLeaveDeduction)
+                    )
+                  }
+                  className="h-7 rounded-md border border-[#0023BC]/30 bg-white px-2 text-[10px] font-bold text-[#0023BC] hover:bg-[#EEF2FF]"
+                >
+                  Use Suggested
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLeaveDeductionInput('0')}
+                className="h-7 rounded-md border border-[#D4D8E8] bg-white px-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Waive (0)
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Printable Sheet */}
@@ -531,6 +624,33 @@ export function StaffPayslipModal({
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] px-4 py-2.5 text-xs sm:grid-cols-4">
+                <div>
+                  <p className="text-[10px] font-bold tracking-wide text-slate-500">PAID LEAVES</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-emerald-700 tabular-nums">
+                    {leaveBreakdown.paidLeaveDays} day{leaveBreakdown.paidLeaveDays === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold tracking-wide text-slate-500">UNPAID LEAVES</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-rose-700 tabular-nums">
+                    {leaveBreakdown.unpaidLeaveDays} day{leaveBreakdown.unpaidLeaveDays === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold tracking-wide text-slate-500">ABSENT / OFF DAYS</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-amber-800 tabular-nums">
+                    {leaveBreakdown.absentOffDays} day{leaveBreakdown.absentOffDays === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold tracking-wide text-slate-500">TOTAL OFF DAYS</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-[#000000] tabular-nums">
+                    {leaveBreakdown.totalOffDays} day{leaveBreakdown.totalOffDays === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+
               <div className="overflow-hidden rounded-lg border border-[#D4D8E8]">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
@@ -565,16 +685,27 @@ export function StaffPayslipModal({
                         </td>
                       </tr>
                     )}
-                    {(leaveCalc.unpaidLeaveDays > 0 || leaveCalc.unpaidLeaveDeduction > 0) && (
+                    {(appliedLeaveDeduction > 0 ||
+                      leaveCalc.unpaidLeaveDays > 0 ||
+                      leaveBreakdown.suggestedLeaveDeduction > 0) && (
                       <tr className="bg-rose-50/70">
                         <td className="px-4 py-3">
                           <p className="font-semibold text-rose-900">
-                            Unpaid Leave Deduction ({leaveCalc.unpaidLeaveDays} day
+                            Applied Leave Deduction ({leaveCalc.unpaidLeaveDays} unpaid day
                             {leaveCalc.unpaidLeaveDays === 1 ? '' : 's'})
                           </p>
+                          {leaveBreakdown.suggestedLeaveDeduction > 0 && (
+                            <p className="mt-0.5 text-[11px] text-slate-600">
+                              Suggested (Reference):{' '}
+                              {formatPKR(leaveBreakdown.suggestedLeaveDeduction)}
+                              {appliedLeaveDeduction === 0 ? ' · Waived by school' : ''}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-sm font-bold text-rose-700 tabular-nums">
-                          - {formatPKR(leaveCalc.unpaidLeaveDeduction)}
+                          {appliedLeaveDeduction > 0
+                            ? `- ${formatPKR(appliedLeaveDeduction)}`
+                            : formatPKR(0)}
                         </td>
                       </tr>
                     )}

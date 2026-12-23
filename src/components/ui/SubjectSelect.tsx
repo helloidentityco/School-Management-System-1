@@ -23,6 +23,8 @@ export interface SubjectSelectProps {
   /** Visual sizing preset to match toolbar filters ('sm') or modal form inputs ('md') */
   size?: 'sm' | 'md';
   disabled?: boolean;
+  /** Optional explicit subset of allowed subjects (e.g. a teacher's assigned subjects for a class) */
+  allowedSubjects?: readonly string[];
   className?: string;
   selectClassName?: string;
 }
@@ -39,6 +41,7 @@ export function SubjectSelect({
   allowManageCustom = true,
   size = 'sm',
   disabled = false,
+  allowedSubjects,
   className,
   selectClassName,
 }: SubjectSelectProps) {
@@ -66,19 +69,25 @@ export function SubjectSelect({
 
   // Merge core defaults + any record-only historical subjects not in defaults/customs
   const { coreOptions, customOptions } = useMemo(() => {
+    const allowedSet =
+      allowedSubjects && allowedSubjects.length > 0
+        ? new Set(allowedSubjects.map((s) => s.trim().toLowerCase()).filter(Boolean))
+        : null;
     const customSet = new Set(activeCustomSubjects.map((s) => s.toLowerCase()));
     const seenCore = new Set<string>();
     const cores: string[] = [];
 
-    for (const s of DEFAULT_SUBJECTS) {
-      const key = s.toLowerCase();
-      if (!seenCore.has(key)) {
+    const sourceCore = allowedSet ? [...allowedSubjects!] : DEFAULT_SUBJECTS;
+    for (const s of sourceCore) {
+      const trimmed = s.trim();
+      const key = trimmed.toLowerCase();
+      if (trimmed && !seenCore.has(key) && (!allowedSet || allowedSet.has(key))) {
         seenCore.add(key);
-        cores.push(s);
+        cores.push(trimmed);
       }
     }
 
-    if (extraSubjects) {
+    if (extraSubjects && !allowedSet) {
       for (const s of extraSubjects) {
         const trimmed = s.trim();
         const key = trimmed.toLowerCase();
@@ -89,11 +98,15 @@ export function SubjectSelect({
       }
     }
 
+    const filteredCustoms = allowedSet
+      ? activeCustomSubjects.filter((s) => allowedSet.has(s.toLowerCase()))
+      : activeCustomSubjects;
+
     return {
-      coreOptions: cores,
-      customOptions: activeCustomSubjects,
+      coreOptions: allowedSet ? cores.filter((s) => !customSet.has(s.toLowerCase())) : cores,
+      customOptions: filteredCustoms,
     };
-  }, [activeCustomSubjects, extraSubjects]);
+  }, [activeCustomSubjects, extraSubjects, allowedSubjects]);
 
   // Focus input when opening in Add mode
   useEffect(() => {

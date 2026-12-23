@@ -66,10 +66,10 @@ export function CampusSwitcher() {
     return (
       <div
         title={`Locked to ${activeSchool.name} (${activeIsMain ? 'Main School' : 'Branch'})`}
-        className="flex h-9 items-center gap-2 rounded-lg border border-[#D4D8E8] bg-slate-50/80 px-2.5 text-left text-sm"
+        className="flex h-9 w-auto max-w-[180px] sm:max-w-[210px] xl:max-w-[240px] min-w-0 overflow-hidden items-center gap-2 rounded-lg border border-[#D4D8E8] bg-slate-50/80 px-2.5 text-left text-sm"
       >
         <Building2 className="h-4 w-4 shrink-0 text-slate-500" />
-        <span className="max-w-[140px] truncate font-medium text-[#000000] sm:max-w-[190px]">
+        <span className="min-w-0 truncate font-medium text-[#000000]">
           {activeSchool.name}
         </span>
         <CampusLevelBadge isMain={activeIsMain} />
@@ -79,13 +79,14 @@ export function CampusSwitcher() {
   }
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0 max-w-full">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className={`flex h-9 items-center gap-2 rounded-lg border px-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30 ${
+        title={activeSchool.name}
+        className={`flex h-9 w-auto max-w-[180px] sm:max-w-[210px] xl:max-w-[240px] min-w-0 overflow-hidden items-center gap-2 rounded-lg border px-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30 ${
           isSuperAdminSession
             ? 'border-[#0023BC]/40 bg-[#EEF2FF]/70 hover:border-[#0023BC] hover:bg-[#EEF2FF]'
             : 'border-[#D4D8E8] bg-white hover:border-slate-300 hover:bg-slate-50'
@@ -96,7 +97,7 @@ export function CampusSwitcher() {
             isSuperAdminSession ? 'text-[#0023BC]' : 'text-slate-500'
           }`}
         />
-        <span className="max-w-[140px] truncate font-semibold text-[#000000] sm:max-w-[180px]">
+        <span className="min-w-0 truncate font-semibold text-[#000000]">
           {activeSchool.name}
         </span>
         <CampusLevelBadge isMain={activeIsMain} />

@@ -17,11 +17,17 @@ import {
   ROLE_META,
   formatIsoDateReadable,
   getTodayIsoDate,
-  normalizeAssignedClasses,
-  normalizeAssignedSections,
+  isAdminRole,
   normalizeClassLabel,
   normalizeSectionName,
 } from '../../lib/types';
+import {
+  TEACHER_NO_CLASSES_MESSAGE,
+  canAssignHomeworkToClass,
+  resolveAssignableClassesForHomework,
+  resolveAssignableSubjectsForHomework,
+  resolveTeacherAssignedSections,
+} from '../../lib/homework-access';
 import { formatFileSize, validateAndReadPdfFile } from '../../lib/pdf-utils';
 import { SubjectSelect } from '../ui/SubjectSelect';
 import { ClassSelectOptions } from '../ui/ClassSelectOptions';
@@ -43,6 +49,8 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
   const {
     currentUser,
     currentStaffMember,
+    staffMembers,
+    classSectionsBySchool,
     activeSchool,
     activeRole,
     activeStudents,
@@ -52,22 +60,43 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
   } = useTenant();
 
   const isTeacher = activeRole === 'TEACHER';
-  const teacherAssignedClasses = useMemo(
-    () => (isTeacher ? normalizeAssignedClasses(currentStaffMember?.assignedClasses) : []),
-    [isTeacher, currentStaffMember]
-  );
-  const teacherAssignedSections = useMemo(
-    () => (isTeacher ? normalizeAssignedSections(currentStaffMember?.assignedSections) : []),
-    [isTeacher, currentStaffMember]
+  const campusClasses = useMemo(() => {
+    const campusMap = classSectionsBySchool[activeSchool.id];
+    return campusMap ? Object.keys(campusMap) : undefined;
+  }, [classSectionsBySchool, activeSchool.id]);
+
+  const allowedClasses = useMemo(
+    () =>
+      resolveAssignableClassesForHomework({
+        role: activeRole,
+        schoolId: activeSchool.id,
+        staffMember: currentStaffMember,
+        staffMembers,
+        currentUser,
+        campusClasses,
+      }),
+    [activeRole, activeSchool.id, currentStaffMember, staffMembers, currentUser, campusClasses]
   );
 
+  const teacherAssignedSections = useMemo(
+    () => resolveTeacherAssignedSections(activeRole, activeSchool.id, currentStaffMember),
+    [activeRole, activeSchool.id, currentStaffMember]
+  );
+
+  const isTeacherWithoutClasses = isTeacher && allowedClasses.length === 0;
+
   const defaultClass = useMemo(() => {
+    if (allowedClasses.length === 0) return '';
     if (isTeacher) {
-      return teacherAssignedClasses[0] ?? '';
+      return allowedClasses[0];
     }
     const first = activeStudents[0]?.className;
-    return first ? normalizeClassLabel(first) : DEFAULT_CLASS_OPTION;
-  }, [activeStudents, isTeacher, teacherAssignedClasses]);
+    if (first) {
+      const normalized = normalizeClassLabel(first);
+      if (allowedClasses.includes(normalized)) return normalized;
+    }
+    return allowedClasses[0] ?? DEFAULT_CLASS_OPTION;
+  }, [activeStudents, isTeacher, allowedClasses]);
 
   const todayIso = getTodayIsoDate();
 
@@ -91,11 +120,23 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const subjectScope = useMemo(
+    () =>
+      resolveAssignableSubjectsForHomework({
+        role: activeRole,
+        schoolId: activeSchool.id,
+        className,
+        staffMember: currentStaffMember,
+        availableSubjects,
+      }),
+    [activeRole, activeSchool.id, className, currentStaffMember, availableSubjects]
+  );
+
   const sectionOptions = useMemo(() => {
     if (isTeacher && teacherAssignedSections.length > 0) {
       return teacherAssignedSections;
     }
-    return getSectionsForClass(className);
+    return className ? getSectionsForClass(className) : [];
   }, [isTeacher, teacherAssignedSections, getSectionsForClass, className]);
 
   const wasOpenRef = useRef(false);
@@ -142,6 +183,43 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
     teacherAssignedSections,
     getSectionsForClass,
   ]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (isTeacher) {
+      if (allowedClasses.length === 0) {
+        if (className !== '') setClassName('');
+        return;
+      }
+      if (allowedClasses.length === 1) {
+        if (className !== allowedClasses[0]) setClassName(allowedClasses[0]);
+        return;
+      }
+      const normalizedCurrent = className ? normalizeClassLabel(className) : '';
+      if (!allowedClasses.includes(normalizedCurrent)) {
+        setClassName(allowedClasses[0]);
+      }
+      return;
+    }
+
+    if (allowedClasses.length > 0) {
+      const normalizedCurrent = className ? normalizeClassLabel(className) : '';
+      if (!normalizedCurrent || !allowedClasses.includes(normalizedCurrent)) {
+        setClassName(defaultClass);
+      }
+    }
+  }, [open, isTeacher, allowedClasses, className, defaultClass]);
+
+  useEffect(() => {
+    if (!open) return;
+    const validSubjects = subjectScope.subjects;
+    if (
+      validSubjects.length > 0 &&
+      !validSubjects.some((s) => s.toLowerCase() === subject.trim().toLowerCase())
+    ) {
+      setSubject(validSubjects[0]);
+    }
+  }, [open, subjectScope.subjects, subject]);
 
   useEffect(() => {
     if (
@@ -237,12 +315,16 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
     e.preventDefault();
     const currentToday = getTodayIsoDate();
 
-    if (isTeacher && teacherAssignedClasses.length === 0) {
-      setError('No classes are assigned to your profile yet. Ask your Principal / Admin to assign classes.');
+    if (isTeacherWithoutClasses) {
+      setError(TEACHER_NO_CLASSES_MESSAGE);
       return;
     }
-    if (isTeacher && !teacherAssignedClasses.includes(normalizeClassLabel(className))) {
-      setError('You can only assign homework to your assigned class(es).');
+    if (!canAssignHomeworkToClass(activeRole, className, allowedClasses)) {
+      setError(
+        isTeacher
+          ? 'You can only assign homework to your assigned class(es).'
+          : 'Selected class is not available in the active campus.'
+      );
       return;
     }
     if (
@@ -271,7 +353,7 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
 
     const res = createHomework({
       schoolId: activeSchool.id,
-      className,
+      className: normalizeClassLabel(className),
       section,
       subject,
       title: title.trim(),
@@ -335,6 +417,16 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4 px-6 py-5">
+          {isTeacherWithoutClasses && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+              <span>{TEACHER_NO_CLASSES_MESSAGE}</span>
+            </div>
+          )}
+
           <div>
             <label htmlFor="hw-title" className="block text-xs font-semibold text-[#000000]">
               Assignment Title <span className="text-rose-600">*</span>
@@ -362,6 +454,11 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
                 value={subject}
                 onChange={setSubject}
                 size="md"
+                disabled={isTeacherWithoutClasses}
+                allowedSubjects={
+                  subjectScope.isRestrictedToTeacherSubjects ? subjectScope.subjects : undefined
+                }
+                allowAdd={isAdminRole(activeRole) || !subjectScope.isRestrictedToTeacherSubjects}
                 className="mt-1"
               />
             </div>
@@ -405,18 +502,25 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
               <select
                 id="hw-class"
                 value={className}
-                onChange={(e) => setClassName(e.target.value)}
-                disabled={isTeacher && teacherAssignedClasses.length === 0}
-                className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-3 text-sm text-[#000000] focus:border-[#0023BC] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                onChange={(e) => {
+                  setClassName(e.target.value);
+                  setError('');
+                }}
+                disabled={isTeacherWithoutClasses}
+                className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-3 text-sm text-[#000000] focus:border-[#0023BC] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-500"
               >
-                {isTeacher && teacherAssignedClasses.length === 0 ? (
+                {isTeacherWithoutClasses ? (
                   <option value="">No assigned classes</option>
                 ) : (
-                  <ClassSelectOptions
-                    allowedClasses={isTeacher ? teacherAssignedClasses : undefined}
-                  />
+                  <ClassSelectOptions allowedClasses={allowedClasses} />
                 )}
               </select>
+              {isTeacher && allowedClasses.length > 0 && (
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Scoped to your assigned {allowedClasses.length === 1 ? 'class' : 'classes'} in{' '}
+                  {activeSchool.name}.
+                </p>
+              )}
             </div>
 
             <div>
@@ -429,6 +533,7 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
                 classNameValue={className}
                 value={section}
                 onChange={setSection}
+                disabled={isTeacherWithoutClasses}
                 allowedSectionsOverride={
                   isTeacher && teacherAssignedSections.length > 0
                     ? teacherAssignedSections
@@ -436,7 +541,7 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
                 }
                 size="sm"
                 className="mt-1"
-                selectClassName="block h-9 w-full min-w-0 rounded-lg border border-[#D4D8E8] bg-white px-3 text-sm text-[#000000] focus:border-[#0023BC] focus:outline-none"
+                selectClassName="block h-9 w-full min-w-0 rounded-lg border border-[#D4D8E8] bg-white px-3 text-sm text-[#000000] focus:border-[#0023BC] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-500"
               />
             </div>
           </div>
@@ -613,7 +718,8 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
             </button>
             <button
               type="submit"
-              disabled={isReadingPdf}
+              disabled={isReadingPdf || isTeacherWithoutClasses}
+              title={isTeacherWithoutClasses ? TEACHER_NO_CLASSES_MESSAGE : undefined}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <NotebookPen className="h-3.5 w-3.5" />

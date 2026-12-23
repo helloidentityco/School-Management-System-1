@@ -1,4 +1,5 @@
 import {
+  EmployeeAttendanceRecord,
   LeaveRequest,
   PAYROLL_MONTH_NAMES,
   formatPKR,
@@ -6,6 +7,42 @@ import {
   parsePayMonthParts,
   resolveLeavePayType,
 } from './types';
+
+export type LeaveBreakdownCategory = 'Paid' | 'Unpaid' | 'Pending';
+
+export interface EmployeeMonthlyLeaveDetail {
+  leaveId: string;
+  leaveType: string;
+  type: LeaveBreakdownCategory;
+  startDate: string; // clamped YYYY-MM-DD inside selected month
+  endDate: string; // clamped YYYY-MM-DD inside selected month
+  originalFromDate: string;
+  originalToDate: string;
+  daysInMonth: number;
+  reason: string;
+  reviewNote: string;
+  status: LeaveRequest['status'];
+}
+
+export interface EmployeeMonthlyLeaveBreakdown {
+  staffId: string;
+  monthKey: string; // YYYY-MM
+  payMonth: string; // e.g., "December 2026"
+  daysInCalendarMonth: number;
+  perDayRate: number;
+  totalLeaveDays: number; // paidLeaveDays + unpaidLeaveDays
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  pendingLeaveDays: number;
+  absentOffDays: number;
+  totalOffDays: number; // paidLeaveDays + unpaidLeaveDays + absentOffDays
+  leaveDetails: EmployeeMonthlyLeaveDetail[];
+  absentDates: string[]; // YYYY-MM-DD marked Absent without overlapping approved leave
+  /** Calculated reference/suggested PKR amount from approved unpaid leaves (NOT auto-deducted). */
+  suggestedLeaveDeduction: number;
+  /** Alias kept equal to suggestedLeaveDeduction for backward compatibility. */
+  unpaidDeductionAmount: number;
+}
 
 export interface ParsedIsoDate {
   year: number;
@@ -36,6 +73,9 @@ export interface UnpaidLeaveDeductionResult {
   otherDeductions: number;
   perDayRate: number;
   unpaidLeaveDays: number;
+  /** Reference/suggested PKR amount from approved unpaid leaves (never auto-deducted). */
+  suggestedLeaveDeduction: number;
+  /** Effective applied PKR leave deduction used in netPayableSalary (defaults to 0). */
   unpaidLeaveDeduction: number;
   netPayableSalary: number;
   matchedLeaves: MatchedUnpaidLeave[];
@@ -173,6 +213,8 @@ export function calculateEmployeeUnpaidLeaveDeduction(params: {
   baseSalary: number;
   bonus?: number;
   otherDeductions?: number;
+  /** Explicit school-applied PKR leave deduction override. Defaults to 0 (no auto-deduction). */
+  appliedLeaveDeduction?: number;
   leaveRequests: LeaveRequest[];
   payMonth: string; // e.g., "December 2026"
 }): UnpaidLeaveDeductionResult {
@@ -231,10 +273,14 @@ export function calculateEmployeeUnpaidLeaveDeduction(params: {
   matchedLeaves.sort((a, b) => a.overlapFrom.localeCompare(b.overlapFrom));
 
   const unpaidLeaveDays = uniqueUnpaidDayKeys.size;
-  const unpaidLeaveDeduction = Math.round(perDayRate * unpaidLeaveDays);
+  const suggestedLeaveDeduction = Math.round(perDayRate * unpaidLeaveDays);
+  const appliedLeaveDeduction =
+    params.appliedLeaveDeduction !== undefined
+      ? Math.max(0, Math.round(Number(params.appliedLeaveDeduction) || 0))
+      : 0;
   const netPayableSalary = Math.max(
     0,
-    safeBase + safeBonus - safeOtherDeductions - unpaidLeaveDeduction
+    safeBase + safeBonus - safeOtherDeductions - appliedLeaveDeduction
   );
 
   let unpaidLeaveNote = '';
@@ -242,9 +288,9 @@ export function calculateEmployeeUnpaidLeaveDeduction(params: {
     const rangeSummary = matchedLeaves
       .map((l) => formatLeaveDateRange(l.overlapFrom, l.overlapTo))
       .join(', ');
-    unpaidLeaveNote = `Unpaid Leave Deduction: ${unpaidLeaveDays} day(s) approved unpaid leave (${rangeSummary}) @ ${formatPKR(
+    unpaidLeaveNote = `Suggested (Reference): ${unpaidLeaveDays} day(s) approved unpaid leave (${rangeSummary}) @ ${formatPKR(
       perDayRate
-    )}/day`;
+    )}/day = ${formatPKR(suggestedLeaveDeduction)}`;
   }
 
   return {
@@ -258,9 +304,212 @@ export function calculateEmployeeUnpaidLeaveDeduction(params: {
     otherDeductions: safeOtherDeductions,
     perDayRate,
     unpaidLeaveDays,
-    unpaidLeaveDeduction,
+    suggestedLeaveDeduction,
+    unpaidLeaveDeduction: appliedLeaveDeduction,
     netPayableSalary,
     matchedLeaves,
     unpaidLeaveNote,
+  };
+}
+
+/** Converts a month name ("December") and year ("2026") to a canonical "YYYY-MM" key. */
+export function toMonthKey(monthName: string, year: string | number): string {
+  const monthIndex = parseMonthNameToIndex(monthName);
+  const parsedYear = parseInt(String(year), 10) || 2026;
+  return `${parsedYear}-${pad2(monthIndex + 1)}`;
+}
+
+/** Converts a pay month label ("December 2026") to a canonical "YYYY-MM" key. */
+export function payMonthToKey(payMonth: string): string {
+  const { month, year } = parsePayMonthParts(payMonth);
+  return toMonthKey(month, year);
+}
+
+/** Builds a stable per-campus, per-month, per-employee leave deduction override key. */
+export function buildLeaveDeductionKey(
+  schoolId: string,
+  monthKey: string,
+  employeeId: string
+): string {
+  return `${schoolId}:${monthKey}:${employeeId}`;
+}
+
+/** Formats non-negative numeric input with thousand commas (zero currency symbol). */
+export function formatCommaNumberInput(value: string | number): string {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  const num = parseInt(digits, 10);
+  if (!Number.isFinite(num)) return '';
+  return num.toLocaleString('en-US');
+}
+
+/** Parses a possibly comma-formatted numeric string into a safe non-negative integer. */
+export function parseNumericAmount(raw: string | number | undefined): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  }
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  if (!digits) return 0;
+  const parsed = parseInt(digits, 10);
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+}
+
+/**
+ * Pure, deterministic monthly leave & off-day breakdown for any employee (staff or School Van driver).
+ *
+ * Rules:
+ * - Cross-month leave ranges count ONLY the calendar days falling inside the selected YYYY-MM month.
+ * - Priority deduplication prevents double-counting overlapping dates:
+ *     Unpaid Approved > Paid Approved > Pending (awareness only, never deducted)
+ * - Attendance records marked 'Absent' are excluded if that date already falls on an approved leave.
+ * - `unpaidDeductionAmount` strictly uses the existing formula:
+ *     perDayRate = Math.round(baseSalary / daysInCalendarMonth)
+ *     unpaidDeductionAmount = Math.round(perDayRate * unpaidLeaveDays)
+ */
+export function getEmployeeMonthlyLeaveBreakdown(
+  staffId: string,
+  monthKey: string,
+  leaves: LeaveRequest[],
+  attendanceRecords: EmployeeAttendanceRecord[],
+  baseSalary: number,
+  options?: { schoolId?: string; employeeName?: string }
+): EmployeeMonthlyLeaveBreakdown {
+  let year = 2026;
+  let monthIndex = 11; // 0-based
+
+  const keyMatch = (monthKey || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (keyMatch) {
+    year = parseInt(keyMatch[1], 10);
+    const m1 = parseInt(keyMatch[2], 10);
+    monthIndex = Math.min(11, Math.max(0, m1 - 1));
+  } else {
+    const parsed = parsePayMonthParts(monthKey);
+    monthIndex = parseMonthNameToIndex(parsed.month);
+    year = parseInt(parsed.year, 10) || 2026;
+  }
+
+  const normalizedMonthKey = `${year}-${pad2(monthIndex + 1)}`;
+  const monthName = PAYROLL_MONTH_NAMES[monthIndex] ?? 'December';
+  const daysInCalendarMonth = getDaysInCalendarMonth(monthIndex, year);
+  const safeBase = Math.max(0, Math.round(Number(baseSalary) || 0));
+  const perDayRate =
+    safeBase > 0 && daysInCalendarMonth > 0
+      ? Math.round(safeBase / daysInCalendarMonth)
+      : 0;
+
+  const empNameLower = (options?.employeeName ?? '').trim().toLowerCase();
+  const seenLeaveIds = new Set<string>();
+
+  const unpaidDayKeys = new Set<string>();
+  const paidDayKeys = new Set<string>();
+  const pendingDayKeys = new Set<string>();
+  const leaveDetails: EmployeeMonthlyLeaveDetail[] = [];
+
+  for (const req of leaves) {
+    if (!req || seenLeaveIds.has(req.id)) continue;
+    if (options?.schoolId && req.schoolId !== options.schoolId) continue;
+    if (req.applicantType !== 'EMPLOYEE') continue;
+
+    const idMatches = Boolean(req.applicantId && req.applicantId === staffId);
+    const nameFallbackMatches =
+      !req.applicantId &&
+      Boolean(empNameLower) &&
+      (req.applicantName ?? '').trim().toLowerCase() === empNameLower;
+    if (!idMatches && !nameFallbackMatches) continue;
+
+    let category: LeaveBreakdownCategory | null = null;
+    if (isLeaveApproved(req.status)) {
+      const payType = resolveLeavePayType(req.status, req.payType, req.applicantType);
+      category = payType === 'UNPAID' ? 'Unpaid' : 'Paid';
+    } else if (req.status === 'Pending') {
+      category = 'Pending';
+    } else {
+      // Ignore Rejected leaves
+      continue;
+    }
+
+    const overlap = getLeaveMonthOverlap(req.fromDate, req.toDate, year, monthIndex);
+    if (overlap.days <= 0) continue;
+
+    seenLeaveIds.add(req.id);
+    for (const dayKey of overlap.dayKeys) {
+      if (category === 'Unpaid') {
+        unpaidDayKeys.add(dayKey);
+      } else if (category === 'Paid') {
+        paidDayKeys.add(dayKey);
+      } else {
+        pendingDayKeys.add(dayKey);
+      }
+    }
+
+    leaveDetails.push({
+      leaveId: req.id,
+      leaveType: req.leaveType,
+      type: category,
+      startDate: overlap.overlapFrom,
+      endDate: overlap.overlapTo,
+      originalFromDate: req.fromDate,
+      originalToDate: req.toDate,
+      daysInMonth: overlap.days,
+      reason: (req.reason || '').trim(),
+      reviewNote: (req.reviewNote || '').trim(),
+      status: req.status,
+    });
+  }
+
+  // Deduplicate across categories with priority: Unpaid > Paid > Pending
+  for (const dayKey of unpaidDayKeys) {
+    paidDayKeys.delete(dayKey);
+    pendingDayKeys.delete(dayKey);
+  }
+  for (const dayKey of paidDayKeys) {
+    pendingDayKeys.delete(dayKey);
+  }
+
+  const approvedAllDayKeys = new Set<string>([...unpaidDayKeys, ...paidDayKeys]);
+
+  // Distinct absent/off dates from attendance records NOT already covered by an approved leave
+  const absentDateSet = new Set<string>();
+  for (const rec of attendanceRecords) {
+    if (!rec || rec.staffId !== staffId) continue;
+    if (options?.schoolId && rec.schoolId !== options.schoolId) continue;
+    if (rec.status !== 'Absent') continue;
+
+    const parsedDate = parseIsoDateParts(rec.date);
+    if (!parsedDate) continue;
+    const dateIso = toIsoDate(parsedDate.year, parsedDate.month, parsedDate.day);
+    if (!dateIso.startsWith(`${normalizedMonthKey}-`)) continue;
+    if (approvedAllDayKeys.has(dateIso)) continue;
+
+    absentDateSet.add(dateIso);
+  }
+
+  const absentDates = Array.from(absentDateSet).sort((a, b) => a.localeCompare(b));
+  leaveDetails.sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  const paidLeaveDays = paidDayKeys.size;
+  const unpaidLeaveDays = unpaidDayKeys.size;
+  const pendingLeaveDays = pendingDayKeys.size;
+  const absentOffDays = absentDates.length;
+  const totalLeaveDays = paidLeaveDays + unpaidLeaveDays;
+  const totalOffDays = totalLeaveDays + absentOffDays;
+  const unpaidDeductionAmount = Math.round(perDayRate * unpaidLeaveDays);
+
+  return {
+    staffId,
+    monthKey: normalizedMonthKey,
+    payMonth: `${monthName} ${year}`,
+    daysInCalendarMonth,
+    perDayRate,
+    totalLeaveDays,
+    paidLeaveDays,
+    unpaidLeaveDays,
+    pendingLeaveDays,
+    absentOffDays,
+    totalOffDays,
+    leaveDetails,
+    absentDates,
+    suggestedLeaveDeduction: unpaidDeductionAmount,
+    unpaidDeductionAmount,
   };
 }

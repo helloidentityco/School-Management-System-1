@@ -29,11 +29,14 @@ import {
   getTodayIsoDate,
   isAdminRole,
   isMainSchool,
-  normalizeAssignedClasses,
-  normalizeAssignedSections,
-  normalizeClassLabel,
   normalizeSectionName,
 } from '../lib/types';
+import {
+  TEACHER_NO_CLASSES_MESSAGE,
+  isHomeworkInUserScope,
+  resolveAssignableClassesForHomework,
+  resolveTeacherAssignedSections,
+} from '../lib/homework-access';
 import { formatFileSize, validateAndReadPdfFile } from '../lib/pdf-utils';
 import { CampusLevelBadge } from '../components/ui/BrandMark';
 import { SubjectSelect } from '../components/ui/SubjectSelect';
@@ -71,8 +74,11 @@ export function HomeworkPage() {
     homeworkItems,
     studentSubmissions,
     activeStudentSubmissions,
+    currentUser,
     currentStudent,
     currentStaffMember,
+    staffMembers,
+    classSectionsBySchool,
     getSectionsForClass,
     toggleHomeworkComplete,
     submitStudentHomeworkPdf,
@@ -80,28 +86,44 @@ export function HomeworkPage() {
   } = useTenant();
 
   const isTeacher = activeRole === 'TEACHER';
-  const teacherAssignedClasses = useMemo(
-    () => (isTeacher ? normalizeAssignedClasses(currentStaffMember?.assignedClasses) : []),
-    [isTeacher, currentStaffMember]
-  );
-  const teacherAssignedSections = useMemo(
-    () => (isTeacher ? normalizeAssignedSections(currentStaffMember?.assignedSections) : []),
-    [isTeacher, currentStaffMember]
+  const campusClasses = useMemo(() => {
+    const campusMap = classSectionsBySchool[activeSchool.id];
+    return campusMap ? Object.keys(campusMap) : undefined;
+  }, [classSectionsBySchool, activeSchool.id]);
+
+  const allowedClasses = useMemo(
+    () =>
+      resolveAssignableClassesForHomework({
+        role: activeRole,
+        schoolId: activeSchool.id,
+        staffMember: currentStaffMember,
+        staffMembers,
+        currentUser,
+        campusClasses,
+      }),
+    [activeRole, activeSchool.id, currentStaffMember, staffMembers, currentUser, campusClasses]
   );
 
-  const scopedHomeworkItems = useMemo(() => {
-    if (!isTeacher) return activeHomeworkItems;
-    if (teacherAssignedClasses.length === 0) return [];
-    return activeHomeworkItems.filter((hw) => {
-      const clsMatch = teacherAssignedClasses.includes(normalizeClassLabel(hw.className));
-      if (!clsMatch) return false;
-      if (teacherAssignedSections.length > 0) {
-        const hwSecLower = normalizeSectionName(hw.section).toLowerCase();
-        return teacherAssignedSections.some((sec) => sec.toLowerCase() === hwSecLower);
-      }
-      return true;
-    });
-  }, [activeHomeworkItems, isTeacher, teacherAssignedClasses, teacherAssignedSections]);
+  const teacherAssignedSections = useMemo(
+    () => resolveTeacherAssignedSections(activeRole, activeSchool.id, currentStaffMember),
+    [activeRole, activeSchool.id, currentStaffMember]
+  );
+
+  const isTeacherWithoutClasses = isTeacher && allowedClasses.length === 0;
+
+  const scopedHomeworkItems = useMemo(
+    () =>
+      activeHomeworkItems.filter((hw) =>
+        isHomeworkInUserScope(
+          hw,
+          activeRole,
+          activeSchool.id,
+          allowedClasses,
+          teacherAssignedSections
+        )
+      ),
+    [activeHomeworkItems, activeRole, activeSchool.id, allowedClasses, teacherAssignedSections]
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<PdfPreviewDocument | null>(null);
@@ -132,6 +154,12 @@ export function HomeworkPage() {
     setSelectedSubject('All');
     setSearchQuery('');
   }, [activeSchool.id]);
+
+  useEffect(() => {
+    if (isTeacher && selectedClass !== 'All' && !allowedClasses.includes(selectedClass)) {
+      setSelectedClass('All');
+    }
+  }, [isTeacher, selectedClass, allowedClasses]);
 
   const extraSectionsForFilter = useMemo(() => {
     if (isTeacher && teacherAssignedSections.length > 0) {
@@ -714,6 +742,16 @@ export function HomeworkPage() {
         </button>
       </div>
 
+      {isTeacherWithoutClasses && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          <span>{TEACHER_NO_CLASSES_MESSAGE}</span>
+        </div>
+      )}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-[#D4D8E8] bg-white p-4">
@@ -764,15 +802,20 @@ export function HomeworkPage() {
             <select
               aria-label="Filter by class"
               value={selectedClass}
+              disabled={isTeacherWithoutClasses}
               onChange={(e) => setSelectedClass(e.target.value)}
-              className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
+              className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-500"
             >
-              <ClassSelectOptions
-                includeAll
-                allValue="All"
-                allLabel={isTeacher ? 'All Assigned Classes' : 'All Classes'}
-                allowedClasses={isTeacher ? teacherAssignedClasses : undefined}
-              />
+              {isTeacherWithoutClasses ? (
+                <option value="All">No assigned classes</option>
+              ) : (
+                <ClassSelectOptions
+                  includeAll
+                  allValue="All"
+                  allLabel={isTeacher ? 'All Assigned Classes' : 'All Classes'}
+                  allowedClasses={allowedClasses}
+                />
+              )}
             </select>
 
             <SectionSelectWithAdd
@@ -813,11 +856,14 @@ export function HomeworkPage() {
               <NotebookPen className="h-5 w-5" />
             </div>
             <h2 className="mt-3 font-display text-sm font-semibold text-[#000000]">
-              No homework found for these filters
+              {isTeacherWithoutClasses
+                ? 'No assigned classes yet'
+                : 'No homework found for these filters'}
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Click &ldquo;Assign Homework&rdquo; to publish today&apos;s assignment for{' '}
-              {activeSchool.name}.
+              {isTeacherWithoutClasses
+                ? TEACHER_NO_CLASSES_MESSAGE
+                : `Click "Assign Homework" to publish today's assignment for ${activeSchool.name}.`}
             </p>
           </div>
         ) : (

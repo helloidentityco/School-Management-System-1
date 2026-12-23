@@ -19,7 +19,11 @@ export interface StaffPayslipPdfPayload {
   baseSalary: number;
   bonus: number;
   deductions: number; // Other / manual deductions
+  paidLeaveDays?: number;
   unpaidLeaveDays?: number;
+  absentOffDays?: number;
+  totalOffDays?: number;
+  suggestedLeaveDeduction?: number;
   unpaidLeaveDeduction?: number;
   unpaidLeaveNote?: string;
   unpaidLeaveReasonLines?: string[];
@@ -172,13 +176,21 @@ export function buildStaffPayslipPdfBytes(payload: StaffPayslipPdfPayload): Uint
     baseSalary,
     bonus,
     deductions,
+    paidLeaveDays = 0,
     unpaidLeaveDays = 0,
+    absentOffDays = 0,
+    totalOffDays,
+    suggestedLeaveDeduction = 0,
     unpaidLeaveDeduction = 0,
     daysInMonth,
     status,
     paidAt,
     remarks,
   } = payload;
+  const computedTotalOffDays =
+    totalOffDays !== undefined
+      ? totalOffDays
+      : paidLeaveDays + unpaidLeaveDays + absentOffDays;
   const safeUnpaidDeduction = Math.max(0, Math.round(Number(unpaidLeaveDeduction) || 0));
   const netPayable = computePayslipNetPayable(
     baseSalary,
@@ -325,8 +337,39 @@ export function buildStaffPayslipPdfBytes(payload: StaffPayslipPdfPayload): Uint
   c.setFillRgb(0, 0, 0);
   c.drawText(staff.phone, midColX + 72, y + 63, 'F3', 9);
 
+  // Leave & Off-Day Summary Strip
+  y += infoBoxH + 12;
+  const leaveStripH = 30;
+  c.setFillRgb(0.957, 0.965, 0.988);
+  c.fillRect(sheetLeft, y, CONTENT_WIDTH, leaveStripH);
+  c.setStrokeRgb(0.831, 0.847, 0.91);
+  c.setLineWidth(0.65);
+  c.strokeRect(sheetLeft, y, CONTENT_WIDTH, leaveStripH);
+
+  const leaveSummaryCols = [
+    { label: 'PAID LEAVES', value: `${paidLeaveDays} day${paidLeaveDays === 1 ? '' : 's'}` },
+    { label: 'UNPAID LEAVES', value: `${unpaidLeaveDays} day${unpaidLeaveDays === 1 ? '' : 's'}` },
+    { label: 'ABSENT / OFF DAYS', value: `${absentOffDays} day${absentOffDays === 1 ? '' : 's'}` },
+    {
+      label: 'TOTAL OFF DAYS',
+      value: `${computedTotalOffDays} day${computedTotalOffDays === 1 ? '' : 's'}`,
+    },
+  ];
+  const leaveColW = CONTENT_WIDTH / 4;
+  leaveSummaryCols.forEach((col, idx) => {
+    const lx = sheetLeft + idx * leaveColW;
+    if (idx > 0) {
+      c.setStrokeRgb(0.831, 0.847, 0.91);
+      c.drawLine(lx, y + 6, lx, y + leaveStripH - 6);
+    }
+    c.setFillRgb(0.39, 0.45, 0.55);
+    c.drawText(col.label, lx + 12, y + 12, 'F2', 6.8);
+    c.setFillRgb(0, 0, 0);
+    c.drawText(col.value, lx + 12, y + 23, 'F2', 8.5);
+  });
+
   // Earnings & Deductions Table
-  y += infoBoxH + 18;
+  y += leaveStripH + 12;
   const tableHeaderH = 26;
   c.setFillRgb(0, 0, 0);
   c.fillRect(sheetLeft, y, CONTENT_WIDTH, tableHeaderH);
@@ -364,11 +407,22 @@ export function buildStaffPayslipPdfBytes(payload: StaffPayslipPdfPayload): Uint
     });
   }
 
-  if (safeUnpaidDeduction > 0 || unpaidLeaveDays > 0) {
+  if (safeUnpaidDeduction > 0 || unpaidLeaveDays > 0 || suggestedLeaveDeduction > 0) {
+    const noteLines: string[] = [];
+    if (suggestedLeaveDeduction > 0) {
+      noteLines.push(
+        safeUnpaidDeduction === 0
+          ? `Suggested (Reference): ${formatPKR(suggestedLeaveDeduction)} | Waived by school`
+          : `Suggested (Reference): ${formatPKR(suggestedLeaveDeduction)}`
+      );
+    }
     rows.push({
-      label: `Unpaid Leave Deduction (${unpaidLeaveDays} day${unpaidLeaveDays === 1 ? '' : 's'})`,
-      noteLines: [],
-      amountText: `- ${formatPKR(safeUnpaidDeduction)}`,
+      label: `Applied Leave Deduction (${unpaidLeaveDays} unpaid day${
+        unpaidLeaveDays === 1 ? '' : 's'
+      })`,
+      noteLines,
+      amountText:
+        safeUnpaidDeduction > 0 ? `- ${formatPKR(safeUnpaidDeduction)}` : formatPKR(0),
       tone: 'deduction',
     });
   }

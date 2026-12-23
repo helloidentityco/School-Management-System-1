@@ -17,7 +17,11 @@ import {
   INITIAL_STUDENT_ATTENDANCE,
   INITIAL_TENANT_PAYMENTS,
 } from '../lib/mock-data';
-import { calculateEmployeeUnpaidLeaveDeduction } from '../lib/payroll-utils';
+import {
+  buildLeaveDeductionKey,
+  calculateEmployeeUnpaidLeaveDeduction,
+  payMonthToKey,
+} from '../lib/payroll-utils';
 import {
   DEFAULT_PLATFORM_PAYMENT_ACCOUNTS,
   computeExtendedSubscriptionExpiryIso,
@@ -174,6 +178,12 @@ import {
 import { MAX_HOMEWORK_PDF_BYTES, isValidPdfDataUrl } from '../lib/pdf-utils';
 import { getScopedDriversForRole } from '../lib/transport-utils';
 import {
+  TEACHER_NO_CLASSES_MESSAGE,
+  canAssignHomeworkToClass,
+  resolveAssignableClassesForHomework,
+  resolveTeacherAssignedSections,
+} from '../lib/homework-access';
+import {
   buildBulkClassVoucherPreview,
   getBillingMonthDefaultDates,
   mergeVoucherExtraCharges,
@@ -212,6 +222,8 @@ interface PersistedTenantState {
   // Principal-Only Monthly Payslips (Drivers & Staff)
   driverPayslips: DriverPayslipRecord[];
   staffPayslips: StaffPayslipRecord[];
+  /** Explicit per-campus, per-month, per-employee leave deduction overrides in PKR (default 0). */
+  leaveDeductionOverrides: Record<string, number>;
   // Campus-Scoped Fee Slips (PKR)
   feeSlips: FeeSlip[];
   // Campus-Scoped Dual Bank Account / IBAN Failover Settings
@@ -315,6 +327,7 @@ interface TenantContextValue {
   activeDriverPayslips: DriverPayslipRecord[];
   staffPayslips: StaffPayslipRecord[];
   activeStaffPayslips: StaffPayslipRecord[];
+  leaveDeductionOverrides: Record<string, number>;
   // Fee Slips dataset (PKR, campus-scoped)
   feeSlips: FeeSlip[];
   activeFeeSlips: FeeSlip[];
@@ -481,6 +494,14 @@ interface TenantContextValue {
   upsertStaffPayslip: (
     input: UpsertStaffPayslipInput
   ) => { ok: boolean; error?: string; record?: StaffPayslipRecord };
+  getEmployeeLeaveDeduction: (staffId: string, monthKey: string) => number;
+  setEmployeeLeaveDeduction: (input: {
+    staffId: string;
+    monthKey: string;
+    amount: number;
+    label?: string;
+    silentToast?: boolean;
+  }) => { ok: boolean; error?: string; amount?: number };
   // Campus-Scoped Subjects & Courses Actions
   addCustomSubject: (subjectName: string) => AddCustomSubjectResult;
   removeCustomSubject: (subjectName: string) => boolean;
@@ -787,6 +808,7 @@ const DEFAULT_STATE: PersistedTenantState = {
   drivers: INITIAL_DRIVERS,
   driverPayslips: [],
   staffPayslips: [],
+  leaveDeductionOverrides: {},
   feeSlips: INITIAL_FEE_SLIPS,
   bankAccountsBySchool: INITIAL_BANK_ACCOUNTS_BY_SCHOOL,
   lateFeePolicyBySchool: INITIAL_LATE_FEE_POLICY_BY_SCHOOL,
@@ -1545,6 +1567,22 @@ function loadInitialState(): PersistedTenantState {
       cleanedSchools
     );
 
+    const leaveDeductionOverrides: Record<string, number> = {};
+    if (
+      parsed.leaveDeductionOverrides &&
+      typeof parsed.leaveDeductionOverrides === 'object' &&
+      !Array.isArray(parsed.leaveDeductionOverrides)
+    ) {
+      for (const [k, v] of Object.entries(
+        parsed.leaveDeductionOverrides as Record<string, unknown>
+      )) {
+        const num = Number(v);
+        if (typeof k === 'string' && k.includes(':') && Number.isFinite(num) && num >= 0) {
+          leaveDeductionOverrides[k] = Math.round(num);
+        }
+      }
+    }
+
     return {
       authAccounts,
       currentUser,
@@ -1569,6 +1607,7 @@ function loadInitialState(): PersistedTenantState {
       drivers,
       driverPayslips,
       staffPayslips,
+      leaveDeductionOverrides,
       feeSlips,
       bankAccountsBySchool,
       lateFeePolicyBySchool,
@@ -4364,11 +4403,75 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const createHomework = useCallback(
     (input: CreateHomeworkInput): CreateHomeworkResult => {
-      if (state.activeRole === 'STUDENT_PARENT') {
+      if (!isAdminRole(state.activeRole) && state.activeRole !== 'TEACHER') {
         return {
           ok: false,
           error: 'Only Teachers and Admins can publish homework.',
         };
+      }
+
+      if (input.schoolId !== state.activeSchoolId) {
+        return {
+          ok: false,
+          error: 'Homework can only be published for the active campus.',
+        };
+      }
+
+      const actorStaff = state.currentUser
+        ? findStaffMemberForUser(state.currentUser, state.staffMembers, state.activeSchoolId)
+        : state.activeRole === 'TEACHER'
+        ? state.staffMembers.find(
+            (s) => s.schoolId === state.activeSchoolId && s.roleTitle === 'Teacher'
+          ) ??
+          state.staffMembers.find((s) => s.schoolId === state.activeSchoolId) ??
+          null
+        : null;
+
+      const campusMap = state.classSectionsBySchool[state.activeSchoolId];
+      const campusClasses = campusMap ? Object.keys(campusMap) : undefined;
+      const allowedClasses = resolveAssignableClassesForHomework({
+        role: state.activeRole,
+        schoolId: state.activeSchoolId,
+        staffMember: actorStaff,
+        staffMembers: state.staffMembers,
+        currentUser: state.currentUser,
+        campusClasses,
+      });
+
+      if (state.activeRole === 'TEACHER' && allowedClasses.length === 0) {
+        return {
+          ok: false,
+          error: TEACHER_NO_CLASSES_MESSAGE,
+        };
+      }
+
+      const normalizedClass = normalizeClassLabel(input.className);
+      if (!canAssignHomeworkToClass(state.activeRole, input.className, allowedClasses)) {
+        return {
+          ok: false,
+          error:
+            state.activeRole === 'TEACHER'
+              ? 'You can only assign homework to your assigned class(es).'
+              : 'Selected class is not available in the active campus.',
+        };
+      }
+
+      const normalizedSection = normalizeSectionName(input.section) || input.section.trim();
+      if (state.activeRole === 'TEACHER') {
+        const assignedSections = resolveTeacherAssignedSections(
+          state.activeRole,
+          state.activeSchoolId,
+          actorStaff
+        );
+        if (
+          assignedSections.length > 0 &&
+          !assignedSections.some((sec) => sec.toLowerCase() === normalizedSection.toLowerCase())
+        ) {
+          return {
+            ok: false,
+            error: 'You can only assign homework to your assigned section(s).',
+          };
+        }
       }
 
       const todayIso = getTodayIsoDate();
@@ -4403,9 +4506,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       const created: HomeworkItem = {
         id: `hw-item-${Date.now()}`,
-        schoolId: input.schoolId,
-        className: input.className,
-        section: input.section,
+        schoolId: state.activeSchoolId,
+        className: normalizedClass,
+        section: normalizedSection,
         subject: input.subject,
         title: input.title.trim(),
         instructions: input.instructions.trim(),
@@ -4436,7 +4539,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, homework: created };
     },
-    [state.activeRole]
+    [
+      state.activeRole,
+      state.activeSchoolId,
+      state.currentUser,
+      state.staffMembers,
+      state.classSectionsBySchool,
+    ]
   );
 
   const toggleHomeworkComplete = useCallback((homeworkId: string, studentId: string) => {
@@ -6371,7 +6480,18 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           ? Math.max(0, Math.round(Number(input.deductions) || 0))
           : existing?.deductions ?? 0;
 
-      // Always derive fresh unpaid leave deductions from approved unpaid leaves (prevents double deduction)
+      const canonicalMonthKey = payMonthToKey(payMonth);
+      const overrideKey = buildLeaveDeductionKey(
+        state.activeSchoolId,
+        canonicalMonthKey,
+        targetDriver.id
+      );
+      const appliedLeaveDeduction =
+        input.unpaidLeaveDeduction !== undefined
+          ? Math.max(0, Math.round(Number(input.unpaidLeaveDeduction) || 0))
+          : state.leaveDeductionOverrides[overrideKey] ?? 0;
+
+      // Compute suggested reference amount separately; apply ONLY the explicit override (default 0)
       const leaveCalc = calculateEmployeeUnpaidLeaveDeduction({
         employeeId: targetDriver.id,
         employeeName: targetDriver.driverName,
@@ -6379,6 +6499,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         baseSalary,
         bonus,
         otherDeductions: deductions,
+        appliedLeaveDeduction,
         leaveRequests: state.leaveRequests,
         payMonth,
       });
@@ -6395,7 +6516,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         bonus,
         deductions,
         unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
-        unpaidLeaveDeduction: leaveCalc.unpaidLeaveDeduction,
+        unpaidLeaveDeduction: appliedLeaveDeduction,
         unpaidLeaveNote: leaveCalc.unpaidLeaveNote || undefined,
         perDayRate: leaveCalc.perDayRate,
         daysInMonth: leaveCalc.daysInMonth,
@@ -6416,8 +6537,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => {
         if (!canViewFinancials(prev.activeRole)) return prev;
         const found = prev.driverPayslips.some((p) => p.id === nextRecord.id);
+        const nextOverrides =
+          input.unpaidLeaveDeduction !== undefined
+            ? {
+                ...prev.leaveDeductionOverrides,
+                [overrideKey]: appliedLeaveDeduction,
+              }
+            : prev.leaveDeductionOverrides;
         return {
           ...prev,
+          leaveDeductionOverrides: nextOverrides,
           driverPayslips: found
             ? prev.driverPayslips.map((p) => (p.id === nextRecord.id ? nextRecord : p))
             : [nextRecord, ...prev.driverPayslips],
@@ -6426,8 +6555,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       if (!input.silentToast) {
         const unpaidSuffix =
-          leaveCalc.unpaidLeaveDeduction > 0
-            ? ` (incl. -${formatPKR(leaveCalc.unpaidLeaveDeduction)} unpaid leave)`
+          appliedLeaveDeduction > 0
+            ? ` (incl. -${formatPKR(appliedLeaveDeduction)} leave deduction)`
             : '';
         setToast({
           id: `toast-${Date.now()}`,
@@ -6444,7 +6573,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, record: nextRecord };
     },
-    [state.activeRole, state.activeSchoolId, state.drivers, state.driverPayslips, state.leaveRequests]
+    [
+      state.activeRole,
+      state.activeSchoolId,
+      state.drivers,
+      state.driverPayslips,
+      state.leaveRequests,
+      state.leaveDeductionOverrides,
+    ]
   );
 
   const upsertStaffPayslip = useCallback(
@@ -6484,7 +6620,18 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           ? Math.max(0, Math.round(Number(input.deductions) || 0))
           : existing?.deductions ?? 0;
 
-      // Always derive fresh unpaid leave deductions from approved unpaid leaves (prevents double deduction)
+      const canonicalMonthKey = payMonthToKey(payMonth);
+      const overrideKey = buildLeaveDeductionKey(
+        state.activeSchoolId,
+        canonicalMonthKey,
+        targetStaff.id
+      );
+      const appliedLeaveDeduction =
+        input.unpaidLeaveDeduction !== undefined
+          ? Math.max(0, Math.round(Number(input.unpaidLeaveDeduction) || 0))
+          : state.leaveDeductionOverrides[overrideKey] ?? 0;
+
+      // Compute suggested reference amount separately; apply ONLY the explicit override (default 0)
       const leaveCalc = calculateEmployeeUnpaidLeaveDeduction({
         employeeId: targetStaff.id,
         employeeName: targetStaff.name,
@@ -6492,6 +6639,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         baseSalary,
         bonus,
         otherDeductions: deductions,
+        appliedLeaveDeduction,
         leaveRequests: state.leaveRequests,
         payMonth,
       });
@@ -6508,7 +6656,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         bonus,
         deductions,
         unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
-        unpaidLeaveDeduction: leaveCalc.unpaidLeaveDeduction,
+        unpaidLeaveDeduction: appliedLeaveDeduction,
         unpaidLeaveNote: leaveCalc.unpaidLeaveNote || undefined,
         perDayRate: leaveCalc.perDayRate,
         daysInMonth: leaveCalc.daysInMonth,
@@ -6529,8 +6677,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => {
         if (!canViewFinancials(prev.activeRole)) return prev;
         const found = prev.staffPayslips.some((p) => p.id === nextRecord.id);
+        const nextOverrides =
+          input.unpaidLeaveDeduction !== undefined
+            ? {
+                ...prev.leaveDeductionOverrides,
+                [overrideKey]: appliedLeaveDeduction,
+              }
+            : prev.leaveDeductionOverrides;
         return {
           ...prev,
+          leaveDeductionOverrides: nextOverrides,
           staffPayslips: found
             ? prev.staffPayslips.map((p) => (p.id === nextRecord.id ? nextRecord : p))
             : [nextRecord, ...prev.staffPayslips],
@@ -6539,8 +6695,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       if (!input.silentToast) {
         const unpaidSuffix =
-          leaveCalc.unpaidLeaveDeduction > 0
-            ? ` (incl. -${formatPKR(leaveCalc.unpaidLeaveDeduction)} unpaid leave)`
+          appliedLeaveDeduction > 0
+            ? ` (incl. -${formatPKR(appliedLeaveDeduction)} leave deduction)`
             : '';
         setToast({
           id: `toast-${Date.now()}`,
@@ -6563,7 +6719,85 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       state.staffMembers,
       state.staffPayslips,
       state.leaveRequests,
+      state.leaveDeductionOverrides,
     ]
+  );
+
+  const getEmployeeLeaveDeduction = useCallback(
+    (staffId: string, monthKey: string): number => {
+      if (!canViewFinancials(state.activeRole)) return 0;
+      const key = buildLeaveDeductionKey(state.activeSchoolId, monthKey, staffId);
+      const val = state.leaveDeductionOverrides[key];
+      return typeof val === 'number' && Number.isFinite(val) && val >= 0
+        ? Math.round(val)
+        : 0;
+    },
+    [state.activeRole, state.activeSchoolId, state.leaveDeductionOverrides]
+  );
+
+  const setEmployeeLeaveDeduction = useCallback(
+    (input: {
+      staffId: string;
+      monthKey: string;
+      amount: number;
+      label?: string;
+      silentToast?: boolean;
+    }): { ok: boolean; error?: string; amount?: number } => {
+      if (!canViewFinancials(state.activeRole)) {
+        return {
+          ok: false,
+          error: 'Leave deductions can only be updated by Principal or Super Admin.',
+        };
+      }
+
+      const safeAmount = Math.max(0, Math.round(Number(input.amount) || 0));
+      const key = buildLeaveDeductionKey(
+        state.activeSchoolId,
+        input.monthKey,
+        input.staffId
+      );
+      const nowIso = new Date().toISOString();
+
+      setState((prev) => {
+        if (!canViewFinancials(prev.activeRole)) return prev;
+        return {
+          ...prev,
+          leaveDeductionOverrides: {
+            ...prev.leaveDeductionOverrides,
+            [key]: safeAmount,
+          },
+          staffPayslips: prev.staffPayslips.map((p) =>
+            p.schoolId === prev.activeSchoolId &&
+            p.staffId === input.staffId &&
+            payMonthToKey(p.payMonth) === input.monthKey
+              ? { ...p, unpaidLeaveDeduction: safeAmount, updatedAt: nowIso }
+              : p
+          ),
+          driverPayslips: prev.driverPayslips.map((p) =>
+            p.schoolId === prev.activeSchoolId &&
+            p.driverId === input.staffId &&
+            payMonthToKey(p.payMonth) === input.monthKey
+              ? { ...p, unpaidLeaveDeduction: safeAmount, updatedAt: nowIso }
+              : p
+          ),
+        };
+      });
+
+      if (!input.silentToast) {
+        setToast({
+          id: `toast-${Date.now()}`,
+          title:
+            safeAmount === 0
+              ? `Leave deduction waived (${input.label ?? 'Employee'})`
+              : `Leave deduction saved (${input.label ?? 'Employee'})`,
+          description: `${input.monthKey} · Applied leave deduction set to ${formatPKR(safeAmount)}.`,
+          variant: 'success',
+        });
+      }
+
+      return { ok: true, amount: safeAmount };
+    },
+    [state.activeRole, state.activeSchoolId]
   );
 
   const resetDemoData = useCallback(() => {
@@ -6940,6 +7174,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeDriverPayslips,
       staffPayslips: canViewFinancials(state.activeRole) ? state.staffPayslips : [],
       activeStaffPayslips,
+      leaveDeductionOverrides: canViewFinancials(state.activeRole)
+        ? state.leaveDeductionOverrides
+        : {},
       feeSlips: canViewFinancials(state.activeRole) ? state.feeSlips : [],
       activeFeeSlips,
       activeBankSettings,
@@ -7024,6 +7261,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       updateLateFeePolicy,
       upsertDriverPayslip,
       upsertStaffPayslip,
+      getEmployeeLeaveDeduction,
+      setEmployeeLeaveDeduction,
       addCustomSubject,
       removeCustomSubject,
       addClassSection,
@@ -7087,6 +7326,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeDriverPayslips,
       state.staffPayslips,
       activeStaffPayslips,
+      state.leaveDeductionOverrides,
       state.feeSlips,
       activeFeeSlips,
       activeBankSettings,
@@ -7171,6 +7411,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       updateLateFeePolicy,
       upsertDriverPayslip,
       upsertStaffPayslip,
+      getEmployeeLeaveDeduction,
+      setEmployeeLeaveDeduction,
       addCustomSubject,
       removeCustomSubject,
       addClassSection,

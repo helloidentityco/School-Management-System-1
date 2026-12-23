@@ -19,6 +19,7 @@ import { CampusLevelBadge } from '../ui/BrandMark';
 import { IdentityLogo } from '../brand/IdentityLogo';
 import { CampusSwitcher } from './CampusSwitcher';
 import { RoleSwitcher } from './RoleSwitcher';
+import { KarachiClockBadge } from './KarachiClockBadge';
 import { NotificationBell } from './NotificationBell';
 import { UserProfileMenu } from './UserProfileMenu';
 import { TrialStatusBanner } from './TrialStatusBanner';
@@ -155,59 +156,63 @@ export function DashboardShell() {
   return (
     <div className="min-h-screen bg-[#F4F6FC] text-[#000000] flex flex-col">
       {/* Top Unified SaaS Header */}
-      <header className="print:hidden sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#D4D8E8] bg-white px-4 lg:px-6">
+      <header className="print:hidden sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 md:gap-3 border-b border-[#D4D8E8] bg-white px-4 lg:px-5 2xl:px-6">
         {/* Left: Mobile Trigger + Brand + Campus Switcher */}
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4D8E8] text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4D8E8] text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
           >
             <Menu className="h-4 w-4" />
           </button>
 
           <Link
             to="/"
-            className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
+            className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
           >
             <IdentityLogo size="sm" showProductTag />
           </Link>
 
-          <div className="hidden h-5 w-px bg-slate-200 sm:block" aria-hidden="true" />
+          <div className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block" aria-hidden="true" />
 
-          <div className="hidden sm:block">
+          <div className="hidden min-w-0 sm:block">
             <CampusSwitcher />
           </div>
         </div>
 
         {/* Right: Super Admin Role Preview Switcher + Optional Register Link + User Profile Menu */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-2 md:gap-2.5">
           <RoleSwitcher />
 
           {/* Active Context Indicator Pill on wide desktop */}
           <div
             title={`${activeSchool.name} (${activeIsMain ? 'Main School' : 'Branch'}) · ${activeDisplayRoleLabel}`}
-            className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 whitespace-nowrap shrink-0"
+            className="hidden 2xl:flex min-w-0 max-w-[160px] min-[1680px]:max-w-[220px] shrink-0 overflow-hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 whitespace-nowrap"
           >
-            <span className="max-w-[140px] truncate font-medium text-[#000000]">
+            <span className="min-w-0 truncate font-medium text-[#000000]">
               {activeSchool.name}
             </span>
-            <span className="text-slate-300" aria-hidden="true">
+            <span className="shrink-0 text-slate-300" aria-hidden="true">
               /
             </span>
-            <span className="font-medium text-[#0023BC]">{activeDisplayRoleLabel}</span>
+            <span className="shrink-0 whitespace-nowrap font-medium text-[#0023BC]">
+              {activeDisplayRoleLabel}
+            </span>
           </div>
 
           {isSuperAdminSession && (
             <Link
               to="/register-school"
-              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3.5 text-xs font-bold text-[#000000] shadow-xs transition-colors hover:bg-[#A6DB09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3 text-xs font-bold text-[#000000] shadow-xs transition-colors hover:bg-[#A6DB09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Register School</span>
             </Link>
           )}
+
+          <KarachiClockBadge />
 
           <NotificationBell />
 
@@ -222,7 +227,7 @@ export function DashboardShell() {
 
       {/* Compact Context Bar on < 2xl viewports so Campus Switcher (on xs) and Active Context Pill are always visible */}
       <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D8E8] bg-white/80 px-4 py-2 text-xs backdrop-blur-xs 2xl:hidden lg:px-6">
-        <div className="flex items-center gap-2 sm:hidden">
+        <div className="flex min-w-0 items-center gap-2 sm:hidden">
           <CampusSwitcher />
         </div>
         <div className="flex items-center gap-2 text-slate-600">

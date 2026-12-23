@@ -65,14 +65,14 @@ export function UserProfileMenu() {
   };
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={menuRef} className="relative shrink-0">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Account menu"
-        className="flex h-9 items-center gap-2 rounded-lg border border-[#D4D8E8] bg-white pl-1.5 pr-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
+        className="flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-[#D4D8E8] bg-white pl-1.5 pr-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
       >
         <span
           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold ${
@@ -83,7 +83,7 @@ export function UserProfileMenu() {
         >
           {initials}
         </span>
-        <div className="hidden md:block min-w-0 max-w-[168px]">
+        <div className="hidden md:block min-w-0 max-w-[120px] 2xl:max-w-[168px]">
           <p className="truncate text-xs font-semibold leading-tight text-[#000000]">
             {currentUser.name}
           </p>

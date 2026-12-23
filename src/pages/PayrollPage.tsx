@@ -4,9 +4,11 @@ import {
   ArrowLeft,
   Banknote,
   Bus,
+  CalendarDays,
   CalendarX2,
   CheckCircle2,
   Clock,
+  Eye,
   FileText,
   Lock,
   Search,
@@ -34,14 +36,20 @@ import {
   sortStaffRoleLabels,
 } from '../lib/types';
 import {
+  EmployeeMonthlyLeaveBreakdown,
   calculateEmployeeUnpaidLeaveDeduction,
+  formatCommaNumberInput,
   formatLeaveDateRange,
   getDaysInCalendarMonth,
+  getEmployeeMonthlyLeaveBreakdown,
   parseMonthNameToIndex,
+  parseNumericAmount,
+  toMonthKey,
 } from '../lib/payroll-utils';
 import { CampusLevelBadge } from '../components/ui/BrandMark';
 import { DriverPayslipModal } from '../components/transport/DriverPayslipModal';
 import { StaffPayslipModal } from '../components/hr/StaffPayslipModal';
+import { EmployeeLeaveBreakdownModal } from '../components/hr/EmployeeLeaveBreakdownModal';
 
 type PayrollCategoryFilter = 'ALL' | 'STAFF' | 'SCHOOL_VAN_DRIVERS';
 type PayrollStatusFilter = 'ALL' | PayslipPaymentStatus;
@@ -56,11 +64,14 @@ interface PayrollRow {
   bonus: number;
   deductions: number;
   unpaidLeaveDays: number;
+  suggestedLeaveDeduction: number;
+  appliedLeaveDeduction: number;
   unpaidLeaveDeduction: number;
   perDayRate: number;
   daysInMonth: number;
   unpaidLeaveNote: string;
   matchedLeaveReasons: string[];
+  breakdown: EmployeeMonthlyLeaveBreakdown;
   netPayable: number;
   status: PayslipPaymentStatus;
   staff?: StaffMember;
@@ -108,9 +119,12 @@ function PayrollAdminContent() {
     activeStaffPayslips,
     activeDriverPayslips,
     activeLeaveRequests,
+    activeEmployeeAttendance,
     campusStaffRoles,
     upsertStaffPayslip,
     upsertDriverPayslip,
+    getEmployeeLeaveDeduction,
+    setEmployeeLeaveDeduction,
   } = useTenant();
 
   const initialParts = parsePayMonthParts(DEFAULT_PAYROLL_MONTH);
@@ -124,12 +138,15 @@ function PayrollAdminContent() {
   // Draft numeric text overrides keyed by `${rowKey}::${payMonth}` for responsive typing without spinner arrows
   const [bonusDrafts, setBonusDrafts] = useState<Record<string, string>>({});
   const [deductionDrafts, setDeductionDrafts] = useState<Record<string, string>>({});
+  const [leaveDeductionDrafts, setLeaveDeductionDrafts] = useState<Record<string, string>>({});
 
-  // Active payslip modals
+  // Active payslip & leave breakdown modals
   const [selectedPayslipDriverId, setSelectedPayslipDriverId] = useState<string | null>(null);
   const [selectedPayslipStaffId, setSelectedPayslipStaffId] = useState<string | null>(null);
+  const [selectedBreakdownRowKey, setSelectedBreakdownRowKey] = useState<string | null>(null);
 
   const payMonth = buildPayMonthLabel(selectedMonth, selectedYear);
+  const monthKey = toMonthKey(selectedMonth, selectedYear);
   const calendarDaysInSelectedMonth = useMemo(() => {
     const monthIndex = parseMonthNameToIndex(selectedMonth);
     const parsedYear = Number(selectedYear);
@@ -183,6 +200,12 @@ function PayrollAdminContent() {
             ? Math.max(0, Math.round(Number(deductionDrafts[draftKey]) || 0))
             : saved?.deductions ?? 0;
 
+        const savedLeaveDeduction = getEmployeeLeaveDeduction(member.id, monthKey);
+        const appliedLeaveDeduction =
+          leaveDeductionDrafts[draftKey] !== undefined
+            ? parseNumericAmount(leaveDeductionDrafts[draftKey])
+            : savedLeaveDeduction;
+
         const leaveCalc = calculateEmployeeUnpaidLeaveDeduction({
           schoolId: activeSchool.id,
           employeeId: member.id,
@@ -191,8 +214,18 @@ function PayrollAdminContent() {
           baseSalary,
           bonus,
           otherDeductions: deductions,
+          appliedLeaveDeduction,
           leaveRequests: activeLeaveRequests,
         });
+
+        const breakdown = getEmployeeMonthlyLeaveBreakdown(
+          member.id,
+          monthKey,
+          activeLeaveRequests,
+          activeEmployeeAttendance,
+          baseSalary,
+          { schoolId: activeSchool.id, employeeName: member.name }
+        );
 
         return {
           rowKey,
@@ -204,7 +237,9 @@ function PayrollAdminContent() {
           bonus,
           deductions,
           unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
-          unpaidLeaveDeduction: leaveCalc.unpaidLeaveDeduction,
+          suggestedLeaveDeduction: breakdown.suggestedLeaveDeduction,
+          appliedLeaveDeduction,
+          unpaidLeaveDeduction: appliedLeaveDeduction,
           perDayRate: leaveCalc.perDayRate,
           daysInMonth: leaveCalc.daysInMonth,
           unpaidLeaveNote: leaveCalc.unpaidLeaveNote,
@@ -215,6 +250,7 @@ function PayrollAdminContent() {
                 m.overlapTo
               )}): ${m.reason}`
           ),
+          breakdown,
           netPayable: leaveCalc.netPayableSalary,
           status: saved?.status ?? 'PENDING',
           staff: member,
@@ -235,6 +271,12 @@ function PayrollAdminContent() {
           ? Math.max(0, Math.round(Number(deductionDrafts[draftKey]) || 0))
           : saved?.deductions ?? 0;
 
+      const savedLeaveDeduction = getEmployeeLeaveDeduction(drv.id, monthKey);
+      const appliedLeaveDeduction =
+        leaveDeductionDrafts[draftKey] !== undefined
+          ? parseNumericAmount(leaveDeductionDrafts[draftKey])
+          : savedLeaveDeduction;
+
       const leaveCalc = calculateEmployeeUnpaidLeaveDeduction({
         schoolId: activeSchool.id,
         employeeId: drv.id,
@@ -243,8 +285,18 @@ function PayrollAdminContent() {
         baseSalary,
         bonus,
         otherDeductions: deductions,
+        appliedLeaveDeduction,
         leaveRequests: activeLeaveRequests,
       });
+
+      const breakdown = getEmployeeMonthlyLeaveBreakdown(
+        drv.id,
+        monthKey,
+        activeLeaveRequests,
+        activeEmployeeAttendance,
+        baseSalary,
+        { schoolId: activeSchool.id, employeeName: drv.driverName }
+      );
 
       return {
         rowKey,
@@ -256,7 +308,9 @@ function PayrollAdminContent() {
         bonus,
         deductions,
         unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
-        unpaidLeaveDeduction: leaveCalc.unpaidLeaveDeduction,
+        suggestedLeaveDeduction: breakdown.suggestedLeaveDeduction,
+        appliedLeaveDeduction,
+        unpaidLeaveDeduction: appliedLeaveDeduction,
         perDayRate: leaveCalc.perDayRate,
         daysInMonth: leaveCalc.daysInMonth,
         unpaidLeaveNote: leaveCalc.unpaidLeaveNote,
@@ -267,6 +321,7 @@ function PayrollAdminContent() {
               m.overlapTo
             )}): ${m.reason}`
         ),
+        breakdown,
         netPayable: leaveCalc.netPayableSalary,
         status: saved?.status ?? 'PENDING',
         driver: drv,
@@ -281,9 +336,13 @@ function PayrollAdminContent() {
     staffSlipById,
     driverSlipById,
     activeLeaveRequests,
+    activeEmployeeAttendance,
     payMonth,
+    monthKey,
     bonusDrafts,
     deductionDrafts,
+    leaveDeductionDrafts,
+    getEmployeeLeaveDeduction,
   ]);
 
   const kpis = useMemo(() => {
@@ -386,6 +445,14 @@ function PayrollAdminContent() {
     [selectedPayslipStaffId, activeStaffMembers]
   );
 
+  const selectedBreakdownRow = useMemo(
+    () =>
+      selectedBreakdownRowKey
+        ? allRows.find((r) => r.rowKey === selectedBreakdownRowKey) ?? null
+        : null,
+    [selectedBreakdownRowKey, allRows]
+  );
+
   const commitRowChanges = (
     row: PayrollRow,
     overrideStatus?: PayslipPaymentStatus,
@@ -400,6 +467,10 @@ function PayrollAdminContent() {
       deductionDrafts[draftKey] !== undefined
         ? Math.max(0, Math.round(Number(deductionDrafts[draftKey]) || 0))
         : row.deductions;
+    const leaveDeductionVal =
+      leaveDeductionDrafts[draftKey] !== undefined
+        ? parseNumericAmount(leaveDeductionDrafts[draftKey])
+        : row.appliedLeaveDeduction;
 
     if (row.kind === 'DRIVER' && row.driver) {
       upsertDriverPayslip({
@@ -407,6 +478,7 @@ function PayrollAdminContent() {
         payMonth,
         bonus: bonusVal,
         deductions: deductionVal,
+        unpaidLeaveDeduction: leaveDeductionVal,
         status: overrideStatus ?? row.status,
         silentToast,
       });
@@ -416,10 +488,35 @@ function PayrollAdminContent() {
         payMonth,
         bonus: bonusVal,
         deductions: deductionVal,
+        unpaidLeaveDeduction: leaveDeductionVal,
         status: overrideStatus ?? row.status,
         silentToast,
       });
     }
+  };
+
+  const handleSaveRowLeaveDeduction = (
+    row: PayrollRow,
+    amount: number,
+    silentToast = false
+  ) => {
+    const employeeId = row.kind === 'STAFF' ? row.staff?.id : row.driver?.id;
+    if (!employeeId) return;
+    const safeAmount = Math.max(0, Math.round(amount));
+    const draftKey = `${row.rowKey}::${payMonth}`;
+    setEmployeeLeaveDeduction({
+      staffId: employeeId,
+      monthKey,
+      amount: safeAmount,
+      label: row.name,
+      silentToast,
+    });
+    setLeaveDeductionDrafts((prev) => {
+      if (prev[draftKey] === undefined) return prev;
+      const next = { ...prev };
+      delete next[draftKey];
+      return next;
+    });
   };
 
   const handleOpenRowPayslip = (row: PayrollRow) => {
@@ -684,15 +781,15 @@ function PayrollAdminContent() {
             <span>
               Calendar Days in {payMonth}:{' '}
               <strong className="font-mono text-[#000000]">{calendarDaysInSelectedMonth}</strong> ·
-              Per-Day Rate: Base &divide; {calendarDaysInSelectedMonth} · Approved Unpaid Leaves
-              auto-deduct separately from Other Ded.
+              Per-Day Rate: Base &divide; {calendarDaysInSelectedMonth} · Unpaid Leaves show a
+              suggested reference only (default deduction is {formatPKR(0)} until applied).
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {kpis.totalUnpaidLeaveDeduction > 0 && (
                 <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-700 ring-1 ring-inset ring-rose-200 tabular-nums">
                   <CalendarX2 className="h-3 w-3" />
                   <span>
-                    Total Unpaid Leave Cuts: - {formatPKR(kpis.totalUnpaidLeaveDeduction)} (
+                    Applied Leave Cuts: - {formatPKR(kpis.totalUnpaidLeaveDeduction)} (
                     {kpis.employeesWithUnpaidLeave} staff)
                   </span>
                 </span>
@@ -741,7 +838,7 @@ function PayrollAdminContent() {
                   <th className="px-5 py-3">Payee &amp; Role / Vehicle</th>
                   <th className="px-4 py-3">Base Salary (PKR)</th>
                   <th className="px-4 py-3">Bonus (PKR)</th>
-                  <th className="px-4 py-3">Unpaid Leave Cut</th>
+                  <th className="px-4 py-3">Leaves &amp; Off Days</th>
                   <th className="px-4 py-3">Other Ded. (PKR)</th>
                   <th className="px-4 py-3">Net Payable (PKR)</th>
                   <th className="px-4 py-3">Status</th>
@@ -818,31 +915,115 @@ function PayrollAdminContent() {
                       </td>
 
                       <td className="px-4 py-3.5">
-                        {row.unpaidLeaveDays > 0 || row.unpaidLeaveDeduction > 0 ? (
-                          <div
-                            title={[row.unpaidLeaveNote, ...row.matchedLeaveReasons]
-                              .filter(Boolean)
-                              .join('\n')}
-                            className="inline-flex flex-col items-start gap-0.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1"
-                          >
-                            <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-rose-700 tabular-nums whitespace-nowrap">
-                              <CalendarX2 className="h-3 w-3 shrink-0" />
-                              <span>- {formatPKR(row.unpaidLeaveDeduction)}</span>
+                        <div className="flex flex-col items-start gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBreakdownRowKey(row.rowKey)}
+                              title={`Inspect monthly leave & off-day breakdown for ${row.name}`}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums transition-colors ${
+                                row.breakdown.totalOffDays > 0
+                                  ? 'bg-[#0023BC] text-white hover:bg-[#001B91]'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              }`}
+                            >
+                              <CalendarDays className="h-2.5 w-2.5" />
+                              <span>{row.breakdown.totalOffDays}d off</span>
+                            </button>
+
+                            <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200 tabular-nums">
+                              P: {row.breakdown.paidLeaveDays}
                             </span>
-                            <span className="text-[10px] font-semibold text-rose-800 whitespace-nowrap tabular-nums">
-                              {row.unpaidLeaveDays} unpaid day
-                              {row.unpaidLeaveDays === 1 ? '' : 's'} @ {formatPKR(row.perDayRate)}
-                              /day
+
+                            <span className="inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-700 ring-1 ring-inset ring-rose-200 tabular-nums">
+                              U: {row.breakdown.unpaidLeaveDays}
                             </span>
+
+                            <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-200 tabular-nums">
+                              A: {row.breakdown.absentOffDays}
+                            </span>
+
+                            {row.breakdown.pendingLeaveDays > 0 && (
+                              <span className="inline-flex items-center rounded bg-[#EEF2FF] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0023BC] ring-1 ring-inset ring-[#C7D2FE] tabular-nums">
+                                Pending: {row.breakdown.pendingLeaveDays}
+                              </span>
+                            )}
                           </div>
-                        ) : (
-                          <div className="flex flex-col">
-                            <span className="font-mono text-xs font-semibold text-slate-400 tabular-nums">
-                              PKR 0
-                            </span>
-                            <span className="text-[10px] text-slate-400">No unpaid leave</span>
+
+                          {row.suggestedLeaveDeduction > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                              <span className="font-medium text-slate-500 tabular-nums">
+                                Suggested:{' '}
+                                <span className="font-mono font-semibold text-slate-700">
+                                  {formatPKR(row.suggestedLeaveDeduction)}
+                                </span>
+                              </span>
+                              {row.appliedLeaveDeduction !== row.suggestedLeaveDeduction && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSaveRowLeaveDeduction(
+                                      row,
+                                      row.suggestedLeaveDeduction,
+                                      false
+                                    )
+                                  }
+                                  className="rounded bg-[#EEF2FF] px-1.5 py-0.5 font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
+                                >
+                                  Apply Suggested
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative w-28">
+                              <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[9px] font-bold text-slate-400">
+                                PKR
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                aria-label={`Applied leave deduction in PKR for ${row.name}`}
+                                value={
+                                  leaveDeductionDrafts[draftKey] !== undefined
+                                    ? leaveDeductionDrafts[draftKey]
+                                    : row.appliedLeaveDeduction > 0
+                                    ? formatCommaNumberInput(row.appliedLeaveDeduction)
+                                    : ''
+                                }
+                                onWheel={(e) => e.currentTarget.blur()}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, '');
+                                  setLeaveDeductionDrafts((prev) => ({
+                                    ...prev,
+                                    [draftKey]: digits ? formatCommaNumberInput(digits) : '',
+                                  }));
+                                }}
+                                onBlur={() => {
+                                  if (leaveDeductionDrafts[draftKey] === undefined) return;
+                                  handleSaveRowLeaveDeduction(
+                                    row,
+                                    parseNumericAmount(leaveDeductionDrafts[draftKey]),
+                                    true
+                                  );
+                                }}
+                                placeholder="0"
+                                className="no-spinner h-7 w-full rounded-md border border-[#D4D8E8] bg-white pl-9 pr-2 font-mono text-[11px] font-bold text-rose-700 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
+                              />
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBreakdownRowKey(row.rowKey)}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0023BC] hover:underline whitespace-nowrap"
+                            >
+                              <Eye className="h-2.5 w-2.5" />
+                              <span>View Breakdown</span>
+                            </button>
                           </div>
-                        )}
+                        </div>
                       </td>
 
                       <td className="px-4 py-3.5">
@@ -939,6 +1120,26 @@ function PayrollAdminContent() {
         staff={selectedPayslipStaff}
         initialPayMonth={payMonth}
         onClose={() => setSelectedPayslipStaffId(null)}
+      />
+
+      {/* Employee Monthly Leave & Off-Day Breakdown Modal */}
+      <EmployeeLeaveBreakdownModal
+        open={Boolean(selectedBreakdownRow)}
+        employeeName={selectedBreakdownRow?.name ?? ''}
+        roleLabel={selectedBreakdownRow?.badgeLabel ?? ''}
+        subtitle={selectedBreakdownRow?.subtitle}
+        baseSalary={selectedBreakdownRow?.baseSalary ?? 0}
+        bonus={selectedBreakdownRow?.bonus ?? 0}
+        otherDeductions={selectedBreakdownRow?.deductions ?? 0}
+        appliedLeaveDeduction={selectedBreakdownRow?.appliedLeaveDeduction ?? 0}
+        netSalary={selectedBreakdownRow?.netPayable ?? 0}
+        breakdown={selectedBreakdownRow?.breakdown ?? null}
+        onSaveLeaveDeduction={(amount) => {
+          if (selectedBreakdownRow) {
+            handleSaveRowLeaveDeduction(selectedBreakdownRow, amount, false);
+          }
+        }}
+        onClose={() => setSelectedBreakdownRowKey(null)}
       />
     </div>
   );
