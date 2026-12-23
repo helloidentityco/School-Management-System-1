@@ -19,6 +19,7 @@ import { CampusLevelBadge } from '../ui/BrandMark';
 import { IdentityLogo } from '../brand/IdentityLogo';
 import { CampusSwitcher } from './CampusSwitcher';
 import { RoleSwitcher } from './RoleSwitcher';
+import { NotificationBell } from './NotificationBell';
 import { UserProfileMenu } from './UserProfileMenu';
 import { TrialStatusBanner } from './TrialStatusBanner';
 import { SubscriptionPlansModal } from '../billing/SubscriptionPlansModal';
@@ -207,6 +208,8 @@ export function DashboardShell() {
               <span>Register School</span>
             </Link>
           )}
+
+          <NotificationBell />
 
           <UserProfileMenu />
         </div>
