@@ -62,7 +62,7 @@ export function KarachiClockBadge() {
     <div
       title="Karachi, Pakistan Live Time (Asia/Karachi, UTC+5)"
       aria-label={`Karachi, Pakistan Live Time (Asia/Karachi, UTC+5): ${clock.dateLabel}, ${clock.fullTime} PKT`}
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] px-2.5 text-xs text-[#000000] whitespace-nowrap dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="inline-flex h-9 shrink-0 items-center gap-1 sm:gap-1.5 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] px-2 sm:px-2.5 text-[11px] sm:text-xs text-[#000000] whitespace-nowrap dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
       <Clock
         aria-hidden="true"
@@ -75,13 +75,13 @@ export function KarachiClockBadge() {
         aria-hidden="true"
         className="hidden md:inline h-3 w-px bg-[#D4D8E8] dark:bg-slate-700"
       />
-      <span className="sm:hidden font-mono text-[11px] font-bold tabular-nums text-[#000000] dark:text-white">
+      <span className="sm:hidden font-mono text-[10px] font-bold tabular-nums text-[#000000] dark:text-white">
         {clock.shortTime}
       </span>
       <span className="hidden sm:inline font-mono text-[11px] font-bold tabular-nums text-[#000000] dark:text-white">
         {clock.fullTime}
       </span>
-      <span className="rounded bg-[#EEF2FF] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#0023BC] dark:bg-[#B8F00F]/15 dark:text-[#B8F00F]">
+      <span className="rounded bg-[#EEF2FF] px-1 sm:px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#0023BC] dark:bg-[#B8F00F]/15 dark:text-[#B8F00F]">
         PKT
       </span>
     </div>

@@ -374,8 +374,8 @@ export function EmployeeAttendancePage() {
               No attendance records logged yet for {activeSchool.name}.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
+            <div className="overflow-x-auto overscroll-x-contain">
+              <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                     <th className="py-3 pl-6 pr-4">Date</th>
@@ -697,7 +697,7 @@ export function EmployeeAttendancePage() {
                 type="button"
                 onClick={handleMarkAllPresent}
                 disabled={filteredStaff.length === 0}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-3.5 text-xs font-semibold text-[#000000] transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex h-10 sm:h-9 items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-3.5 text-xs font-semibold text-[#000000] transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
               >
                 <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
                 <span>Mark All Present</span>
@@ -706,7 +706,7 @@ export function EmployeeAttendancePage() {
                 type="button"
                 onClick={handleSave}
                 disabled={filteredStaff.length === 0}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex h-10 sm:h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] disabled:opacity-50 whitespace-nowrap"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{hasUnsavedChanges ? 'Save Attendance *' : 'Save Attendance'}</span>
@@ -764,7 +764,7 @@ export function EmployeeAttendancePage() {
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs text-[#000000] focus:border-[#0023BC] focus:outline-none"
+                className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs text-[#000000] focus:border-[#0023BC] focus:outline-none"
               />
             </label>
 
@@ -772,7 +772,7 @@ export function EmployeeAttendancePage() {
               aria-label="Filter by role"
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as 'All' | StaffRoleTitle)}
-              className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
+              className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
             >
               {roleFilterOptions.map((r) => (
                 <option key={r} value={r}>
@@ -836,8 +836,8 @@ export function EmployeeAttendancePage() {
             No staff members match the selected role or department filter.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[920px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                   <th className="py-3 pl-5 pr-4">Employee &amp; Shift (PKT)</th>

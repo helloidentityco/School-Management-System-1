@@ -634,7 +634,7 @@ export function TransportPage() {
           ) : (
             <>
               {/* Desktop Responsive Data Table */}
-              <div className="hidden overflow-x-auto md:block">
+              <div className="hidden overflow-x-auto overscroll-x-contain md:block">
                 <table className="w-full min-w-[920px] border-collapse text-left">
                   <thead>
                     <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-bold tracking-wide text-slate-600">
@@ -1027,8 +1027,8 @@ export function TransportPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-left">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[820px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-bold tracking-wide text-slate-600">
                   <th className="px-5 py-3">Student Name</th>

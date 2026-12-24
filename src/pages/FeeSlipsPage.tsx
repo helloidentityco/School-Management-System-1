@@ -598,7 +598,7 @@ function FeeVouchersAdminContent() {
         ) : (
           <>
             {/* Desktop Data Table */}
-            <div className="hidden lg:block overflow-x-auto">
+            <div className="hidden lg:block overflow-x-auto overscroll-x-contain">
               <table className="w-full min-w-[980px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-bold tracking-wide text-slate-600">

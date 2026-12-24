@@ -329,11 +329,11 @@ export function StudentProfileDrawer({
         aria-labelledby="student-drawer-title"
       >
         <div
-          className="flex h-full w-full max-w-lg flex-col border-l border-[#D4D8E8] bg-white shadow-2xl"
+          className="flex h-[100dvh] sm:h-full w-full max-w-lg flex-col border-l border-[#D4D8E8] bg-white shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Top Header */}
-          <div className="border-b border-[#D4D8E8] px-6 py-5">
+          <div className="shrink-0 border-b border-[#D4D8E8] px-4 sm:px-6 py-4 sm:py-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3.5">
                 {/* Passport-Size Student Photo / Initials Portrait */}

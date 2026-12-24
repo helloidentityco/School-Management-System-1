@@ -26,6 +26,12 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  html,
+  body,
+  #root {
+    overflow-x: clip;
+  }
+
   h1,
   h2,
   h3,
@@ -37,6 +43,10 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }
 
 input.no-spinner::-webkit-outer-spin-button,

@@ -779,7 +779,7 @@ function PayrollAdminContent() {
               <div
                 role="group"
                 aria-label="Filter payroll category"
-                className="inline-flex items-center rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-1"
+                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-1"
               >
                 {(
                   [
@@ -798,7 +798,7 @@ function PayrollAdminContent() {
                       type="button"
                       onClick={() => setCategoryFilter(tab.value)}
                       aria-pressed={selected}
-                      className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
+                      className={`min-h-[36px] sm:min-h-0 rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
                         selected
                           ? 'bg-[#0023BC] text-white'
                           : 'text-slate-600 hover:text-[#000000]'
@@ -815,7 +815,7 @@ function PayrollAdminContent() {
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
                 aria-label="Filter by staff role"
-                className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] focus:border-[#0023BC] focus:outline-none"
+                className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] focus:border-[#0023BC] focus:outline-none"
               >
                 <option value="ALL">All Roles</option>
                 {payrollRoleOptions.map((role) => (
@@ -833,7 +833,7 @@ function PayrollAdminContent() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as PayrollStatusFilter)}
                 aria-label="Filter payment status"
-                className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] focus:border-[#0023BC] focus:outline-none"
+                className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] focus:border-[#0023BC] focus:outline-none"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="PAID">Paid Only</option>
@@ -890,19 +890,19 @@ function PayrollAdminContent() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto overscroll-x-contain">
             <table className="w-full min-w-[740px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-bold tracking-wide text-slate-600">
-                  <th className="px-4 py-3">Payee &amp; Role / Vehicle</th>
-                  <th className="px-3 py-3">Base Salary (PKR)</th>
-                  <th className="px-3 py-3">Leaves &amp; Off Days</th>
-                  <th className="px-3 py-3">Net Payable (PKR)</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Payslip</th>
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3">Payee &amp; Role / Vehicle</th>
+                  <th className="px-3 py-2.5 sm:py-3">Base Salary (PKR)</th>
+                  <th className="px-3 py-2.5 sm:py-3">Leaves &amp; Off Days</th>
+                  <th className="px-3 py-2.5 sm:py-3">Net Payable (PKR)</th>
+                  <th className="px-3 py-2.5 sm:py-3">Status</th>
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right whitespace-nowrap">Payslip</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6EAF5] text-sm">
+              <tbody className="divide-y divide-[#E6EAF5] text-xs sm:text-sm">
                 {filteredRows.map((row) => {
                   const draftKey = `${row.rowKey}::${payMonth}`;
 

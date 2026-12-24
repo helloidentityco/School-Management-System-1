@@ -271,7 +271,7 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-staff-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
     >
       <div
         className="fixed inset-0 bg-[#000000]/50 backdrop-blur-[1px]"
@@ -279,8 +279,8 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+      <div className="relative z-10 flex max-h-[90dvh] w-[95vw] sm:w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
+        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-slate-100 px-4 sm:px-6 py-3.5 sm:py-4">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EEF2FF] text-[#0023BC]">
               <UserPlus className="h-4 w-4" />

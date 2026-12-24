@@ -408,18 +408,18 @@ export function AddStudentModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/45 p-4 backdrop-blur-[2px]"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/45 p-2 sm:p-4 backdrop-blur-[2px]"
         onClick={onClose}
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-student-modal-title"
       >
         <div
-          className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#D4D8E8] bg-white shadow-xl"
+          className="flex max-h-[90dvh] w-[95vw] sm:w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#D4D8E8] bg-white shadow-xl"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="flex items-start justify-between border-b border-[#D4D8E8] px-6 py-4">
+          <div className="flex shrink-0 items-start justify-between border-b border-[#D4D8E8] px-4 sm:px-6 py-3.5 sm:py-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
                 {enrolledStudent ? (

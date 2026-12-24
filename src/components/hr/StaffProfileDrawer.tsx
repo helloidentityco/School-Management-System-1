@@ -189,9 +189,9 @@ export function StaffProfileDrawer({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl border-l border-[#D4D8E8]">
+      <div className="relative z-10 flex h-[100dvh] sm:h-full w-full max-w-md flex-col bg-white shadow-2xl border-l border-[#D4D8E8]">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#D4D8E8] px-6 py-5">
+        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-[#D4D8E8] px-4 sm:px-6 py-4 sm:py-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span

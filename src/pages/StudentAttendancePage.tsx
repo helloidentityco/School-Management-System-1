@@ -369,8 +369,8 @@ export function StudentAttendancePage() {
               No daily attendance entries recorded yet for {currentStudent.name}.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
+            <div className="overflow-x-auto overscroll-x-contain">
+              <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                     <th className="py-3 pl-6 pr-4">Date</th>
@@ -915,8 +915,8 @@ export function StudentAttendancePage() {
                 </div>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
+              <div className="overflow-x-auto overscroll-x-contain">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                       <th className="py-3 pl-5 pr-4">Admission No</th>

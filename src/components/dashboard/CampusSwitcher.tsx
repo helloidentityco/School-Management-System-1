@@ -66,7 +66,7 @@ export function CampusSwitcher() {
     return (
       <div
         title={`Locked to ${activeSchool.name} (${activeIsMain ? 'Main School' : 'Branch'})`}
-        className="flex h-9 w-auto max-w-[180px] sm:max-w-[210px] xl:max-w-[240px] min-w-0 overflow-hidden items-center gap-2 rounded-lg border border-[#D4D8E8] bg-slate-50/80 px-2.5 text-left text-sm"
+        className="flex h-9 w-auto max-w-[165px] sm:max-w-[210px] xl:max-w-[240px] min-w-0 overflow-hidden items-center gap-1.5 sm:gap-2 rounded-lg border border-[#D4D8E8] bg-slate-50/80 px-2 sm:px-2.5 text-left text-xs sm:text-sm"
       >
         <Building2 className="h-4 w-4 shrink-0 text-slate-500" />
         <span className="min-w-0 truncate font-medium text-[#000000]">
@@ -86,7 +86,7 @@ export function CampusSwitcher() {
         aria-expanded={open}
         aria-haspopup="listbox"
         title={activeSchool.name}
-        className={`flex h-9 w-auto max-w-[180px] sm:max-w-[210px] xl:max-w-[240px] min-w-0 overflow-hidden items-center gap-2 rounded-lg border px-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30 ${
+        className={`flex h-9 w-auto max-w-[165px] sm:max-w-[210px] xl:max-w-[240px] min-w-0 overflow-hidden items-center gap-1.5 sm:gap-2 rounded-lg border px-2 sm:px-2.5 text-left text-xs sm:text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30 ${
           isSuperAdminSession
             ? 'border-[#0023BC]/40 bg-[#EEF2FF]/70 hover:border-[#0023BC] hover:bg-[#EEF2FF]'
             : 'border-[#D4D8E8] bg-white hover:border-slate-300 hover:bg-slate-50'
@@ -112,7 +112,7 @@ export function CampusSwitcher() {
         <div
           role="listbox"
           aria-label="Select campus"
-          className="absolute left-0 z-50 mt-2 w-[320px] sm:w-[360px] origin-top-left rounded-xl border border-[#D4D8E8] bg-white shadow-lg ring-1 ring-slate-900/5"
+          className="absolute left-0 z-50 mt-2 w-[min(320px,calc(100vw-1.5rem))] sm:w-[360px] origin-top-left rounded-xl border border-[#D4D8E8] bg-white shadow-lg ring-1 ring-slate-900/5"
         >
           <div className="border-b border-slate-100 px-3.5 py-2.5">
             <p className="text-xs font-semibold text-[#000000]">

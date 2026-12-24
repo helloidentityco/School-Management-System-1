@@ -145,19 +145,19 @@ export function CampusGeofenceModal({ open, onClose }: CampusGeofenceModalProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/60 p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="campus-geofence-title"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#D4D8E8] bg-white shadow-xl">
+      <div className="flex max-h-[90dvh] w-[95vw] sm:w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-xl">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-          <div className="flex items-start gap-3">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 sm:px-6 py-3.5 sm:py-4">
+          <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0023BC] text-[#B8F00F]">
               <MapPin className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2
                   id="campus-geofence-title"
@@ -188,14 +188,14 @@ export function CampusGeofenceModal({ open, onClose }: CampusGeofenceModalProps)
             type="button"
             onClick={onClose}
             aria-label="Close Campus GPS settings"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-[#000000]"
+            className="inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-[#000000]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 px-6 py-5">
+        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
           {/* Enable Toggle */}
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#C7D2FE] bg-[#F4F6FC] px-4 py-3">
             <div>
@@ -238,7 +238,7 @@ export function CampusGeofenceModal({ open, onClose }: CampusGeofenceModalProps)
                 type="button"
                 onClick={handleUseCurrentLocation}
                 disabled={locating}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex h-10 sm:h-8 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white disabled:opacity-60 whitespace-nowrap"
               >
                 {locating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -352,17 +352,17 @@ export function CampusGeofenceModal({ open, onClose }: CampusGeofenceModalProps)
           </p>
 
           {/* Footer Buttons */}
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-9 items-center rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-[#000000] hover:bg-slate-50"
+              className="inline-flex h-11 sm:h-9 items-center justify-center rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-[#000000] hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-bold text-white hover:bg-[#001B91]"
+              className="inline-flex h-11 sm:h-9 items-center justify-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-bold text-white hover:bg-[#001B91]"
             >
               <MapPin className="h-3.5 w-3.5 text-[#B8F00F]" />
               <span>Save Campus GPS</span>

@@ -72,7 +72,7 @@ export function UserProfileMenu() {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Account menu"
-        className="flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-[#D4D8E8] bg-white pl-1.5 pr-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
+        className="flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-lg border border-[#D4D8E8] bg-white pl-1.5 pr-1.5 sm:pr-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
       >
         <span
           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold ${
@@ -102,7 +102,7 @@ export function UserProfileMenu() {
         <div
           role="menu"
           aria-label="User profile options"
-          className="absolute right-0 z-50 mt-2 w-72 origin-top-right rounded-xl border border-[#D4D8E8] bg-white shadow-lg ring-1 ring-slate-900/5"
+          className="absolute right-0 z-50 mt-2 w-[min(18rem,calc(100vw-1.5rem))] origin-top-right rounded-xl border border-[#D4D8E8] bg-white shadow-lg ring-1 ring-slate-900/5"
         >
           {/* User identity block */}
           <div className="border-b border-slate-100 p-4">

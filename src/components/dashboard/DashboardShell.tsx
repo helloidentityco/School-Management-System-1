@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -43,6 +43,15 @@ export function DashboardShell() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [mobileMenuOpen]);
   const navItems = getNavigationForRole(activeRole, activeSchool);
   const activeIsMain = isMainSchool(activeSchool);
   const isPlatformBillingContext =
@@ -77,7 +86,7 @@ export function DashboardShell() {
                 onClick={onNavigate}
                 title={collapsed ? item.label : undefined}
                 className={({ isActive }) =>
-                  `group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 ${
+                  `group flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 ${
                     collapsed ? 'justify-center px-2' : ''
                   } ${
                     isActive
@@ -161,16 +170,16 @@ export function DashboardShell() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F4F6FC] text-[#000000] flex flex-col">
+    <div className="min-h-screen overflow-x-clip bg-[#F4F6FC] text-[#000000] flex flex-col">
       {/* Top Unified SaaS Header */}
-      <header className="print:hidden sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 md:gap-3 border-b border-[#D4D8E8] bg-white px-4 lg:px-5 2xl:px-6">
+      <header className="print:hidden sticky top-0 z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-1.5 sm:gap-2 md:gap-3 border-b border-[#D4D8E8] bg-white px-2.5 sm:px-4 lg:px-5 2xl:px-6">
         {/* Left: Mobile Trigger + Brand + Campus Switcher */}
-        <div className="flex min-w-0 items-center gap-2 md:gap-3">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 md:gap-3">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4D8E8] text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
+            className="inline-flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4D8E8] text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -179,7 +188,12 @@ export function DashboardShell() {
             to="/"
             className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
           >
-            <IdentityLogo size="sm" showProductTag />
+            <span className="sm:hidden">
+              <IdentityLogo size="mark" showProductTag={false} />
+            </span>
+            <span className="hidden sm:inline-flex">
+              <IdentityLogo size="sm" showProductTag />
+            </span>
           </Link>
 
           <div className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block" aria-hidden="true" />
@@ -190,7 +204,7 @@ export function DashboardShell() {
         </div>
 
         {/* Right: Super Admin Role Preview Switcher + Optional Register Link + User Profile Menu */}
-        <div className="flex shrink-0 items-center gap-2 md:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:gap-2.5">
           <RoleSwitcher />
 
           {/* Active Context Indicator Pill on wide desktop */}
@@ -233,18 +247,20 @@ export function DashboardShell() {
       )}
 
       {/* Compact Context Bar on < 2xl viewports so Campus Switcher (on xs) and Active Context Pill are always visible */}
-      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D8E8] bg-white/80 px-4 py-2 text-xs backdrop-blur-xs 2xl:hidden lg:px-6">
-        <div className="flex min-w-0 items-center gap-2 sm:hidden">
+      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D8E8] bg-white/80 px-3 py-2 text-xs backdrop-blur-xs 2xl:hidden sm:px-4 lg:px-6">
+        <div className="flex min-w-0 max-w-full items-center gap-2 sm:hidden">
           <CampusSwitcher />
         </div>
-        <div className="flex items-center gap-2 text-slate-600">
-          <span className="text-slate-400">Active context:</span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-[#000000]">
-            <span className="max-w-[180px] truncate">{activeSchool.name}</span>
-            <span className="text-slate-300" aria-hidden="true">
+        <div className="flex min-w-0 max-w-full items-center gap-1.5 text-slate-600">
+          <span className="hidden xs:inline text-slate-400">Active context:</span>
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-[#000000]">
+            <span className="max-w-[140px] sm:max-w-[180px] truncate">{activeSchool.name}</span>
+            <span className="shrink-0 text-slate-300" aria-hidden="true">
               ·
             </span>
-            <span className="text-[#0023BC]">{activeDisplayRoleLabel}</span>
+            <span className="shrink-0 whitespace-nowrap text-[#0023BC]">
+              {activeDisplayRoleLabel}
+            </span>
           </span>
         </div>
         <span className="hidden sm:inline text-[11px] text-slate-500">
@@ -285,18 +301,23 @@ export function DashboardShell() {
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <div
-              className="fixed inset-0 bg-[#000000]/40 backdrop-blur-[1px]"
+              className="fixed inset-0 bg-[#000000]/45 backdrop-blur-[1px] transition-opacity"
               onClick={() => setMobileMenuOpen(false)}
               aria-hidden="true"
             />
-            <div className="relative z-10 flex w-[280px] max-w-[85vw] flex-col bg-white shadow-xl">
-              <div className="flex h-16 items-center justify-between border-b border-[#D4D8E8] px-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile navigation menu"
+              className="relative z-10 flex h-[100dvh] max-h-[100dvh] w-[280px] max-w-[85vw] flex-col bg-white shadow-xl"
+            >
+              <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#D4D8E8] px-4">
                 <IdentityLogo size="sm" showProductTag />
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close navigation menu"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -310,7 +331,7 @@ export function DashboardShell() {
         {/* Main Content Viewport */}
         <main className="flex-1 min-w-0">
           <div
-            className={`mx-auto max-w-[1280px] px-4 pt-6 sm:px-6 lg:px-8 ${
+            className={`mx-auto max-w-[1280px] px-3 pt-4 sm:px-6 sm:pt-6 lg:px-8 ${
               activeRole !== 'STUDENT_PARENT' ? 'pb-20 sm:pb-16' : 'pb-6'
             }`}
           >

@@ -116,7 +116,7 @@ export function EmployeePfLedgerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pf-ledger-modal-title"
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-6"
     >
       <div
         className="fixed inset-0 bg-[#000000]/60 backdrop-blur-[1px]"
@@ -124,10 +124,10 @@ export function EmployeePfLedgerModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
+      <div className="relative z-10 flex max-h-[90dvh] w-[95vw] sm:w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
         {/* Header */}
         <div
-          className={`flex items-start justify-between gap-4 border-b border-[#D4D8E8] px-6 py-4 ${
+          className={`flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-[#D4D8E8] px-4 sm:px-6 py-3.5 sm:py-4 ${
             isSettlement ? 'bg-[#0023BC] text-white' : 'bg-[#F4F6FC]'
           }`}
         >

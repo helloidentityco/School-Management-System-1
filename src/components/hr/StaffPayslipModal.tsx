@@ -339,7 +339,7 @@ export function StaffPayslipModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="staff-payslip-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6"
     >
       <div
         className="no-print fixed inset-0 bg-[#000000]/55 backdrop-blur-[1px]"
@@ -347,9 +347,9 @@ export function StaffPayslipModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-[#F4F6FC] shadow-2xl">
+      <div className="relative z-10 flex max-h-[90dvh] w-[95vw] sm:w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-[#F4F6FC] shadow-2xl">
         {/* Top Modal Action Bar */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[#D4D8E8] bg-white px-5 py-3.5">
+        <div className="no-print flex shrink-0 flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-[#D4D8E8] bg-white px-4 sm:px-5 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
               <Users className="h-4 w-4" />
@@ -602,7 +602,7 @@ export function StaffPayslipModal({
                   className="no-spinner h-8 w-full rounded-md border border-rose-300 bg-white pl-10 pr-2.5 font-mono text-xs font-bold text-rose-800 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
                 />
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-1">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-1">
                 {PF_QUICK_CALC_PERCENTS.map((pct) => {
                   const calcVal = calculatePercentageAmount(baseSalary, pct);
                   const active = calcVal > 0 && pfDeduction === calcVal;
@@ -614,7 +614,7 @@ export function StaffPayslipModal({
                         setPfDeductionInput(calcVal > 0 ? formatCommaNumberInput(calcVal) : '')
                       }
                       title={`Set PF to ${pct}% of base salary (${formatPKR(calcVal)})`}
-                      className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                      className={`min-h-[38px] min-w-[42px] sm:min-h-0 sm:min-w-0 rounded px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 font-mono text-xs sm:text-[9px] font-bold transition-colors ${
                         active
                           ? 'bg-rose-700 text-white'
                           : 'bg-white text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-50'
@@ -628,7 +628,7 @@ export function StaffPayslipModal({
                   type="button"
                   onClick={() => setPfDeductionInput('')}
                   title="Waive PF (0%)"
-                  className="rounded bg-white px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 ring-1 ring-inset ring-[#D4D8E8] hover:bg-slate-100"
+                  className="min-h-[38px] min-w-[42px] sm:min-h-0 sm:min-w-0 rounded bg-white px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 font-mono text-xs sm:text-[9px] font-bold text-slate-600 ring-1 ring-inset ring-[#D4D8E8] hover:bg-slate-100"
                 >
                   0%
                 </button>

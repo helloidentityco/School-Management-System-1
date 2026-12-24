@@ -262,7 +262,7 @@ export function FeeSlipPreviewModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex max-h-[94vh] w-full max-w-[1220px] flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-[#F4F6FC] shadow-2xl">
+      <div className="relative z-10 flex max-h-[90dvh] w-[95vw] sm:w-full max-w-[1220px] flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-[#F4F6FC] shadow-2xl">
         {/* Top Modal Action Bar (hidden when printing) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[#D4D8E8] bg-white px-5 py-3.5">
           <div className="flex items-center gap-2.5 min-w-0">

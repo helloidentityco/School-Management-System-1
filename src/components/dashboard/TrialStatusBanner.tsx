@@ -73,7 +73,7 @@ export function TrialStatusBanner({
     return (
       <div className="print:hidden border-b border-[#D4D8E8] bg-[#EEF2FF] px-4 py-2 dark:border-[#253675] dark:bg-[#101C42] lg:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex min-w-0 flex-1 items-center gap-2 text-[#0F172A] dark:text-white">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[#0F172A] dark:text-white">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#B8F00F] px-2.5 py-0.5 text-[11px] font-bold text-[#0F172A] whitespace-nowrap">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#0F172A]" />
               <span>Active Plan</span>
@@ -97,7 +97,7 @@ export function TrialStatusBanner({
           <div className="flex shrink-0 items-center gap-2">
             <Link
               to="/dashboard/billing"
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
+              className="inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
             >
               <CreditCard className="h-3.5 w-3.5 shrink-0 text-white" />
               <span>Subscription Plans</span>
@@ -126,20 +126,20 @@ export function TrialStatusBanner({
             >
               00d : 00h : 00m : 00s
             </span>
-            <span className="inline-flex min-w-0 items-center gap-1 text-[#0F172A] dark:text-rose-100">
-              <span className="shrink-0">Select a Subscription Plan for</span>
-              <span title={activeSchool.name} className="min-w-0 max-w-[260px] truncate font-semibold">
+            <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[#0F172A] dark:text-rose-100">
+              <span>Select a Subscription Plan for</span>
+              <span title={activeSchool.name} className="min-w-0 max-w-[200px] sm:max-w-[260px] truncate font-semibold">
                 {activeSchool.name}
               </span>
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
             {isSuperAdmin && (
               <button
                 type="button"
                 onClick={() => resetSchoolTrial(activeSchool.id)}
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#F4F6FC] dark:border-rose-400/40 dark:bg-[#421C26] dark:text-white dark:hover:bg-[#522430] whitespace-nowrap"
+                className="inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#F4F6FC] dark:border-rose-400/40 dark:bg-[#421C26] dark:text-white dark:hover:bg-[#522430] whitespace-nowrap"
               >
                 <RotateCcw className="h-3 w-3 shrink-0" />
                 <span>Reset 7-Day Trial</span>
@@ -147,7 +147,7 @@ export function TrialStatusBanner({
             )}
             <Link
               to="/dashboard/billing"
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
+              className="inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
             >
               <CreditCard className="h-3.5 w-3.5 shrink-0 text-white" />
               <span>Subscription Plans</span>
@@ -164,7 +164,7 @@ export function TrialStatusBanner({
   return (
     <div className="print:hidden border-b border-[#D9F285] bg-[#F7FCE6] px-4 py-2 dark:border-[#3A5A2A] dark:bg-[#192817] lg:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
-        <div className="flex min-w-0 flex-1 items-center gap-x-2.5 gap-y-1 text-[#0F172A] dark:text-slate-100">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-[#0F172A] dark:text-slate-100">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#B8F00F] px-2.5 py-0.5 text-[11px] font-bold text-[#0F172A] whitespace-nowrap">
             <Clock className="h-3.5 w-3.5 shrink-0 text-[#0F172A]" />
             <span className="tabular-nums">
@@ -187,20 +187,20 @@ export function TrialStatusBanner({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap shrink-0 items-center gap-2">
           {isSuperAdmin && (
             <button
               type="button"
               onClick={() => markTrialExpired(activeSchool.id)}
               title="Demo helper: simulate trial expiry immediately"
-              className="hidden sm:inline-flex h-8 shrink-0 items-center rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#F4F6FC] dark:border-[#3E5C31] dark:bg-[#1E311B] dark:text-slate-100 dark:hover:bg-[#274024] whitespace-nowrap"
+              className="hidden sm:inline-flex min-h-[32px] shrink-0 items-center rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#F4F6FC] dark:border-[#3E5C31] dark:bg-[#1E311B] dark:text-slate-100 dark:hover:bg-[#274024] whitespace-nowrap"
             >
               Simulate Expiry
             </button>
           )}
           <Link
             to="/dashboard/billing"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
+            className="inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
           >
             <CreditCard className="h-3.5 w-3.5 shrink-0 text-white" />
             <span>Subscription Plans</span>

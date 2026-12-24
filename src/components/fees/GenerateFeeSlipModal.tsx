@@ -342,7 +342,7 @@ export function GenerateFeeSlipModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
+      <div className="relative z-10 max-h-[90dvh] w-[95vw] sm:w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
           <div className="flex items-start gap-3">

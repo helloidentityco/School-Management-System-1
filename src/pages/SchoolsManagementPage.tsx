@@ -601,8 +601,8 @@ function SuperAdminSchoolsConsole() {
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[820px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-[#F4F6FC] text-xs font-semibold text-slate-500">
                   <th className="py-3 pl-5 pr-4">Organization / Branch</th>
@@ -1130,8 +1130,8 @@ function SchoolAdminBranchesView() {
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
                   <th className="py-3 pl-6 pr-4">Branch Campus</th>

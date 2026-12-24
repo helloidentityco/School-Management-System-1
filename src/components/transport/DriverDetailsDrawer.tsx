@@ -157,11 +157,11 @@ export function DriverDetailsDrawer({
       aria-labelledby="driver-details-drawer-title"
     >
       <div
-        className="flex h-full w-full max-w-2xl flex-col border-l border-[#D4D8E8] bg-white shadow-2xl"
+        className="flex h-[100dvh] sm:h-full w-full max-w-2xl flex-col border-l border-[#D4D8E8] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#D4D8E8] px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-[#D4D8E8] px-4 sm:px-6 py-3.5 sm:py-4">
           <div className="flex items-start gap-3">
             <div
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${

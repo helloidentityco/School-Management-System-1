@@ -274,7 +274,7 @@ export function HrDirectoryPage() {
       {/* Filter Bar + Staff Table */}
       <div className="rounded-xl border border-[#D4D8E8] bg-white overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:justify-between">
-          <div className="relative flex-1 max-w-sm">
+          <div className="relative flex-1 md:max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -282,7 +282,7 @@ export function HrDirectoryPage() {
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search staff"
               placeholder="Search by name, email, role, or department..."
-              className="h-9 w-full rounded-lg border border-[#D4D8E8] bg-slate-50/70 pl-9 pr-8 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+              className="h-10 sm:h-9 w-full rounded-lg border border-[#D4D8E8] bg-slate-50/70 pl-9 pr-8 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
             />
             {searchQuery && (
               <button
@@ -312,7 +312,7 @@ export function HrDirectoryPage() {
               aria-label="Filter by department"
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
+              className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
             >
               {departments.map((dept) => (
                 <option key={dept} value={dept}>
@@ -365,18 +365,18 @@ export function HrDirectoryPage() {
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[760px] border-collapse text-left text-xs sm:text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                  <th className="py-3 pl-5 pr-4">Employee</th>
-                  <th className="px-4 py-3">Role & Department</th>
-                  <th className="px-4 py-3">Assigned Classes</th>
-                  {showFinancials && <th className="px-4 py-3 text-right">Monthly Salary</th>}
-                  <th className="px-4 py-3">Joined</th>
-                  <th className="px-4 py-3 text-right">Leave Quota (C / S / A)</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="py-3 pl-4 pr-5 text-right">Actions</th>
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] sm:text-xs font-semibold text-slate-500">
+                  <th className="py-2.5 sm:py-3 pl-4 sm:pl-5 pr-3 sm:pr-4">Employee</th>
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3">Role & Department</th>
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3">Assigned Classes</th>
+                  {showFinancials && <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Monthly Salary</th>}
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3">Joined</th>
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3 text-right">Leave Quota (C / S / A)</th>
+                  <th className="px-3 sm:px-4 py-2.5 sm:py-3">Status</th>
+                  <th className="py-2.5 sm:py-3 pl-3 sm:pl-4 pr-4 sm:pr-5 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

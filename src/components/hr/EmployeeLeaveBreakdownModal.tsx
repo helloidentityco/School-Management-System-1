@@ -115,7 +115,7 @@ export function EmployeeLeaveBreakdownModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="leave-breakdown-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6"
     >
       <div
         className="fixed inset-0 bg-[#000000]/55 backdrop-blur-[1px]"
@@ -123,9 +123,9 @@ export function EmployeeLeaveBreakdownModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
+      <div className="relative z-10 flex max-h-[90dvh] w-[95vw] sm:w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#D4D8E8] bg-[#F4F6FC] px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-[#D4D8E8] bg-[#F4F6FC] px-4 sm:px-6 py-3.5 sm:py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0023BC]">

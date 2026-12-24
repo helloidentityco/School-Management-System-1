@@ -417,8 +417,8 @@ export function StudentsDirectoryPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] border-collapse text-left">
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[780px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="px-5 py-3">Admission No</th>
