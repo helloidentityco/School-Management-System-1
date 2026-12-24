@@ -42,6 +42,7 @@ import { AddStudentModal } from '../components/students/AddStudentModal';
 import { AddDriverModal } from '../components/transport/AddDriverModal';
 import { EmployeePfLedgerModal } from '../components/hr/EmployeePfLedgerModal';
 import { MobileSelfAttendanceCard } from '../components/hr/MobileSelfAttendanceCard';
+import { GettingStartedGuide } from '../components/dashboard/GettingStartedGuide';
 
 interface KpiCardProps {
   label: string;
@@ -578,6 +579,9 @@ function SchoolAdminOverview() {
             ))}
         </div>
       </div>
+
+      {/* Guided Onboarding Checklist — strictly School Admin / Principal */}
+      {activeRole === 'SCHOOL_ADMIN' && <GettingStartedGuide />}
 
       {/* Mobile GPS Self-Attendance for linked STAFF_ADMIN employees (Drivers exempt) */}
       {activeRole === 'STAFF_ADMIN' && <MobileSelfAttendanceCard />}

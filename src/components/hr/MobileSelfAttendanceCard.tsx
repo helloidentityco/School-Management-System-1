@@ -11,8 +11,9 @@ import {
 import { useTenant } from '../../context/TenantContext';
 import {
   computeWorkedDurationLabel,
-  formatShiftTimePKT,
   formatShiftWindowPKT,
+  formatTime12PKT,
+  getCurrentKarachiDateIso,
   getCurrentKarachiHHMM,
   normalizeGraceMinutes,
   normalizeShiftEndTime,
@@ -23,15 +24,6 @@ import {
   formatGeolocationErrorMessage,
   isGeofenceConfigured,
 } from '../../lib/geofence-utils';
-
-function getKarachiTodayIso(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Karachi',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
 
 /**
  * Mobile-friendly GPS geofenced self-attendance card strictly for school employees
@@ -61,7 +53,7 @@ export function MobileSelfAttendanceCard() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const todayPKT = getKarachiTodayIso();
+  const todayPKT = getCurrentKarachiDateIso();
 
   const todayRecord = useMemo(() => {
     if (!currentStaffMember) return null;
@@ -174,10 +166,10 @@ export function MobileSelfAttendanceCard() {
             type: 'success',
             message:
               action === 'CHECK_IN'
-                ? `Checked in (${res.status}) at ${formatShiftTimePKT(res.timePKT)} PKT · ${
+                ? `Checked in (${res.status}) at ${formatTime12PKT(res.timePKT)} PKT · ${
                     res.distanceMeters ?? 0
                   }m from campus.`
-                : `Checked out at ${formatShiftTimePKT(res.timePKT)} PKT · ${
+                : `Checked out at ${formatTime12PKT(res.timePKT)} PKT · ${
                     res.distanceMeters ?? 0
                   }m from campus.`,
           });
@@ -266,17 +258,25 @@ export function MobileSelfAttendanceCard() {
           </div>
 
           <div className="rounded-md border border-[#D4D8E8] bg-white px-2.5 py-2">
-            <p className="text-[10px] font-semibold text-slate-500">Check-In</p>
+            <p className="text-[10px] font-semibold text-slate-500">Check-In (PKT)</p>
             <p className="mt-0.5 font-mono text-xs font-bold text-[#000000] tabular-nums">
-              {todayRecord?.checkInTime ? formatShiftTimePKT(todayRecord.checkInTime) : '—'}
+              {todayRecord?.checkInTime ? formatTime12PKT(todayRecord.checkInTime) : '—'}
             </p>
           </div>
 
           <div className="rounded-md border border-[#D4D8E8] bg-white px-2.5 py-2">
-            <p className="text-[10px] font-semibold text-slate-500">Check-Out</p>
+            <p className="text-[10px] font-semibold text-slate-500">Check-Out (PKT)</p>
             <p className="mt-0.5 font-mono text-xs font-bold text-[#000000] tabular-nums">
-              {todayRecord?.checkOutTime ? formatShiftTimePKT(todayRecord.checkOutTime) : '—'}
+              {todayRecord?.checkOutTime ? formatTime12PKT(todayRecord.checkOutTime) : '—'}
             </p>
+            {todayRecord?.autoCheckedOut && (
+              <span
+                title="System Auto Check-Out (05:00 PM PKT)"
+                className="mt-1 inline-flex items-center rounded bg-slate-100 px-1 py-0.5 font-mono text-[9px] font-bold text-slate-600 ring-1 ring-inset ring-slate-200 whitespace-nowrap"
+              >
+                Auto {formatTime12PKT(todayRecord.checkOutTime)}
+              </span>
+            )}
           </div>
         </div>
 
@@ -329,7 +329,9 @@ export function MobileSelfAttendanceCard() {
             <LogOut className="h-4 w-4 text-[#B8F00F]" />
           )}
           <span>
-            {todayRecord?.checkOutTime
+            {todayRecord?.autoCheckedOut
+              ? `Auto Out ${formatTime12PKT(todayRecord.checkOutTime)}`
+              : todayRecord?.checkOutTime
               ? 'Checked Out'
               : busyAction === 'CHECK_OUT'
               ? 'Verifying GPS…'

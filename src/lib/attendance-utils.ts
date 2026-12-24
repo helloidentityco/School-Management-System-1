@@ -4,6 +4,8 @@ export const DEFAULT_SHIFT_START_TIME = '08:00';
 export const DEFAULT_SHIFT_END_TIME = '14:00';
 export const DEFAULT_GRACE_MINUTES = 10;
 export const LATES_PER_ABSENT = 3;
+export const AUTO_CHECKOUT_TIME_PKT = '17:00';
+export const AUTO_CHECKOUT_MINUTES_PKT = 17 * 60;
 
 export interface CheckInEvaluation {
   shiftStartTime: string;
@@ -122,8 +124,8 @@ export function computeLateCutoffHHMM(
   return minutesToHHMM(shiftMins + safeGrace);
 }
 
-/** Formats a 24-hour "HH:mm" string into clean 12-hour PKT display (e.g. "08:10 AM"). */
-export function formatShiftTimePKT(hhmm?: string | null): string {
+/** Formats a 24-hour "HH:mm" string into clean 12-hour AM/PM PKT display (e.g. "07:00 AM", "05:00 PM"). */
+export function formatTime12PKT(hhmm?: string | null): string {
   const mins = parseTimeToMinutes(hhmm);
   if (mins === null) return '—';
   const h24 = Math.floor(mins / 60);
@@ -133,14 +135,26 @@ export function formatShiftTimePKT(hhmm?: string | null): string {
   return `${pad2(h12)}:${pad2(m)} ${suffix}`;
 }
 
-/** Formats a shift window (e.g. "08:00 AM – 02:00 PM PKT"). */
+/** Formats an internal "HH:mm" string as strict 24-hour "HH:mm". */
+export function formatTime24PKT(hhmm?: string | null): string {
+  const mins = parseTimeToMinutes(hhmm);
+  if (mins === null) return '—';
+  return minutesToHHMM(mins);
+}
+
+/** Formats a stored "HH:mm" time into 12-hour AM/PM PKT display (e.g. "07:15 AM", "05:00 PM"). */
+export function formatShiftTimePKT(hhmm?: string | null): string {
+  return formatTime12PKT(hhmm);
+}
+
+/** Formats a shift window in 12-hour AM/PM PKT (e.g. "07:00 AM – 02:00 PM PKT"). */
 export function formatShiftWindowPKT(
   shiftStartTime?: string | null,
   shiftEndTime?: string | null
 ): string {
   const start = normalizeShiftStartTime(shiftStartTime);
   const end = normalizeShiftEndTime(shiftEndTime);
-  return `${formatShiftTimePKT(start)} – ${formatShiftTimePKT(end)} PKT`;
+  return `${formatTime12PKT(start)} – ${formatTime12PKT(end)} PKT`;
 }
 
 /**
@@ -163,6 +177,16 @@ export function computeWorkedDurationLabel(
   return `${hours}h ${mins}m`;
 }
 
+/** Returns current calendar date (YYYY-MM-DD) strictly in Asia/Karachi (PKT, UTC+5). */
+export function getCurrentKarachiDateIso(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
 /** Returns current wall-clock "HH:mm" strictly in Asia/Karachi (PKT, UTC+5). */
 export function getCurrentKarachiHHMM(date: Date = new Date()): string {
   const formatter = new Intl.DateTimeFormat('en-GB', {
@@ -176,6 +200,67 @@ export function getCurrentKarachiHHMM(date: Date = new Date()): string {
   const rawMinute = parts.find((p) => p.type === 'minute')?.value ?? '00';
   const hour = rawHour === '24' ? '00' : rawHour;
   return normalizeShiftStartTime(`${hour}:${rawMinute}`);
+}
+
+export interface AutoCheckoutReconcileResult {
+  records: EmployeeAttendanceRecord[];
+  updatedCount: number;
+}
+
+/**
+ * Idempotently closes open employee attendance records (has valid checkInTime, missing checkOutTime)
+ * at 17:00 PKT when:
+ *   - current PKT time is >= 17:00 on the record's date (and check-in was at or before 17:00), OR
+ *   - the record belongs to a previous PKT calendar date (so next-day check-in is never blocked).
+ * Never alters checkInTime, status, isLate, lateMinutes, manualOverride, or existing manual checkOutTime.
+ */
+export function reconcileAutoCheckOutAt5PM(
+  records: EmployeeAttendanceRecord[],
+  now: Date = new Date()
+): AutoCheckoutReconcileResult {
+  if (!Array.isArray(records) || records.length === 0) {
+    return { records, updatedCount: 0 };
+  }
+
+  const todayPKT = getCurrentKarachiDateIso(now);
+  const nowMinutesPKT = parseTimeToMinutes(getCurrentKarachiHHMM(now)) ?? 0;
+  let updatedCount = 0;
+
+  const nextRecords = records.map((rec) => {
+    if (!rec) return rec;
+    const checkInMins = parseTimeToMinutes(rec.checkInTime);
+    if (checkInMins === null) return rec;
+    if (parseTimeToMinutes(rec.checkOutTime) !== null) return rec;
+
+    const dateMatch =
+      typeof rec.date === 'string' ? rec.date.trim().match(/^(\d{4}-\d{2}-\d{2})/) : null;
+    if (!dateMatch) return rec;
+    const dateIso = dateMatch[1];
+
+    const isPastDate = dateIso < todayPKT;
+    const isTodayAfter5PM =
+      dateIso === todayPKT &&
+      nowMinutesPKT >= AUTO_CHECKOUT_MINUTES_PKT &&
+      checkInMins <= AUTO_CHECKOUT_MINUTES_PKT;
+
+    if (!isPastDate && !isTodayAfter5PM) return rec;
+
+    updatedCount += 1;
+    const resolvedCheckOut =
+      isPastDate && checkInMins > AUTO_CHECKOUT_MINUTES_PKT ? '23:59' : AUTO_CHECKOUT_TIME_PKT;
+
+    return {
+      ...rec,
+      checkOutTime: resolvedCheckOut,
+      autoCheckedOut: true,
+      checkoutSource: 'SYSTEM_AUTO_5PM' as const,
+    };
+  });
+
+  return {
+    records: updatedCount > 0 ? nextRecords : records,
+    updatedCount,
+  };
 }
 
 /**

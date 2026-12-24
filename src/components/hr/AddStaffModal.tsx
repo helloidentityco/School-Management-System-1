@@ -28,6 +28,7 @@ import {
 } from '../../lib/types';
 import { SubjectSelect } from '../ui/SubjectSelect';
 import { StaffRoleSelectWithAdd } from './StaffRoleSelectWithAdd';
+import { TimeInput12h } from '../ui/TimeInput12h';
 import {
   DEFAULT_GRACE_MINUTES,
   DEFAULT_SHIFT_END_TIME,
@@ -489,12 +490,14 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
                 >
                   Duty Start (In, PKT)
                 </label>
-                <input
+                <TimeInput12h
                   id="staff-shift-start"
-                  type="time"
+                  ariaLabel="Duty Start time (12-hour AM/PM PKT)"
                   value={form.shiftStartTime}
-                  onChange={(e) => setField('shiftStartTime', e.target.value)}
-                  className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs font-semibold text-[#000000] tabular-nums focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+                  onChange={(val) => setField('shiftStartTime', val)}
+                  className="mt-1 h-10 sm:h-9 w-full rounded-lg"
+                  inputClassName="px-2.5 text-xs"
+                  toggleClassName="px-2 text-[11px]"
                 />
               </div>
               <div>
@@ -504,12 +507,14 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
                 >
                   Duty End (Out, PKT)
                 </label>
-                <input
+                <TimeInput12h
                   id="staff-shift-end"
-                  type="time"
+                  ariaLabel="Duty End time (12-hour AM/PM PKT)"
                   value={form.shiftEndTime}
-                  onChange={(e) => setField('shiftEndTime', e.target.value)}
-                  className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs font-semibold text-[#000000] tabular-nums focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+                  onChange={(val) => setField('shiftEndTime', val)}
+                  className="mt-1 h-10 sm:h-9 w-full rounded-lg"
+                  inputClassName="px-2.5 text-xs"
+                  toggleClassName="px-2 text-[11px]"
                 />
               </div>
               <div>

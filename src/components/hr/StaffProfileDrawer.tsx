@@ -16,6 +16,7 @@ import {
 import { computeEmployeeCumulativePfLedger } from '../../lib/payroll-utils';
 import { StaffRoleSelectWithAdd } from './StaffRoleSelectWithAdd';
 import { EmployeePfLedgerModal } from './EmployeePfLedgerModal';
+import { TimeInput12h } from '../ui/TimeInput12h';
 import {
   DEFAULT_GRACE_MINUTES,
   DEFAULT_SHIFT_END_TIME,
@@ -336,30 +337,30 @@ export function StaffProfileDrawer({
                       <label htmlFor="edit-shift-start" className="block text-[10px] font-medium text-slate-600">
                         Start (In)
                       </label>
-                      <input
+                      <TimeInput12h
                         id="edit-shift-start"
-                        type="time"
+                        ariaLabel="Duty Start (12-hour AM/PM PKT)"
                         value={editShiftStartTime}
-                        onChange={(e) => {
-                          setEditShiftStartTime(e.target.value);
+                        onChange={(val) => {
+                          setEditShiftStartTime(val);
                           if (editError) setEditError('');
                         }}
-                        className="mt-0.5 h-8 w-full rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:bg-white focus:outline-none"
+                        className="mt-0.5 h-10 sm:h-8 w-full bg-[#F4F6FC]"
                       />
                     </div>
                     <div>
                       <label htmlFor="edit-shift-end" className="block text-[10px] font-medium text-slate-600">
                         End (Out)
                       </label>
-                      <input
+                      <TimeInput12h
                         id="edit-shift-end"
-                        type="time"
+                        ariaLabel="Duty End (12-hour AM/PM PKT)"
                         value={editShiftEndTime}
-                        onChange={(e) => {
-                          setEditShiftEndTime(e.target.value);
+                        onChange={(val) => {
+                          setEditShiftEndTime(val);
                           if (editError) setEditError('');
                         }}
-                        className="mt-0.5 h-8 w-full rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:bg-white focus:outline-none"
+                        className="mt-0.5 h-10 sm:h-8 w-full bg-[#F4F6FC]"
                       />
                     </div>
                     <div>
@@ -691,10 +692,20 @@ export function StaffProfileDrawer({
                           {formatIsoDateReadable(rec.date)}
                         </p>
                         {(rec.checkInTime || rec.checkOutTime) && (
-                          <p className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
-                            In {rec.checkInTime ? formatShiftTimePKT(rec.checkInTime) : '—'} · Out{' '}
-                            {rec.checkOutTime ? formatShiftTimePKT(rec.checkOutTime) : '—'}
-                            {durationLabel ? ` (${durationLabel})` : ''}
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-slate-500 tabular-nums">
+                            <span>
+                              In {rec.checkInTime ? formatShiftTimePKT(rec.checkInTime) : '—'} · Out{' '}
+                              {rec.checkOutTime ? formatShiftTimePKT(rec.checkOutTime) : '—'}
+                              {durationLabel ? ` (${durationLabel})` : ''}
+                            </span>
+                            {rec.autoCheckedOut && (
+                              <span
+                                title="System Auto Check-Out (05:00 PM PKT)"
+                                className="inline-flex items-center rounded bg-slate-100 px-1 py-0.5 font-mono text-[9px] font-bold text-slate-600 ring-1 ring-inset ring-slate-200 whitespace-nowrap"
+                              >
+                                Auto {formatShiftTimePKT(rec.checkOutTime)}
+                              </span>
+                            )}
                           </p>
                         )}
                         {rec.remarks && (

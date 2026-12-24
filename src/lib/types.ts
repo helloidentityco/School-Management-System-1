@@ -1589,6 +1589,7 @@ export function generateRandomStudentPassword(): string {
 
 export type EmployeeAttendanceStatus = 'Present' | 'Late' | 'Absent' | 'Half Day' | 'On Leave';
 export type EmployeeAttendanceSource = 'ADMIN' | 'MOBILE_GPS';
+export type EmployeeCheckoutSource = 'ADMIN' | 'MOBILE_GPS' | 'SYSTEM_AUTO_5PM';
 
 export interface EmployeeAttendanceRecord {
   id: string;
@@ -1601,6 +1602,10 @@ export interface EmployeeAttendanceRecord {
   checkInTime?: string;
   /** Optional check-out time in 24-hour HH:mm format (Asia/Karachi PKT). */
   checkOutTime?: string;
+  /** True when the record was automatically closed at 17:00 PKT by the system. */
+  autoCheckedOut?: boolean;
+  /** Source of the check-out timestamp ('ADMIN', 'MOBILE_GPS', or 'SYSTEM_AUTO_5PM'). */
+  checkoutSource?: EmployeeCheckoutSource;
   /** True when arrival exceeded shiftStartTime + graceMinutes or status was marked Late. */
   isLate?: boolean;
   /** Minutes strictly past shiftStartTime + graceMinutes (0 when on time). */

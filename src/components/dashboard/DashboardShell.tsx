@@ -18,13 +18,13 @@ import { canViewSubscriptionBanner, isMainSchool } from '../../lib/types';
 import { CampusLevelBadge } from '../ui/BrandMark';
 import { IdentityLogo } from '../brand/IdentityLogo';
 import { CampusSwitcher } from './CampusSwitcher';
-import { RoleSwitcher } from './RoleSwitcher';
 import { KarachiClockBadge } from './KarachiClockBadge';
 import { NotificationBell } from './NotificationBell';
 import { UserProfileMenu } from './UserProfileMenu';
 import { TrialStatusBanner } from './TrialStatusBanner';
 import { SubscriptionPlansModal } from '../billing/SubscriptionPlansModal';
 import { EduCoreAiAssistant } from '../ai/EduCoreAiAssistant';
+import { OnboardingNextStepBar } from './OnboardingNextStepBar';
 
 export function DashboardShell() {
   const {
@@ -203,21 +203,27 @@ export function DashboardShell() {
           </div>
         </div>
 
-        {/* Right: Super Admin Role Preview Switcher + Optional Register Link + User Profile Menu */}
+        {/* Right: Active Context Indicator + Optional Register Link + Clock + Notifications + User Profile Menu */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2 md:gap-2.5">
-          <RoleSwitcher />
-
           {/* Active Context Indicator Pill on wide desktop */}
           <div
-            title={`${activeSchool.name} (${activeIsMain ? 'Main School' : 'Branch'}) · ${activeDisplayRoleLabel}`}
+            title={
+              activeRole === 'SUPER_ADMIN'
+                ? activeDisplayRoleLabel
+                : `${activeSchool.name} (${activeIsMain ? 'Main School' : 'Branch'}) · ${activeDisplayRoleLabel}`
+            }
             className="hidden 2xl:flex min-w-0 max-w-[160px] min-[1680px]:max-w-[220px] shrink-0 overflow-hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 whitespace-nowrap"
           >
-            <span className="min-w-0 truncate font-medium text-[#000000]">
-              {activeSchool.name}
-            </span>
-            <span className="shrink-0 text-slate-300" aria-hidden="true">
-              /
-            </span>
+            {activeRole !== 'SUPER_ADMIN' && (
+              <>
+                <span className="min-w-0 truncate font-medium text-[#000000]">
+                  {activeSchool.name}
+                </span>
+                <span className="shrink-0 text-slate-300" aria-hidden="true">
+                  /
+                </span>
+              </>
+            )}
             <span className="shrink-0 whitespace-nowrap font-medium text-[#0023BC]">
               {activeDisplayRoleLabel}
             </span>
@@ -367,6 +373,9 @@ export function DashboardShell() {
 
       {/* Accessible Global Modals */}
       <SubscriptionPlansModal />
+
+      {/* Non-blocking Guided Onboarding Next-Step Bar (SCHOOL_ADMIN only) */}
+      {activeRole === 'SCHOOL_ADMIN' && <OnboardingNextStepBar />}
 
       {/* Role-Scoped EduCore AI Assistant (Hidden for Student/Parent portal) */}
       {activeRole !== 'STUDENT_PARENT' && <EduCoreAiAssistant />}

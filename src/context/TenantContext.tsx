@@ -73,6 +73,7 @@ import {
   DriverRecord,
   EmployeeAttendanceRecord,
   EmployeeAttendanceSource,
+  EmployeeCheckoutSource,
   EmployeeAttendanceStatus,
   ExamMarkRecord,
   ExamName,
@@ -194,12 +195,16 @@ import {
   parseBillingMonthParts,
 } from '../lib/fee-voucher-utils';
 import {
+  AUTO_CHECKOUT_TIME_PKT,
   evaluateCheckInLateness,
+  formatTime12PKT,
+  getCurrentKarachiDateIso,
   getCurrentKarachiHHMM,
   normalizeGraceMinutes,
   normalizeShiftEndTime,
   normalizeShiftStartTime,
   parseTimeToMinutes,
+  reconcileAutoCheckOutAt5PM,
 } from '../lib/attendance-utils';
 import {
   GeofenceFailureReason,
@@ -1399,6 +1404,13 @@ function loadInitialState(): PersistedTenantState {
             : 'Present';
         const safeSource: EmployeeAttendanceSource | undefined =
           rec.source === 'MOBILE_GPS' || rec.source === 'ADMIN' ? rec.source : undefined;
+        const safeCheckoutSource: EmployeeCheckoutSource | undefined =
+          rec.checkoutSource === 'ADMIN' ||
+          rec.checkoutSource === 'MOBILE_GPS' ||
+          rec.checkoutSource === 'SYSTEM_AUTO_5PM'
+            ? rec.checkoutSource
+            : undefined;
+        const safeAutoCheckedOut = Boolean(rec.autoCheckedOut && checkOutTime);
         const safeDistance =
           typeof rec.distanceMeters === 'number' && Number.isFinite(rec.distanceMeters)
             ? Math.max(0, Math.round(rec.distanceMeters))
@@ -1413,6 +1425,8 @@ function loadInitialState(): PersistedTenantState {
           status: validStatus,
           ...(checkInTime ? { checkInTime } : { checkInTime: undefined }),
           ...(checkOutTime ? { checkOutTime } : { checkOutTime: undefined }),
+          ...(safeAutoCheckedOut ? { autoCheckedOut: true } : {}),
+          ...(safeCheckoutSource && checkOutTime ? { checkoutSource: safeCheckoutSource } : {}),
           ...(typeof rec.isLate === 'boolean'
             ? { isLate: rec.isLate }
             : validStatus === 'Late'
@@ -1437,6 +1451,8 @@ function loadInitialState(): PersistedTenantState {
             : {}),
         };
       });
+    const reconciledEmployeeAttendance =
+      reconcileAutoCheckOutAt5PM(employeeAttendance).records;
     const studentAttendance = Array.isArray(parsed.studentAttendance)
       ? parsed.studentAttendance.map((rec) => ({
           ...rec,
@@ -1784,7 +1800,7 @@ function loadInitialState(): PersistedTenantState {
       sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
       staffMembers,
       students,
-      employeeAttendance,
+      employeeAttendance: reconciledEmployeeAttendance,
       studentAttendance,
       leaveRequests,
       examMarks,
@@ -1823,6 +1839,30 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage quota errors in restricted iframe environments
     }
   }, [state]);
+
+  // Idempotently reconcile open employee check-ins at 17:00 PKT and on date rollover
+  useEffect(() => {
+    const runReconcile = () => {
+      setState((prev) => {
+        const { records, updatedCount } = reconcileAutoCheckOutAt5PM(prev.employeeAttendance);
+        return updatedCount > 0 ? { ...prev, employeeAttendance: records } : prev;
+      });
+    };
+    runReconcile();
+    const timer = window.setInterval(runReconcile, 60000);
+    const onVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        runReconcile();
+      }
+    };
+    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    };
+  }, []);
 
   const dismissToast = useCallback(() => {
     setToast(null);
@@ -4116,6 +4156,17 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
               : evalRes?.lateMinutes ?? 0
             : 0;
 
+          const keptAutoCheckout = Boolean(
+            checkOutTime && prevRec?.autoCheckedOut && checkOutTime === prevRec.checkOutTime
+          );
+          const resolvedCheckoutSource: EmployeeCheckoutSource | undefined = !checkOutTime
+            ? undefined
+            : keptAutoCheckout
+            ? 'SYSTEM_AUTO_5PM'
+            : prevRec?.checkOutTime === checkOutTime && prevRec?.checkoutSource
+            ? prevRec.checkoutSource
+            : 'ADMIN';
+
           return {
             id: `ea-${schoolId}-${entry.staffId}-${date}`,
             schoolId,
@@ -4125,6 +4176,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             remarks: entry.remarks.trim(),
             ...(checkInTime ? { checkInTime } : {}),
             ...(checkOutTime ? { checkOutTime } : {}),
+            ...(keptAutoCheckout ? { autoCheckedOut: true } : {}),
+            ...(resolvedCheckoutSource ? { checkoutSource: resolvedCheckoutSource } : {}),
             isLate: resolvedIsLate,
             lateMinutes: resolvedLateMinutes,
             ...(entry.manualOverride ? { manualOverride: true } : {}),
@@ -7483,13 +7536,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const todayPKT = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Karachi',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date());
-      const nowHHMM = getCurrentKarachiHHMM();
+      const now = new Date();
+      const todayPKT = getCurrentKarachiDateIso(now);
+      const nowHHMM = getCurrentKarachiHHMM(now);
+      const reconciledBase = reconcileAutoCheckOutAt5PM(state.employeeAttendance, now).records;
       const safeAccuracy =
         typeof input.accuracyMeters === 'number' && Number.isFinite(input.accuracyMeters)
           ? Math.max(0, Math.round(input.accuracyMeters))
@@ -7497,7 +7547,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const safeLat = Number(input.latitude.toFixed(6));
       const safeLng = Number(input.longitude.toFixed(6));
 
-      const existing = state.employeeAttendance.find(
+      const existing = reconciledBase.find(
         (rec) =>
           rec.schoolId === activeSchool.id &&
           rec.staffId === currentStaffMember.id &&
@@ -7513,7 +7563,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             timePKT: existing.checkInTime,
             status: existing.status,
             date: todayPKT,
-            error: `Already checked in today at ${existing.checkInTime} PKT.`,
+            error: `Already checked in today at ${formatTime12PKT(existing.checkInTime)} PKT.`,
           };
         }
 
@@ -7538,6 +7588,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           remarks: existing?.remarks || `Mobile GPS Check-In (${verification.distanceMeters}m)`,
           checkInTime: nowHHMM,
           ...(existing?.checkOutTime ? { checkOutTime: existing.checkOutTime } : {}),
+          ...(existing?.autoCheckedOut ? { autoCheckedOut: true } : {}),
+          ...(existing?.checkoutSource ? { checkoutSource: existing.checkoutSource } : {}),
           isLate: evalRes.isLate,
           lateMinutes: evalRes.lateMinutes,
           appliedShiftStartTime: shiftStart,
@@ -7551,30 +7603,33 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           capturedLng: safeLng,
         };
 
-        setState((prev) => ({
-          ...prev,
-          staffMembers: prev.staffMembers.map((stf) =>
-            stf.id === currentStaffMember.id && stf.schoolId === activeSchool.id
-              ? { ...stf, status: 'Active' as const }
-              : stf
-          ),
-          employeeAttendance: [
-            nextRecord,
-            ...prev.employeeAttendance.filter(
-              (rec) =>
-                !(
-                  rec.schoolId === activeSchool.id &&
-                  rec.staffId === currentStaffMember.id &&
-                  rec.date === todayPKT
-                )
+        setState((prev) => {
+          const reconciledPrev = reconcileAutoCheckOutAt5PM(prev.employeeAttendance, now).records;
+          return {
+            ...prev,
+            staffMembers: prev.staffMembers.map((stf) =>
+              stf.id === currentStaffMember.id && stf.schoolId === activeSchool.id
+                ? { ...stf, status: 'Active' as const }
+                : stf
             ),
-          ],
-        }));
+            employeeAttendance: [
+              nextRecord,
+              ...reconciledPrev.filter(
+                (rec) =>
+                  !(
+                    rec.schoolId === activeSchool.id &&
+                    rec.staffId === currentStaffMember.id &&
+                    rec.date === todayPKT
+                  )
+              ),
+            ],
+          };
+        });
 
         setToast({
           id: `toast-${Date.now()}`,
           title: `Checked in (${nextStatus})`,
-          description: `Verified on campus (${verification.distanceMeters}m) at ${nowHHMM} PKT.`,
+          description: `Verified on campus (${verification.distanceMeters}m) at ${formatTime12PKT(nowHHMM)} PKT.`,
           variant: 'success',
         });
 
@@ -7596,7 +7651,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           timePKT: existing.checkOutTime,
           status: existing.status,
           date: todayPKT,
-          error: `Already checked out today at ${existing.checkOutTime} PKT.`,
+          error: existing.autoCheckedOut
+            ? `Auto-checked out at ${formatTime12PKT(existing.checkOutTime || AUTO_CHECKOUT_TIME_PKT)} PKT by system. Contact HR if a correction is needed.`
+            : `Already checked out today at ${formatTime12PKT(existing.checkOutTime)} PKT.`,
         };
       }
 
@@ -7621,6 +7678,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           existing?.remarks || `Mobile GPS Check-Out (${verification.distanceMeters}m)`,
         ...(existing?.checkInTime ? { checkInTime: existing.checkInTime } : {}),
         checkOutTime: nowHHMM,
+        checkoutSource: 'MOBILE_GPS',
         ...(existing?.isLate !== undefined ? { isLate: existing.isLate } : {}),
         ...(existing?.lateMinutes !== undefined ? { lateMinutes: existing.lateMinutes } : {}),
         ...(existing?.manualOverride ? { manualOverride: true } : {}),
@@ -7635,25 +7693,28 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         capturedLng: safeLng,
       };
 
-      setState((prev) => ({
-        ...prev,
-        employeeAttendance: [
-          nextRecord,
-          ...prev.employeeAttendance.filter(
-            (rec) =>
-              !(
-                rec.schoolId === activeSchool.id &&
-                rec.staffId === currentStaffMember.id &&
-                rec.date === todayPKT
-              )
-          ),
-        ],
-      }));
+      setState((prev) => {
+        const reconciledPrev = reconcileAutoCheckOutAt5PM(prev.employeeAttendance, now).records;
+        return {
+          ...prev,
+          employeeAttendance: [
+            nextRecord,
+            ...reconciledPrev.filter(
+              (rec) =>
+                !(
+                  rec.schoolId === activeSchool.id &&
+                  rec.staffId === currentStaffMember.id &&
+                  rec.date === todayPKT
+                )
+            ),
+          ],
+        };
+      });
 
       setToast({
         id: `toast-${Date.now()}`,
         title: 'Checked out (GPS Verified)',
-        description: `Recorded check-out at ${nowHHMM} PKT (${verification.distanceMeters}m from campus).`,
+        description: `Recorded check-out at ${formatTime12PKT(nowHHMM)} PKT (${verification.distanceMeters}m from campus).`,
         variant: 'success',
       });
 

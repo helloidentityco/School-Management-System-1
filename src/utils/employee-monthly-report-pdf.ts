@@ -299,6 +299,12 @@ export function buildMonthlyDailyLogRows(
 
       const workedDuration = computeWorkedDurationLabel(rec.checkInTime, rec.checkOutTime);
 
+      const baseNote = rec.remarks?.trim() || leaveInfo?.note || '';
+      const autoTag = rec.autoCheckedOut
+        ? `Auto Check-Out (${formatShiftTimePKT(rec.checkOutTime ?? '17:00')} PKT)`
+        : '';
+      const note = [autoTag, baseNote].filter(Boolean).join(' · ');
+
       return {
         date: dateIso,
         status: statusLabel,
@@ -306,7 +312,7 @@ export function buildMonthlyDailyLogRows(
         checkOutTime: rec.checkOutTime ?? null,
         workedDuration,
         lateMinutes,
-        note: rec.remarks?.trim() || leaveInfo?.note || '',
+        note,
       };
     }
 

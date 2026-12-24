@@ -39,6 +39,7 @@ import {
   normalizeShiftStartTime,
 } from '../lib/attendance-utils';
 import { CampusLevelBadge } from '../components/ui/BrandMark';
+import { TimeInput12h } from '../components/ui/TimeInput12h';
 import { CampusGeofenceModal } from '../components/hr/CampusGeofenceModal';
 import { MobileSelfAttendanceCard } from '../components/hr/MobileSelfAttendanceCard';
 import { clampGeofenceRadius, isGeofenceConfigured } from '../lib/geofence-utils';
@@ -404,6 +405,14 @@ export function EmployeeAttendancePage() {
                             <span>
                               Out: {rec.checkOutTime ? formatShiftTimePKT(rec.checkOutTime) : '—'}
                             </span>
+                            {rec.autoCheckedOut && (
+                              <span
+                                title="System Auto Check-Out (05:00 PM PKT)"
+                                className="ml-1.5 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 ring-1 ring-inset ring-slate-200 whitespace-nowrap"
+                              >
+                                Auto {formatShiftTimePKT(rec.checkOutTime)}
+                              </span>
+                            )}
                             {durationLabel && (
                               <span className="ml-1.5 rounded bg-[#F4F6FC] px-1.5 py-0.5 text-[10px] font-bold text-[#0023BC]">
                                 {durationLabel}
@@ -889,19 +898,13 @@ export function EmployeeAttendancePage() {
                             <span className="w-6 shrink-0 font-mono text-[10px] font-bold text-slate-400">
                               In
                             </span>
-                            <input
-                              type="time"
-                              aria-label={`Check-in time PKT for ${member.name}`}
+                            <TimeInput12h
+                              ariaLabel={`Check-in time PKT (12-hour AM/PM) for ${member.name}`}
                               value={row.checkInTime}
-                              onChange={(e) =>
-                                updateRowCheckIn(
-                                  member.id,
-                                  e.target.value,
-                                  shiftStart,
-                                  graceMins
-                                )
+                              onChange={(val) =>
+                                updateRowCheckIn(member.id, val, shiftStart, graceMins)
                               }
-                              className="h-7 w-[106px] rounded-md border border-[#D4D8E8] bg-white px-1.5 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:outline-none"
+                              className="h-10 sm:h-7 w-[108px]"
                             />
                             <button
                               type="button"
@@ -914,7 +917,7 @@ export function EmployeeAttendancePage() {
                                 )
                               }
                               title="Set Check-In to current Asia/Karachi (PKT) time"
-                              className="h-7 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-1.5 text-[10px] font-bold text-[#0023BC] hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
+                              className="h-10 sm:h-7 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-1.5 text-[10px] font-bold text-[#0023BC] hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
                             >
                               Now (PKT)
                             </button>
@@ -925,12 +928,11 @@ export function EmployeeAttendancePage() {
                             <span className="w-6 shrink-0 font-mono text-[10px] font-bold text-slate-400">
                               Out
                             </span>
-                            <input
-                              type="time"
-                              aria-label={`Check-out time PKT for ${member.name}`}
+                            <TimeInput12h
+                              ariaLabel={`Check-out time PKT (12-hour AM/PM) for ${member.name}`}
                               value={row.checkOutTime}
-                              onChange={(e) => updateRowCheckOut(member.id, e.target.value)}
-                              className="h-7 w-[106px] rounded-md border border-[#D4D8E8] bg-white px-1.5 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:outline-none"
+                              onChange={(val) => updateRowCheckOut(member.id, val)}
+                              className="h-10 sm:h-7 w-[108px]"
                             />
                             <button
                               type="button"
@@ -938,7 +940,7 @@ export function EmployeeAttendancePage() {
                                 updateRowCheckOut(member.id, getCurrentKarachiHHMM())
                               }
                               title="Set Check-Out to current Asia/Karachi (PKT) time"
-                              className="h-7 rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 text-[10px] font-bold text-slate-700 hover:bg-[#000000] hover:text-white whitespace-nowrap"
+                              className="h-10 sm:h-7 rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 text-[10px] font-bold text-slate-700 hover:bg-[#000000] hover:text-white whitespace-nowrap"
                             >
                               Now (PKT)
                             </button>
@@ -973,6 +975,15 @@ export function EmployeeAttendancePage() {
                                 {durationLabel}
                               </span>
                             )}
+                            {savedRec?.autoCheckedOut &&
+                              row.checkOutTime === savedRec.checkOutTime && (
+                                <span
+                                  title="System Auto Check-Out (05:00 PM PKT)"
+                                  className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 ring-1 ring-inset ring-slate-200 whitespace-nowrap"
+                                >
+                                  Auto {formatShiftTimePKT(savedRec.checkOutTime)}
+                                </span>
+                              )}
                             {savedRec?.source === 'MOBILE_GPS' && (
                               <span
                                 title={
