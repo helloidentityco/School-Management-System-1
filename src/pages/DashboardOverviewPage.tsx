@@ -576,6 +576,9 @@ function SchoolAdminOverview() {
         </div>
       </div>
 
+      {/* Mobile GPS Self-Attendance for linked STAFF_ADMIN employees (Drivers exempt) */}
+      {activeRole === 'STAFF_ADMIN' && <MobileSelfAttendanceCard />}
+
       {/* Campus KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -907,6 +910,9 @@ function TeacherOverview() {
         </Link>
       </div>
 
+      {/* Mobile GPS Self-Attendance (Teachers & Staff ONLY; Drivers exempt) */}
+      <MobileSelfAttendanceCard />
+
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -1047,9 +1053,6 @@ function TeacherOverview() {
               )}
             </ul>
           </div>
-
-          {/* Mobile GPS Self-Attendance (Teachers & Staff ONLY; Drivers exempt) */}
-          <MobileSelfAttendanceCard />
 
           {/* Self-Service Read-Only: My Provident Fund (PF) */}
           {currentStaffMember && myOwnPfLedger && (

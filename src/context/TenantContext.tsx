@@ -578,29 +578,37 @@ function findStaffMemberForUser(
     return null;
   }
 
-  const targetSchoolId = user.schoolId ?? preferredSchoolId ?? null;
+  const targetSchoolId = preferredSchoolId ?? user.schoolId ?? null;
   const scopedStaff = targetSchoolId
     ? staffMembers.filter((s) => s.schoolId === targetSchoolId)
     : staffMembers;
 
   if (user.staffId) {
-    const byId =
-      scopedStaff.find((s) => s.id === user.staffId) ??
-      staffMembers.find((s) => s.id === user.staffId);
+    const byId = scopedStaff.find((s) => s.id === user.staffId);
     if (byId) return byId;
+    if (!targetSchoolId) {
+      const anyById = staffMembers.find((s) => s.id === user.staffId);
+      if (anyById) return anyById;
+    }
   }
 
   const emailLower = (user.email || '').trim().toLowerCase();
   if (emailLower) {
-    const byEmail =
-      scopedStaff.find((s) => s.email.trim().toLowerCase() === emailLower) ??
-      staffMembers.find((s) => s.email.trim().toLowerCase() === emailLower);
+    const byEmail = scopedStaff.find(
+      (s) => (s.email || '').trim().toLowerCase() === emailLower
+    );
     if (byEmail) return byEmail;
+    if (!targetSchoolId) {
+      const anyByEmail = staffMembers.find(
+        (s) => (s.email || '').trim().toLowerCase() === emailLower
+      );
+      if (anyByEmail) return anyByEmail;
+    }
   }
 
   const nameLower = (user.name || '').trim().toLowerCase();
   if (nameLower && targetSchoolId) {
-    const byName = scopedStaff.find((s) => s.name.trim().toLowerCase() === nameLower);
+    const byName = scopedStaff.find((s) => (s.name || '').trim().toLowerCase() === nameLower);
     if (byName) return byName;
   }
 

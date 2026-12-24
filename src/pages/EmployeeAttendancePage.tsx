@@ -40,6 +40,7 @@ import {
 } from '../lib/attendance-utils';
 import { CampusLevelBadge } from '../components/ui/BrandMark';
 import { CampusGeofenceModal } from '../components/hr/CampusGeofenceModal';
+import { MobileSelfAttendanceCard } from '../components/hr/MobileSelfAttendanceCard';
 import { clampGeofenceRadius, isGeofenceConfigured } from '../lib/geofence-utils';
 
 const STATUS_OPTIONS: EmployeeAttendanceStatus[] = [
@@ -294,6 +295,9 @@ export function EmployeeAttendancePage() {
             <span>Apply for HR Leave</span>
           </Link>
         </div>
+
+        {/* Mobile GPS Self-Attendance (Teachers & Staff ONLY; Drivers exempt) */}
+        <MobileSelfAttendanceCard />
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           <div className="rounded-xl border border-[#D4D8E8] bg-white p-5">

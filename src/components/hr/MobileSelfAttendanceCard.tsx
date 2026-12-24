@@ -75,9 +75,48 @@ export function MobileSelfAttendanceCard() {
     );
   }, [activeEmployeeAttendance, activeSchool.id, currentStaffMember, todayPKT]);
 
-  // Strict RBAC & scope gate: Teachers / Staff ONLY (never Students/Parents or Drivers).
-  if (!currentStaffMember || activeRole === 'STUDENT_PARENT') {
+  const isLinkedInActiveSchool = Boolean(
+    currentStaffMember && currentStaffMember.schoolId === activeSchool.id
+  );
+
+  // Strict RBAC gate: only hide for non-employee roles (Student/Parent and Platform Super Admin).
+  if (activeRole === 'STUDENT_PARENT' || activeRole === 'SUPER_ADMIN') {
     return null;
+  }
+
+  // Always render card for Teacher/Staff views even when account is not yet linked to an HR record.
+  if (!isLinkedInActiveSchool || !currentStaffMember) {
+    return (
+      <div className="block w-full rounded-xl border border-amber-200 bg-white p-5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
+              <MapPin className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#000000]">
+                Mobile Self-Attendance (GPS)
+              </h2>
+              <p className="text-[11px] text-slate-500">{activeSchool.name}</p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-200 whitespace-nowrap">
+            Not Linked
+          </span>
+        </div>
+
+        <div
+          role="status"
+          className="mt-3.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+        >
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <span>
+            Attendance unavailable — your account is not linked to an active staff record in this
+            school. Ask Admin to match your email in HR &amp; Staff.
+          </span>
+        </div>
+      </div>
+    );
   }
 
   const geofence = activeSchool.attendanceGeofence;
@@ -96,25 +135,18 @@ export function MobileSelfAttendanceCard() {
       )
     : null;
 
-  const canCheckIn = !todayRecord?.checkInTime && busyAction === null;
-  const canCheckOut = !todayRecord?.checkOutTime && busyAction === null;
+  const canCheckIn = enabled && !todayRecord?.checkInTime && busyAction === null;
+  const canCheckOut = enabled && !todayRecord?.checkOutTime && busyAction === null;
 
   const handleGpsAction = (action: 'CHECK_IN' | 'CHECK_OUT') => {
     setFeedback(null);
 
-    if (!configured) {
+    if (!configured || !enabled) {
       setFeedback({
         type: 'error',
-        message:
-          'Campus GPS location is not configured yet. Ask your School Admin to set campus coordinates.',
-      });
-      return;
-    }
-
-    if (!enabled) {
-      setFeedback({
-        type: 'error',
-        message: 'Mobile GPS attendance is currently disabled for this campus.',
+        message: !configured
+          ? 'Campus GPS location is not configured yet. Ask your School Admin to set campus coordinates.'
+          : 'Mobile GPS attendance is currently disabled for this campus.',
       });
       return;
     }
@@ -173,9 +205,9 @@ export function MobileSelfAttendanceCard() {
   };
 
   return (
-    <div className="rounded-xl border border-[#C7D2FE] bg-white p-5">
+    <div className="block w-full rounded-xl border border-[#C7D2FE] bg-white p-5">
       {/* Header */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
             <MapPin className="h-4 w-4" />
@@ -194,12 +226,10 @@ export function MobileSelfAttendanceCard() {
           className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold whitespace-nowrap ${
             enabled
               ? 'bg-[#B8F00F] text-[#000000]'
-              : configured
-              ? 'bg-[#EEF2FF] text-[#0023BC]'
-              : 'bg-slate-100 text-slate-600'
+              : 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200'
           }`}
         >
-          {enabled ? `GPS · ${radiusMeters}m` : configured ? 'GPS Off' : 'Not Set'}
+          {enabled ? `GPS · ${radiusMeters}m` : 'Campus GPS Not Configured'}
         </span>
       </div>
 
