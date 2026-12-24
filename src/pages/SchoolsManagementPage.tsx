@@ -996,7 +996,7 @@ function SchoolAdminBranchesView() {
                 {parentSchool?.name ?? 'its parent Main School'}
               </span>{' '}
               (<code className="font-mono text-xs text-slate-700">parentSchoolId !== null</code>).
-              Under EduCore&apos;s strict 2-level hierarchy rule, only Level 1 Main Schools can
+              Under the strict 2-level hierarchy rule, only Level 1 Main Schools can
               create or manage branches.
             </p>
 

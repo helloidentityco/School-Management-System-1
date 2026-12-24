@@ -514,7 +514,7 @@ function SchoolAdminOverview() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-semibold text-[#0023BC]">
               {!isPrincipal
@@ -526,39 +526,42 @@ function SchoolAdminOverview() {
             <CampusLevelBadge isMain={activeIsMain} />
             {isPrincipal && <SubscriptionBadge status={activeSchool.subscriptionStatus} />}
           </div>
-          <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-[#000000]">
+          <h1
+            title={activeSchool.name}
+            className="mt-1.5 min-w-0 truncate font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000]"
+          >
             {activeSchool.name}
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 break-words text-xs text-slate-500">
             <span className="font-mono text-slate-600">{activeSchool.code}</span> · {activeSchool.city} ·
             Principal: {activeSchool.adminName} ({activeSchool.adminEmail})
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 sm:shrink-0">
           <button
             type="button"
             onClick={() => setAddDriverOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+            className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
           >
-            <Bus className="h-3.5 w-3.5" />
+            <Bus className="h-3.5 w-3.5 shrink-0" />
             <span>+ Add Driver</span>
           </button>
           <button
             type="button"
             onClick={() => setAddStudentOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#e1eff9] whitespace-nowrap"
+            className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#e1eff9] whitespace-nowrap"
           >
-            <UserPlus className="h-3.5 w-3.5" />
+            <UserPlus className="h-3.5 w-3.5 shrink-0" />
             <span>Enroll Student</span>
           </button>
           {isPrincipal &&
             (canActiveSchoolCreateBranch ? (
               <Link
                 to="/dashboard/schools"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
+                className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
               >
-                <GitBranch className="h-3.5 w-3.5" />
+                <GitBranch className="h-3.5 w-3.5 shrink-0" />
                 <span>Manage Branches ({activeBranches.length})</span>
               </Link>
             ) : (
@@ -566,10 +569,10 @@ function SchoolAdminOverview() {
                 <button
                   type="button"
                   onClick={() => setActiveSchoolId(parentSchool.id)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-3.5 text-xs font-semibold text-[#000000] transition-colors hover:bg-slate-50 whitespace-nowrap"
+                  className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-3.5 text-xs font-semibold text-[#000000] transition-colors hover:bg-slate-50 whitespace-nowrap"
                 >
-                  <Building2 className="h-3.5 w-3.5 text-slate-500" />
-                  <span>Switch to {parentSchool.name}</span>
+                  <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                  <span className="truncate max-w-[200px]">Switch to {parentSchool.name}</span>
                 </button>
               )
             ))}
@@ -885,27 +888,27 @@ function TeacherOverview() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-semibold text-[#0023BC]">
               {activeDisplayRoleLabel} Workspace
             </p>
             <CampusLevelBadge isMain={activeIsMain} />
           </div>
-          <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-[#000000]">
+          <h1 className="mt-1.5 font-display text-xl font-bold tracking-tight text-[#000000] break-words sm:text-2xl">
             Good morning, {teacherDisplayName}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 break-words">
             {teacherDepartment} · {activeSchool.name} ({activeSchool.city})
           </p>
         </div>
 
         <Link
           to="/dashboard/attendance/students"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap self-start sm:self-auto"
+          className="inline-flex min-h-[40px] items-center gap-1.5 self-start rounded-lg bg-[#0023BC] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#001B91] sm:min-h-[36px] sm:self-auto"
         >
-          <ClipboardCheck className="h-3.5 w-3.5" />
+          <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
           <span>Mark Student Attendance</span>
         </Link>
       </div>

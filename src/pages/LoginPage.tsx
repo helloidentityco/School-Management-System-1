@@ -225,12 +225,6 @@ export function LoginPage() {
             <div className="transition-transform duration-200 group-hover:scale-[1.03]">
               <IdentityLogo size="lg" surface="blue" />
             </div>
-            <span className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight text-white">
-              <span>EduCore SaaS</span>
-              <span className="rounded-full bg-[#B8F00F] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#000000]">
-                PKR
-              </span>
-            </span>
           </Link>
 
           {/* Centered Welcome Headline */}
@@ -307,14 +301,11 @@ export function LoginPage() {
 
           {/* Heading */}
           <div className="text-center">
-            <div className="mb-4 flex justify-center">
-              <IdentityLogo size="md" showProductTag />
-            </div>
             <h2 className="font-display text-3xl font-extrabold tracking-wide text-[#000000]">
               SIGN IN
             </h2>
             <p className="mt-2 text-sm text-slate-500">
-              Select your role or pick a pre-seeded campus account to enter EduCore.
+              Select your role or pick a pre-seeded campus account to sign in.
             </p>
           </div>
 
@@ -541,7 +532,7 @@ export function LoginPage() {
 
         {/* Quiet Footer */}
         <p className="text-center text-[11px] text-slate-400">
-          © 2026 EduCore SaaS · Role-Based Multi-Tenant School &amp; HR Management
+          © 2026 Identity · Role-Based Multi-Tenant School &amp; HR Management
         </p>
       </main>
     </div>

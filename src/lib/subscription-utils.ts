@@ -19,20 +19,20 @@ const ALLOWED_PROOF_DATA_URL_PREFIXES = [
 export const DEFAULT_PLATFORM_PAYMENT_ACCOUNTS: PlatformPaymentAccounts = {
   bank: {
     bankName: 'Meezan Bank Limited',
-    accountTitle: 'EduCore SaaS Technologies (Pvt.) Ltd.',
+    accountTitle: 'Identity Technologies (Pvt.) Ltd.',
     accountNumber: '0109-0104827391',
     iban: 'PK36MEZN0001090104827391',
     branch: 'Clifton Block 4 Branch, Karachi',
     isEnabled: true,
   },
   jazzCash: {
-    accountTitle: 'EduCore SaaS Billing',
+    accountTitle: 'Identity Platform Billing',
     mobileNumber: '0301-8249102',
     instructions: 'Send PKR subscription fee via JazzCash App or *786# and share the 12-digit TID.',
     isEnabled: true,
   },
   easyPaisa: {
-    accountTitle: 'EduCore SaaS Billing',
+    accountTitle: 'Identity Platform Billing',
     mobileNumber: '0345-8249102',
     instructions: 'Send PKR subscription fee via EasyPaisa App and enter the Transaction ID (TID).',
     isEnabled: true,

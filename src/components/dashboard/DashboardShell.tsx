@@ -172,9 +172,9 @@ export function DashboardShell() {
   return (
     <div className="min-h-screen overflow-x-clip bg-[#F4F6FC] text-[#000000] flex flex-col">
       {/* Top Unified SaaS Header */}
-      <header className="print:hidden sticky top-0 z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-1.5 sm:gap-2 md:gap-3 border-b border-[#D4D8E8] bg-white px-2.5 sm:px-4 lg:px-5 2xl:px-6">
+      <header className="print:hidden sticky top-0 z-30 flex h-14 sm:h-16 w-full max-w-full shrink-0 items-center justify-between gap-1 sm:gap-2 md:gap-3 border-b border-[#D4D8E8] bg-white px-2 sm:px-4 lg:px-5 2xl:px-6">
         {/* Left: Mobile Trigger + Brand + Campus Switcher */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 md:gap-3">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2 md:gap-3">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -192,7 +192,7 @@ export function DashboardShell() {
               <IdentityLogo size="mark" showProductTag={false} />
             </span>
             <span className="hidden sm:inline-flex">
-              <IdentityLogo size="sm" showProductTag />
+              <IdentityLogo size="sm" showProductTag={false} />
             </span>
           </Link>
 
@@ -204,7 +204,7 @@ export function DashboardShell() {
         </div>
 
         {/* Right: Super Admin Role Preview Switcher + Optional Register Link + User Profile Menu */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2 md:gap-2.5">
           <RoleSwitcher />
 
           {/* Active Context Indicator Pill on wide desktop */}
@@ -278,21 +278,6 @@ export function DashboardShell() {
             sidebarCollapsed ? 'w-[72px]' : 'w-[256px]'
           }`}
         >
-          <div
-            className={`flex h-14 shrink-0 items-center border-b border-slate-100 ${
-              sidebarCollapsed ? 'justify-center px-2' : 'px-4'
-            }`}
-          >
-            <Link
-              to="/dashboard"
-              className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
-            >
-              <IdentityLogo
-                size={sidebarCollapsed ? 'mark' : 'md'}
-                showProductTag={!sidebarCollapsed}
-              />
-            </Link>
-          </div>
           {renderSidebarLinks(sidebarCollapsed)}
           {renderSidebarFooter(sidebarCollapsed)}
         </aside>
@@ -311,8 +296,7 @@ export function DashboardShell() {
               aria-label="Mobile navigation menu"
               className="relative z-10 flex h-[100dvh] max-h-[100dvh] w-[280px] max-w-[85vw] flex-col bg-white shadow-xl"
             >
-              <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#D4D8E8] px-4">
-                <IdentityLogo size="sm" showProductTag />
+              <div className="flex h-14 shrink-0 items-center justify-end border-b border-[#D4D8E8] px-4">
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
@@ -332,7 +316,7 @@ export function DashboardShell() {
         <main className="flex-1 min-w-0">
           <div
             className={`mx-auto max-w-[1280px] px-3 pt-4 sm:px-6 sm:pt-6 lg:px-8 ${
-              activeRole !== 'STUDENT_PARENT' ? 'pb-20 sm:pb-16' : 'pb-6'
+              activeRole !== 'STUDENT_PARENT' ? 'pb-24 sm:pb-16' : 'pb-8'
             }`}
           >
             {/* Success / Info / Warning Toast Banner */}

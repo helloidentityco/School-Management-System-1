@@ -587,7 +587,7 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
 
   c.setFillRgb(0.42, 0.48, 0.57);
   c.drawText(
-    'EduCore Multi-Tenant School & HR Management System  |  Principal-Only Driver Payslip',
+    'Identity Multi-Tenant School & HR Management System  |  Principal-Only Driver Payslip',
     sheetLeft,
     footerLineY + 15,
     'F1',

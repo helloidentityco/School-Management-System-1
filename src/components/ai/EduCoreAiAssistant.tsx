@@ -47,12 +47,12 @@ function getRoleGreetingDescription(
   displayRoleLabel: string
 ): string {
   if (role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN') {
-    return `Hi! I'm your EduCore AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me for live enrollment, today's attendance, pending leaves, transport vans, PKR payroll or fee dues, or ask me to draft parent notices and letters.`;
+    return `Hi! I'm your AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me for live enrollment, today's attendance, pending leaves, transport vans, PKR payroll or fee dues, or ask me to draft parent notices and letters.`;
   }
   if (role === 'STAFF_ADMIN') {
-    return `Hi! I'm your EduCore AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me about student counts, dynamic classes & sections, HR roles, today's attendance, pending leaves, transport drivers, or routine office drafts.`;
+    return `Hi! I'm your AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me about student counts, dynamic classes & sections, HR roles, today's attendance, pending leaves, transport drivers, or routine office drafts.`;
   }
-  return `Hi! I'm your EduCore AI Assistant for ${schoolName} (${displayRoleLabel}). I'm scoped to your assigned classes for today's attendance, homework, lesson plans, marks status, and classroom drafts.`;
+  return `Hi! I'm your AI Assistant for ${schoolName} (${displayRoleLabel}). I'm scoped to your assigned classes for today's attendance, homework, lesson plans, marks status, and classroom drafts.`;
 }
 
 function formatMessageTime(iso: string): string {
@@ -441,7 +441,7 @@ export function EduCoreAiAssistant() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Open EduCore AI Assistant"
+          aria-label="Open Campus AI Assistant"
           className="print:hidden fixed bottom-5 right-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full bg-[#0023BC] px-4 text-sm font-semibold text-white shadow-lg shadow-[#0023BC]/30 transition-all duration-150 hover:bg-[#001B91] hover:shadow-xl hover:shadow-[#0023BC]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F] focus-visible:ring-offset-2"
         >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#B8F00F] text-[#000000]">
@@ -480,7 +480,7 @@ export function EduCoreAiAssistant() {
                       id="educore-ai-drawer-title"
                       className="font-display text-sm font-bold tracking-tight text-white"
                     >
-                      EduCore AI Assistant
+                      Campus AI Assistant
                     </h2>
                     <span className="inline-flex items-center rounded-md bg-[#B8F00F] px-2 py-0.5 text-[10px] font-bold text-[#000000] whitespace-nowrap">
                       {roleModeBadge}
@@ -593,7 +593,7 @@ export function EduCoreAiAssistant() {
                       </div>
 
                       <span className="mt-1 px-1 text-[10px] text-slate-400 tabular-nums">
-                        {isUser ? 'You' : 'EduCore AI'}
+                        {isUser ? 'You' : 'Identity AI'}
                         {msg.timestamp ? ` · ${formatMessageTime(msg.timestamp)}` : ''}
                       </span>
 
@@ -665,7 +665,7 @@ export function EduCoreAiAssistant() {
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
                   placeholder="Ask about campus data or request a draft..."
-                  aria-label="Ask EduCore AI Assistant"
+                  aria-label="Ask Campus AI Assistant"
                   className="h-10 min-w-0 flex-1 rounded-xl border border-[#D4D8E8] bg-[#F8FAFF] px-3.5 text-sm text-[#000000] placeholder:text-slate-400 transition-colors focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
                 />
                 <button

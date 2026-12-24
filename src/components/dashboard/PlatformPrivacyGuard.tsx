@@ -22,7 +22,7 @@ export function PlatformPrivacyGuard() {
             Platform Privacy Guard: Super Admin accounts do not have access to school-level Student, Staff, Fee Voucher, or Transport records
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
-            Super Admin is strictly a SaaS platform operator managing Main Schools, Level 2 Branch
+            Super Admin is strictly a platform operator managing Main Schools, Level 2 Branch
             Campuses, 7-day trials, and Subscription Plans. Campus-level Student profiles, Fee
             Vouchers, HR &amp; Staff records, transport drivers, attendance sheets, marks, homework,
             and calendars remain isolated to each school&apos;s own portal users.

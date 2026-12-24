@@ -482,7 +482,7 @@ export function buildStudentIdCardPdfBytes(
   );
   c.setFillRgb(0.45, 0.51, 0.6);
   c.drawText(
-    'This official Student Identity Card is generated via EduCore Multi-Tenant School Management System.',
+    'This official Student Identity Card is generated via Identity Multi-Tenant School Management System.',
     cardX + 16,
     noteY + 64,
     'F1',

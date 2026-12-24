@@ -117,7 +117,7 @@ export function ThreeCopyVoucherSheet({
                     <div className="flex items-center gap-1.5 min-w-0">
                       <img
                         src={IDENTITY_LOGO_SRC}
-                        alt="EduCore Identity"
+                        alt="Identity"
                         className="h-6 w-11 rounded bg-[#0328AD] object-contain shrink-0 ring-1 ring-white/25"
                       />
                       <div className="min-w-0">
@@ -125,7 +125,7 @@ export function ThreeCopyVoucherSheet({
                           {slip.campusName}
                         </p>
                         <p className="truncate text-[8.5px] leading-tight text-blue-100">
-                          {campusSub || 'EduCore Campus'}
+                          {campusSub || 'School Campus'}
                         </p>
                       </div>
                     </div>
@@ -430,7 +430,7 @@ export function ThreeCopyVoucherSheet({
 
               <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-1 text-[8px] text-slate-500">
                 <span>{accent.sub}</span>
-                <span className="font-mono">PKR · EduCore</span>
+                <span className="font-mono">PKR · Identity</span>
               </div>
             </section>
           );

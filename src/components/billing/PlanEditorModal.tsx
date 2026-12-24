@@ -60,7 +60,7 @@ function createInitialForm(plan: SubscriptionPlan | null): {
       code: '',
       audience: 'For multi-section schools & academies',
       description:
-        'Customizable SaaS license package with configurable module entitlements and campus limits.',
+        'Customizable license package with configurable module entitlements and campus limits.',
       monthlyPrice: '25000',
       trialDays: '7',
       isActive: true,

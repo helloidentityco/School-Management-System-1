@@ -135,7 +135,7 @@ export function SuperAdminPaymentAccountsEditor() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-[#EEF2FF] px-3 py-1 text-xs font-semibold text-[#0023BC]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Platform Receiving Accounts · PKR SaaS Billing
+            Platform Receiving Accounts · PKR Billing
           </div>
           <h2 className="mt-2 text-xl font-bold tracking-tight text-[#000000]">
             Receiving Payment Accounts
@@ -231,7 +231,7 @@ export function SuperAdminPaymentAccountsEditor() {
             value={draft.bank.accountTitle}
             disabled={!draft.bank.isEnabled}
             error={fieldErrors['bank.accountTitle']}
-            placeholder="e.g. EduCore SaaS Technologies"
+            placeholder="e.g. Identity Technologies"
             onChange={(val) => handleBankChange('accountTitle', val)}
           />
           <FieldInput
@@ -304,7 +304,7 @@ export function SuperAdminPaymentAccountsEditor() {
               value={draft.jazzCash.accountTitle}
               disabled={!draft.jazzCash.isEnabled}
               error={fieldErrors['jazzCash.accountTitle']}
-              placeholder="e.g. EduCore SaaS Billing"
+              placeholder="e.g. Identity Platform Billing"
               onChange={(val) => handleWalletChange('jazzCash', 'accountTitle', val)}
             />
             <FieldInput
@@ -370,7 +370,7 @@ export function SuperAdminPaymentAccountsEditor() {
               value={draft.easyPaisa.accountTitle}
               disabled={!draft.easyPaisa.isEnabled}
               error={fieldErrors['easyPaisa.accountTitle']}
-              placeholder="e.g. EduCore SaaS Billing"
+              placeholder="e.g. Identity Platform Billing"
               onChange={(val) => handleWalletChange('easyPaisa', 'accountTitle', val)}
             />
             <FieldInput
@@ -406,7 +406,7 @@ export function SuperAdminPaymentAccountsEditor() {
         <p className="text-xs text-[#64748B]">
           {isDirty
             ? 'Unsaved changes detected. Click Save Payment Accounts to apply.'
-            : 'Saved receiving details persist under EduCore platform billing storage.'}
+            : 'Saved receiving details persist under platform billing storage.'}
         </p>
         <div className="flex items-center gap-2.5">
           {isDirty && (

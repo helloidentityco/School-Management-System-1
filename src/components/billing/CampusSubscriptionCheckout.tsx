@@ -471,7 +471,7 @@ export function CampusSubscriptionCheckout({
             </h2>
             <p className="mt-1 text-xs text-[#64748B]">
               Compare available PKR tiers below, transfer your subscription fee using the
-              live EduCore receiving accounts, and submit your proof for Super Admin
+              live platform receiving accounts, and submit your proof for Super Admin
               verification.
             </p>
           </div>
@@ -873,7 +873,7 @@ export function CampusSubscriptionCheckout({
                 Pay for {selectedPlan.name} ({billingCycle === 'yearly' ? 'Yearly' : 'Monthly'})
               </h3>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Transfer the exact PKR amount to any enabled EduCore account below and
+                Transfer the exact PKR amount to any enabled platform account below and
                 submit your transaction reference for Super Admin verification.
               </p>
             </div>

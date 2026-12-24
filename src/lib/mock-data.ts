@@ -178,7 +178,7 @@ export const INITIAL_AUTH_ACCOUNTS: AuthAccount[] = [
     schoolId: null,
     isDemoMaster: true,
     demoLabel: 'Super Admin',
-    demoDescription: 'Platform-wide SaaS governance, schools, branches, trials & billing',
+    demoDescription: 'Platform-wide governance, schools, branches, trials & billing',
     featuredOnLogin: true,
   },
   {

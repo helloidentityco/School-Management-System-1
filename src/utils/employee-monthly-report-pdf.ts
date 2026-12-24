@@ -195,7 +195,7 @@ function buildReportFileName(employeeName: string, monthKey: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 32);
-  return `educore-monthly-report-${slug || 'employee'}-${monthKey}.pdf`;
+  return `monthly-report-${slug || 'employee'}-${monthKey}.pdf`;
 }
 
 /**
@@ -343,7 +343,7 @@ function drawFooter(c: PdfPageCanvas, payMonth: string, pageNum: number, totalPa
   c.drawLine(MARGIN_X, y - 6, PAGE_WIDTH - MARGIN_X, y - 6);
   c.setFillRgb(0.39, 0.45, 0.55);
   c.drawText(
-    `EduCore Monthly Employee Report | ${payMonth} | All amounts in PKR | Asia/Karachi (PKT)`,
+    `Monthly Employee Report | ${payMonth} | All amounts in PKR | Asia/Karachi (PKT)`,
     MARGIN_X,
     y + 4,
     'F1',
@@ -1052,7 +1052,7 @@ export function printEmployeeMonthlyReport(payload: EmployeeMonthlyReportPayload
   </table>
 
   <div class="footer">
-    <span>EduCore HR &amp; Payroll Report · All amounts in PKR · Asia/Karachi (PKT)</span>
+    <span>HR &amp; Payroll Report · All amounts in PKR · Asia/Karachi (PKT)</span>
     <span>${escapeHtml(monthKey)} · ${escapeHtml(employeeName)}</span>
   </div>
 </body>

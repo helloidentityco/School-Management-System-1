@@ -620,7 +620,7 @@ export function buildStaffPayslipPdfBytes(payload: StaffPayslipPdfPayload): Uint
 
   c.setFillRgb(0.42, 0.48, 0.57);
   c.drawText(
-    'EduCore Multi-Tenant School & HR Management System  |  Principal-Only Staff Payslip',
+    'Identity Multi-Tenant School & HR Management System  |  Principal-Only Staff Payslip',
     sheetLeft,
     footerLineY + 15,
     'F1',

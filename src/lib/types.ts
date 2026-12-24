@@ -2282,8 +2282,8 @@ export interface ResolvedBankAccountEntry {
   account: BankAccountInfo;
 }
 
-export function createDefaultBankAccountSettings(schoolName = 'EduCore Campus'): BankAccountSettings {
-  const safeTitle = (schoolName || 'EduCore Campus').trim();
+export function createDefaultBankAccountSettings(schoolName = 'School Campus'): BankAccountSettings {
+  const safeTitle = (schoolName || 'School Campus').trim();
   return {
     primary: {
       bankName: 'HBL (Habib Bank Limited)',
@@ -2319,7 +2319,7 @@ export function normalizeBankAccountInfo(
 
 export function normalizeBankAccountSettings(
   raw?: Partial<BankAccountSettings> | null,
-  schoolName = 'EduCore Campus'
+  schoolName = 'School Campus'
 ): BankAccountSettings {
   const defaults = createDefaultBankAccountSettings(schoolName);
   const rawMode = String(raw?.activeMode ?? defaults.activeMode).toUpperCase();

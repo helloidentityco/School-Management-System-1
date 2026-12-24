@@ -1042,7 +1042,7 @@ function buildAdminDraftResponse(
           ``,
           `This is to formally bring to your attention repeated late arrivals / unapproved absences recorded during the current month. Punctual reporting is essential to maintain smooth campus operations and student supervision.`,
           ``,
-          `You are advised to strictly observe official campus timings and submit prior leave applications through EduCore HR whenever absence is unavoidable. Continued non-compliance may result in further administrative review.`,
+          `You are advised to strictly observe official campus timings and submit prior leave applications through ${data.schoolName} HR whenever absence is unavoidable. Continued non-compliance may result in further administrative review.`,
           ``,
           `Sincerely,`,
           `${senderName} (${data.displayRoleLabel})`,
@@ -1140,7 +1140,7 @@ function buildAdminDraftResponse(
     const draft = [
       `Assalam-o-Alaikum ${applicantLine},`,
       ``,
-      `This is to acknowledge receipt of your leave application for ${dateRangeLine} at ${data.schoolName}. Your request has been logged in the EduCore Leave Queue for administrative review, and you will be notified once the final status is updated.`,
+      `This is to acknowledge receipt of your leave application for ${dateRangeLine} at ${data.schoolName}. Your request has been logged in the Leave Queue for administrative review, and you will be notified once the final status is updated.`,
       ``,
       `Regards,`,
       `${senderName} (${data.displayRoleLabel})`,

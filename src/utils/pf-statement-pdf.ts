@@ -197,7 +197,7 @@ function buildStatementFileName(employeeName: string, mode: 'LEDGER' | 'SETTLEME
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'employee';
   const today = getKarachiTodayIsoDate();
-  const prefix = mode === 'SETTLEMENT' ? 'educore-pf-settlement' : 'educore-pf-statement';
+  const prefix = mode === 'SETTLEMENT' ? 'pf-settlement' : 'pf-statement';
   return `${prefix}-${safeName}-${today}.pdf`;
 }
 
@@ -208,7 +208,7 @@ function drawFooter(canvas: PdfPageCanvas, label: string, pageIndex: number, tot
   canvas.drawLine(MARGIN_X, fy - 9, PAGE_WIDTH - MARGIN_X, fy - 9);
   canvas.setFillRgb(0.39, 0.45, 0.55);
   canvas.drawText(
-    'EduCore PF Ledger & Final Settlement Statement | All amounts in PKR | Asia/Karachi (PKT)',
+    'PF Ledger & Final Settlement Statement | All amounts in PKR | Asia/Karachi (PKT)',
     MARGIN_X,
     fy,
     'F1',
@@ -653,7 +653,7 @@ export function printPfStatement(payload: PfStatementPayload): void {
   </table>
 
   <div class="footer">
-    <span>EduCore PF Ledger &amp; Final Settlement Statement · All amounts in PKR · Asia/Karachi (PKT)</span>
+    <span>PF Ledger &amp; Final Settlement Statement · All amounts in PKR · Asia/Karachi (PKT)</span>
     <span>${escapeHtml(employeeName)}</span>
   </div>
 </body>

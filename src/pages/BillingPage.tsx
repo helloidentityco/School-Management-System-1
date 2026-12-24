@@ -112,7 +112,7 @@ export function BillingPage() {
           Billing Restricted to Campus Administration
         </h2>
         <p className="mt-1.5 text-sm text-[#64748B]">
-          Only School / Branch Admins and Platform Super Admin can view or manage SaaS
+          Only School / Branch Admins and Platform Super Admin can view or manage
           subscription plans.
         </p>
       </div>
@@ -168,8 +168,8 @@ export function BillingPage() {
               Editable Subscription Plans & Feature Licensing
             </h1>
             <p className="mt-1 text-sm text-[#64748B]">
-              Create, price, customize module entitlements, spotlight, or archive SaaS
-              subscription tiers persisted across EduCore.
+              Create, price, customize module entitlements, spotlight, or archive
+              subscription tiers persisted across the platform.
             </p>
           </div>
           <button
@@ -607,7 +607,7 @@ export function BillingPage() {
           Subscription & Payment for {activeSchool.name}
         </h1>
         <p className="mt-1 text-sm text-[#64748B]">
-          Compare active EduCore plans in PKR, transfer via Bank / IBAN, JazzCash, or
+          Compare active plans in PKR, transfer via Bank / IBAN, JazzCash, or
           EasyPaisa, and submit your payment proof for Super Admin verification.
         </p>
       </div>

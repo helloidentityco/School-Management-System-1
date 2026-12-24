@@ -197,7 +197,7 @@ export function UserProfileMenu() {
 
           <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 rounded-b-xl">
             <IdentityLogo size="sm" />
-            <span className="text-[11px] font-semibold text-slate-500">EduCore SaaS</span>
+            <span className="text-[11px] font-semibold text-slate-500">School &amp; HR</span>
           </div>
         </div>
       )}

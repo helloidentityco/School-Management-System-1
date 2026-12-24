@@ -812,7 +812,7 @@ function hydrateBankAccountsBySchool(
   }
   for (const [schoolId, val] of Object.entries(rawBySchool)) {
     if (!result[schoolId] && val && typeof val === 'object') {
-      result[schoolId] = normalizeBankAccountSettings(val, 'EduCore Campus');
+      result[schoolId] = normalizeBankAccountSettings(val, 'School Campus');
     }
   }
   return result;
@@ -1551,7 +1551,7 @@ function loadInitialState(): PersistedTenantState {
           );
           return {
             ...raw,
-            campusName: raw.campusName || campus?.name || 'EduCore Campus',
+            campusName: raw.campusName || campus?.name || 'School Campus',
             className: normalizeClassLabel(raw.className),
             tuitionFee: Math.max(0, Math.round(Number(raw.tuitionFee) || 0)),
             transportFee: Math.max(0, Math.round(Number(raw.transportFee) || 0)),
@@ -6007,7 +6007,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       if (isProtectedStaffRole(matched)) {
         return {
           ok: false,
-          error: `"${matched}" is a protected core EduCore role and cannot be removed.`,
+          error: `"${matched}" is a protected core role and cannot be removed.`,
         };
       }
 

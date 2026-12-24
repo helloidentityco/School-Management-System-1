@@ -205,51 +205,57 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div
-          role="dialog"
-          aria-label="Notifications panel"
-          className="absolute right-0 top-11 z-50 w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-xl shadow-slate-900/10 sm:w-[380px] dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/40"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#D4D8E8] bg-[#F4F6FC] px-4 py-3 dark:border-slate-700 dark:bg-slate-800/80">
-            <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-sm font-bold text-[#000000] dark:text-white">
-                Notifications
-              </h2>
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-[#000000]/25 backdrop-blur-[1px] sm:hidden"
+            onClick={() => setOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label="Notifications panel"
+            className="fixed inset-x-3 top-[60px] z-50 flex max-h-[75dvh] flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-xl shadow-slate-900/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[380px] sm:max-h-[460px] dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/40"
+          >
+            {/* Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#D4D8E8] bg-[#F4F6FC] px-4 py-3 dark:border-slate-700 dark:bg-slate-800/80">
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="truncate text-sm font-bold text-[#000000] dark:text-white">
+                  Notifications
+                </h2>
+                {unreadCount > 0 && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#0023BC] whitespace-nowrap dark:bg-[#B8F00F]/20 dark:text-[#B8F00F]">
+                    {unreadCount} unread
+                  </span>
+                )}
+              </div>
+
               {unreadCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#0023BC] dark:bg-[#B8F00F]/20 dark:text-[#B8F00F]">
-                  {unreadCount} unread
-                </span>
+                <button
+                  type="button"
+                  onClick={handleMarkAllAsRead}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#0023BC] transition-colors hover:bg-[#EEF2FF] whitespace-nowrap dark:text-[#B8F00F] dark:hover:bg-slate-700"
+                >
+                  <CheckCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>Mark all read</span>
+                </button>
               )}
             </div>
 
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkAllAsRead}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#0023BC] transition-colors hover:bg-[#EEF2FF] dark:text-[#B8F00F] dark:hover:bg-slate-700"
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                <span>Mark all as read</span>
-              </button>
-            )}
-          </div>
-
-          {/* Scrollable List */}
-          {notifications.length === 0 ? (
-            <div className="px-6 py-10 text-center">
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="h-5 w-5" />
+            {/* Scrollable List */}
+            {notifications.length === 0 ? (
+              <div className="px-6 py-10 text-center">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  <CheckCircle2 className="h-5 w-5" />
+                </div>
+                <p className="mt-3 text-sm font-bold text-[#000000] dark:text-white">
+                  You're all caught up!
+                </p>
+                <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
+                  No new alerts for your current role and campus.
+                </p>
               </div>
-              <p className="mt-3 text-sm font-bold text-[#000000] dark:text-white">
-                You're all caught up!
-              </p>
-              <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
-                No new alerts for your current role and campus.
-              </p>
-            </div>
-          ) : (
-            <ul className="max-h-[380px] divide-y divide-[#D4D8E8]/70 overflow-y-auto dark:divide-slate-800">
+            ) : (
+              <ul className="flex-1 divide-y divide-[#D4D8E8]/70 overflow-y-auto overscroll-y-contain sm:max-h-[380px] dark:divide-slate-800">
               {notifications.map((item) => {
                 const isUnread = !readIds.has(item.id);
                 return (
@@ -305,7 +311,8 @@ export function NotificationBell() {
               })}
             </ul>
           )}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

@@ -6,7 +6,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
     <IdentityLogo
       size={compact ? 'mark' : 'sm'}
       showProductTag={!compact}
-      subtitle="EduCore SaaS"
+      subtitle="School & HR"
     />
   );
 }

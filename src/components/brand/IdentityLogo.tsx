@@ -31,7 +31,7 @@ export function IdentityLogo({
   size = 'md',
   surface = 'light',
   showProductTag = false,
-  subtitle = 'EduCore',
+  subtitle = 'School & HR',
   className = '',
 }: IdentityLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
