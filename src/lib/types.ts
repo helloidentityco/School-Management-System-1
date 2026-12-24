@@ -35,6 +35,23 @@ export function canCreateLessonPlans(role: UserRole): boolean {
   return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'TEACHER';
 }
 
+/**
+ * Returns true ONLY for roles permitted to see the Active Plan / Subscription Status Banner.
+ * - SCHOOL_ADMIN (Principal): visible across the campus dashboard
+ * - SUPER_ADMIN: visible inside platform/billing management contexts
+ * - STAFF_ADMIN: hidden by default unless explicitly enabled via `allowStaffAdmin`
+ * - TEACHER & STUDENT_PARENT (Student / Parent): strictly hidden
+ */
+export function canViewSubscriptionBanner(
+  role: UserRole,
+  options?: { isPlatformContext?: boolean; allowStaffAdmin?: boolean }
+): boolean {
+  if (role === 'SCHOOL_ADMIN') return true;
+  if (role === 'SUPER_ADMIN') return options?.isPlatformContext ?? false;
+  if (role === 'STAFF_ADMIN') return Boolean(options?.allowStaffAdmin);
+  return false;
+}
+
 export const DEFAULT_DEMO_PASSWORD = 'demo123';
 
 export interface AuthUser {
@@ -287,8 +304,20 @@ export interface School {
   customMonthlyFee?: number | null;
   auditNote?: string;
   moduleOverrides?: Partial<Record<PlatformModuleId, ModuleOverrideState>>;
+  /** Optional per-school / per-branch GPS geofence settings for employee mobile self-attendance. */
+  attendanceGeofence?: AttendanceGeofenceConfig;
   isActive: boolean;
   stats: SchoolStats;
+}
+
+export interface AttendanceGeofenceConfig {
+  enabled: boolean;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  maxAccuracyMeters?: number;
+  label?: string;
+  updatedAt?: string;
 }
 
 export interface SubscriptionPlan {
@@ -828,6 +857,12 @@ export interface StaffMember {
   status: StaffStatus;
   /** Principal/Admin-only monthly salary in PKR (never exposed to TEACHER role UI) */
   monthlySalary: number;
+  /** Daily duty start time in 24-hour HH:mm format (Asia/Karachi PKT). Defaults to "08:00". */
+  shiftStartTime?: string;
+  /** Daily duty end time in 24-hour HH:mm format (Asia/Karachi PKT). Defaults to "14:00". */
+  shiftEndTime?: string;
+  /** Allowed grace period in minutes after shiftStartTime (non-negative integer). Defaults to 10. */
+  graceMinutes?: number;
   leaveBalance: StaffLeaveBalance;
   /** Canonical EduCore classes assigned to this teacher (1, 2, or more) */
   assignedClasses: string[];
@@ -846,6 +881,9 @@ export interface AddStaffInput {
   department: string;
   joiningDate: string;
   monthlySalary: number;
+  shiftStartTime?: string;
+  shiftEndTime?: string;
+  graceMinutes?: number;
   leaveBalance: StaffLeaveBalance;
   password?: string;
   assignedClasses?: string[];
@@ -859,6 +897,9 @@ export interface UpdateStaffInput {
   department: string;
   status: StaffStatus;
   monthlySalary?: number;
+  shiftStartTime?: string;
+  shiftEndTime?: string;
+  graceMinutes?: number;
   leaveBalance: StaffLeaveBalance;
 }
 
@@ -1546,7 +1587,8 @@ export function generateRandomStudentPassword(): string {
   return `${prefix}-${digits}`;
 }
 
-export type EmployeeAttendanceStatus = 'Present' | 'Absent' | 'Half Day' | 'On Leave';
+export type EmployeeAttendanceStatus = 'Present' | 'Late' | 'Absent' | 'Half Day' | 'On Leave';
+export type EmployeeAttendanceSource = 'ADMIN' | 'MOBILE_GPS';
 
 export interface EmployeeAttendanceRecord {
   id: string;
@@ -1555,6 +1597,34 @@ export interface EmployeeAttendanceRecord {
   date: string; // YYYY-MM-DD
   status: EmployeeAttendanceStatus;
   remarks: string;
+  /** Optional check-in time in 24-hour HH:mm format (Asia/Karachi PKT). */
+  checkInTime?: string;
+  /** Optional check-out time in 24-hour HH:mm format (Asia/Karachi PKT). */
+  checkOutTime?: string;
+  /** True when arrival exceeded shiftStartTime + graceMinutes or status was marked Late. */
+  isLate?: boolean;
+  /** Minutes strictly past shiftStartTime + graceMinutes (0 when on time). */
+  lateMinutes?: number;
+  /** True when an admin explicitly picked a status overriding automatic check-in detection. */
+  manualOverride?: boolean;
+  /** Snapshot of employee shift start time when attendance was saved. */
+  appliedShiftStartTime?: string;
+  /** Snapshot of employee shift end time when attendance was saved. */
+  appliedShiftEndTime?: string;
+  /** Snapshot of employee grace period in minutes when attendance was saved. */
+  appliedGraceMinutes?: number;
+  /** Source of the attendance record ('ADMIN' manual roll call vs 'MOBILE_GPS' self check-in/out). */
+  source?: EmployeeAttendanceSource;
+  /** True when employee coordinates were verified inside the active campus geofence. */
+  locationVerified?: boolean;
+  /** Rounded Haversine distance in meters from campus center at verification time. */
+  distanceMeters?: number;
+  /** Reported browser GPS accuracy in meters at verification time. */
+  accuracyMeters?: number;
+  /** Captured latitude at verification time (audit reference). */
+  capturedLat?: number;
+  /** Captured longitude at verification time (audit reference). */
+  capturedLng?: number;
 }
 
 export type StudentAttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Leave';
@@ -2704,13 +2774,16 @@ export interface DriverPayslipRecord {
   driverId: string;
   payMonth: string; // e.g., 'December 2026'
   baseSalary: number; // PKR
+  medicalAllowance?: number; // PKR earning/addition (>= 0, default 0)
   bonus: number; // PKR (>= 0)
-  deductions: number; // Other / manual deductions in PKR (>= 0) — excludes unpaidLeaveDeduction to avoid double cuts
+  pfDeduction?: number; // Provident Fund deduction in PKR (>= 0, default 0)
+  deductions: number; // Other / manual deductions in PKR (>= 0) — excludes unpaidLeaveDeduction & pfDeduction to avoid double cuts
   unpaidLeaveDays?: number;
-  unpaidLeaveDeduction?: number; // Auto-calculated PKR deduction from approved unpaid leaves
+  unpaidLeaveDeduction?: number; // Applied PKR leave deduction (default 0; never auto-deducted)
   unpaidLeaveNote?: string;
   perDayRate?: number;
   daysInMonth?: number;
+  netSalary?: number; // Persisted net payable = Math.max(0, (base + medicalAllowance + bonus) - (pfDeduction + unpaidLeaveDeduction + deductions))
   status: PayslipPaymentStatus;
   paidAt?: string;
   remarks?: string;
@@ -2720,7 +2793,9 @@ export interface DriverPayslipRecord {
 export interface UpsertDriverPayslipInput {
   driverId: string;
   payMonth: string;
+  medicalAllowance?: number;
   bonus?: number;
+  pfDeduction?: number;
   deductions?: number;
   unpaidLeaveDays?: number;
   unpaidLeaveDeduction?: number;
@@ -2738,13 +2813,16 @@ export interface StaffPayslipRecord {
   staffId: string;
   payMonth: string; // e.g., 'December 2026'
   baseSalary: number; // PKR
+  medicalAllowance?: number; // PKR earning/addition (>= 0, default 0)
   bonus: number; // PKR (>= 0)
-  deductions: number; // Other / manual deductions in PKR (>= 0) — excludes unpaidLeaveDeduction to avoid double cuts
+  pfDeduction?: number; // Provident Fund deduction in PKR (>= 0, default 0)
+  deductions: number; // Other / manual deductions in PKR (>= 0) — excludes unpaidLeaveDeduction & pfDeduction to avoid double cuts
   unpaidLeaveDays?: number;
-  unpaidLeaveDeduction?: number; // Auto-calculated PKR deduction from approved unpaid leaves
+  unpaidLeaveDeduction?: number; // Applied PKR leave deduction (default 0; never auto-deducted)
   unpaidLeaveNote?: string;
   perDayRate?: number;
   daysInMonth?: number;
+  netSalary?: number; // Persisted net payable = Math.max(0, (base + medicalAllowance + bonus) - (pfDeduction + unpaidLeaveDeduction + deductions))
   status: PayslipPaymentStatus;
   paidAt?: string;
   remarks?: string;
@@ -2754,7 +2832,9 @@ export interface StaffPayslipRecord {
 export interface UpsertStaffPayslipInput {
   staffId: string;
   payMonth: string;
+  medicalAllowance?: number;
   bonus?: number;
+  pfDeduction?: number;
   deductions?: number;
   unpaidLeaveDays?: number;
   unpaidLeaveDeduction?: number;
@@ -2776,13 +2856,19 @@ export function computePayslipNetPayable(
   baseSalary: number,
   bonus = 0,
   deductions = 0,
-  unpaidLeaveDeduction = 0
+  unpaidLeaveDeduction = 0,
+  medicalAllowance = 0,
+  pfDeduction = 0
 ): number {
   const safeBase = Math.max(0, Math.round(Number(baseSalary) || 0));
+  const safeMedical = Math.max(0, Math.round(Number(medicalAllowance) || 0));
   const safeBonus = Math.max(0, Math.round(Number(bonus) || 0));
+  const safePf = Math.max(0, Math.round(Number(pfDeduction) || 0));
   const safeDeductions = Math.max(0, Math.round(Number(deductions) || 0));
   const safeUnpaid = Math.max(0, Math.round(Number(unpaidLeaveDeduction) || 0));
-  return Math.max(0, safeBase + safeBonus - safeDeductions - safeUnpaid);
+  const grossEarnings = safeBase + safeMedical + safeBonus;
+  const totalDeductions = safePf + safeUnpaid + safeDeductions;
+  return Math.max(0, grossEarnings - totalDeductions);
 }
 
 export function parsePayMonthParts(payMonth: string): { month: string; year: string } {

@@ -4,6 +4,7 @@ import {
   Banknote,
   BookOpenCheck,
   Check,
+  Clock,
   Eye,
   EyeOff,
   KeyRound,
@@ -27,6 +28,17 @@ import {
 } from '../../lib/types';
 import { SubjectSelect } from '../ui/SubjectSelect';
 import { StaffRoleSelectWithAdd } from './StaffRoleSelectWithAdd';
+import {
+  DEFAULT_GRACE_MINUTES,
+  DEFAULT_SHIFT_END_TIME,
+  DEFAULT_SHIFT_START_TIME,
+  computeLateCutoffHHMM,
+  formatShiftTimePKT,
+  formatShiftWindowPKT,
+  normalizeGraceMinutes,
+  normalizeShiftEndTime,
+  normalizeShiftStartTime,
+} from '../../lib/attendance-utils';
 
 interface AddStaffModalProps {
   open: boolean;
@@ -43,6 +55,9 @@ interface StaffFormState {
   department: string;
   joiningDate: string;
   monthlySalary: string;
+  shiftStartTime: string;
+  shiftEndTime: string;
+  graceMinutes: string;
   password: string;
   casual: string;
   sick: string;
@@ -77,6 +92,9 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
     department: defaultSubject,
     joiningDate: getTodayIsoDate(),
     monthlySalary: '',
+    shiftStartTime: DEFAULT_SHIFT_START_TIME,
+    shiftEndTime: DEFAULT_SHIFT_END_TIME,
+    graceMinutes: String(DEFAULT_GRACE_MINUTES),
     password: DEFAULT_DEMO_PASSWORD,
     casual: '8',
     sick: '10',
@@ -107,6 +125,9 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
       department: initialRole === 'Teacher' ? availableSubjects[0] ?? DEFAULT_SUBJECTS[0] : '',
       joiningDate: getTodayIsoDate(),
       monthlySalary: '',
+      shiftStartTime: DEFAULT_SHIFT_START_TIME,
+      shiftEndTime: DEFAULT_SHIFT_END_TIME,
+      graceMinutes: String(DEFAULT_GRACE_MINUTES),
       password: DEFAULT_DEMO_PASSWORD,
       casual: '8',
       sick: '10',
@@ -163,6 +184,13 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
     if (form.password.trim() && form.password.trim().length < 4) {
       next.password = 'Initial password must be at least 4 characters.';
     }
+    const parsedGrace = Number(form.graceMinutes);
+    if (
+      form.graceMinutes.trim() !== '' &&
+      (!Number.isFinite(parsedGrace) || parsedGrace < 0 || parsedGrace > 180)
+    ) {
+      next.graceMinutes = 'Enter grace time between 0 and 180 minutes.';
+    }
     return next;
   };
 
@@ -217,6 +245,9 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
       department: form.department.trim(),
       joiningDate: form.joiningDate || getTodayIsoDate(),
       monthlySalary: showFinancials ? Math.round(Number(form.monthlySalary)) : 0,
+      shiftStartTime: normalizeShiftStartTime(form.shiftStartTime),
+      shiftEndTime: normalizeShiftEndTime(form.shiftEndTime),
+      graceMinutes: normalizeGraceMinutes(form.graceMinutes),
       password: form.password.trim() || DEFAULT_DEMO_PASSWORD,
       leaveBalance: {
         casual: Math.max(0, parseInt(form.casual, 10) || 0),
@@ -428,6 +459,94 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
                 className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs text-[#000000] focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
               />
             </div>
+          </div>
+
+          {/* Shift Timing & Grace Period (Asia/Karachi PKT) */}
+          <div className="rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#000000]">
+                <Clock className="h-3.5 w-3.5 text-[#0023BC]" />
+                <span>Shift Timing &amp; Grace Period (PKT)</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center rounded-md bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#000000] ring-1 ring-inset ring-[#D4D8E8] tabular-nums">
+                  {formatShiftWindowPKT(form.shiftStartTime, form.shiftEndTime)}
+                </span>
+                <span className="inline-flex items-center rounded-md bg-[#EEF2FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0023BC] tabular-nums">
+                  Late after{' '}
+                  {formatShiftTimePKT(
+                    computeLateCutoffHHMM(form.shiftStartTime, normalizeGraceMinutes(form.graceMinutes))
+                  )}{' '}
+                  PKT
+                </span>
+              </div>
+            </div>
+            <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="staff-shift-start"
+                  className="block text-[11px] font-semibold text-slate-700"
+                >
+                  Duty Start (In, PKT)
+                </label>
+                <input
+                  id="staff-shift-start"
+                  type="time"
+                  value={form.shiftStartTime}
+                  onChange={(e) => setField('shiftStartTime', e.target.value)}
+                  className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs font-semibold text-[#000000] tabular-nums focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="staff-shift-end"
+                  className="block text-[11px] font-semibold text-slate-700"
+                >
+                  Duty End (Out, PKT)
+                </label>
+                <input
+                  id="staff-shift-end"
+                  type="time"
+                  value={form.shiftEndTime}
+                  onChange={(e) => setField('shiftEndTime', e.target.value)}
+                  className="mt-1 block h-9 w-full rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs font-semibold text-[#000000] tabular-nums focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="staff-grace-minutes"
+                  className="block text-[11px] font-semibold text-slate-700"
+                >
+                  Grace Time (min)
+                </label>
+                <input
+                  id="staff-grace-minutes"
+                  type="number"
+                  min={0}
+                  max={180}
+                  step={1}
+                  value={form.graceMinutes}
+                  onChange={(e) => setField('graceMinutes', e.target.value)}
+                  className={`mt-1 block h-9 w-full rounded-lg border bg-white px-2.5 font-mono text-xs font-semibold text-[#000000] tabular-nums focus:outline-none focus:ring-2 ${
+                    errors.graceMinutes
+                      ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20'
+                      : 'border-[#D4D8E8] focus:border-[#0023BC] focus:ring-[#0023BC]/20'
+                  }`}
+                />
+              </div>
+            </div>
+            {errors.graceMinutes ? (
+              <p className="mt-1.5 flex items-center gap-1 text-xs text-rose-600">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>{errors.graceMinutes}</span>
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                Arrivals after duty start + grace window count as Late in PKT. Cumulative rule:{' '}
+                <strong className="text-[#000000]">3 Lates = 1 Absent</strong> (reference only — no
+                auto-deduction).
+              </p>
+            )}
           </div>
 
           {/* Monthly Salary (PKR) — Principal / Super Admin Only Confidential Payroll */}

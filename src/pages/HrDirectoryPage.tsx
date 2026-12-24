@@ -36,6 +36,11 @@ import { ManageStaffRolesModal } from '../components/hr/ManageStaffRolesModal';
 import { StaffProfileDrawer } from '../components/hr/StaffProfileDrawer';
 import { StaffRoleSelectWithAdd } from '../components/hr/StaffRoleSelectWithAdd';
 import { TeacherClassAssignModal } from '../components/hr/TeacherClassAssignModal';
+import { computeEmployeeCumulativePfLedger } from '../lib/payroll-utils';
+import {
+  formatShiftWindowPKT,
+  normalizeGraceMinutes,
+} from '../lib/attendance-utils';
 
 export function HrDirectoryPage() {
   const {
@@ -43,6 +48,7 @@ export function HrDirectoryPage() {
     activeRole,
     activeStaffMembers,
     activeEmployeeAttendance,
+    activeStaffPayslips,
     campusStaffRoles,
   } = useTenant();
 
@@ -146,13 +152,29 @@ export function HrDirectoryPage() {
   ).length;
   const activeTodayCount = activeStaffMembers.filter((s) => {
     const todayStatus = todayAttendanceMap.get(s.id);
-    if (todayStatus) return todayStatus === 'Present' || todayStatus === 'Half Day';
+    if (todayStatus) {
+      return todayStatus === 'Present' || todayStatus === 'Late' || todayStatus === 'Half Day';
+    }
     return s.status === 'Active';
   }).length;
   const totalMonthlyPayroll = activeStaffMembers.reduce(
     (sum, s) => sum + (Number.isFinite(s.monthlySalary) ? s.monthlySalary : 0),
     0
   );
+
+  const pfByStaffId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!showFinancials) return map;
+    for (const member of activeStaffMembers) {
+      const ledger = computeEmployeeCumulativePfLedger(member.id, activeStaffPayslips, {
+        schoolId: activeSchool.id,
+      });
+      if (ledger.totalAccumulatedPf > 0) {
+        map.set(member.id, ledger.totalAccumulatedPf);
+      }
+    }
+    return map;
+  }, [showFinancials, activeStaffMembers, activeStaffPayslips, activeSchool.id]);
 
   const selectedStaff: StaffMember | null =
     activeStaffMembers.find((s) => s.id === selectedStaffId) ?? null;
@@ -379,6 +401,10 @@ export function HrDirectoryPage() {
                       <td className="px-4 py-3.5">
                         <p className="text-xs font-medium text-[#000000]">{member.roleTitle}</p>
                         <p className="text-xs text-slate-500">{member.department}</p>
+                        <p className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums whitespace-nowrap">
+                          {formatShiftWindowPKT(member.shiftStartTime, member.shiftEndTime)} ·{' '}
+                          {normalizeGraceMinutes(member.graceMinutes)}m grace
+                        </p>
                       </td>
                       <td className="px-4 py-3.5">
                         {!isTeacher ? (
@@ -419,6 +445,11 @@ export function HrDirectoryPage() {
                             <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
                               Not Set
                             </span>
+                          )}
+                          {(pfByStaffId.get(member.id) ?? 0) > 0 && (
+                            <p className="mt-1 font-mono text-[10px] font-bold text-[#0023BC] tabular-nums">
+                              PF: {formatPKR(pfByStaffId.get(member.id) ?? 0)}
+                            </p>
                           )}
                         </td>
                       )}

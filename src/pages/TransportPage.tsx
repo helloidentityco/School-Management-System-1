@@ -42,10 +42,12 @@ import {
   getDriverBreakdownForStudents,
   getTeacherScopedDriverEntries,
 } from '../lib/transport-utils';
+import { computeEmployeeCumulativePfLedger } from '../lib/payroll-utils';
 import { CampusLevelBadge } from '../components/ui/BrandMark';
 import { AddDriverModal } from '../components/transport/AddDriverModal';
 import { DriverDetailsDrawer } from '../components/transport/DriverDetailsDrawer';
 import { DriverPayslipModal } from '../components/transport/DriverPayslipModal';
+import { EmployeePfLedgerModal } from '../components/hr/EmployeePfLedgerModal';
 
 type VanFilter = 'ALL' | DriverTransportType;
 type TransportViewMode = 'DRIVERS' | 'STUDENTS';
@@ -56,6 +58,7 @@ export function TransportPage() {
     activeSchool,
     activeDrivers,
     activeStudents,
+    activeDriverPayslips,
     currentStaffMember,
     updateDriver,
     deleteDriver,
@@ -70,6 +73,7 @@ export function TransportPage() {
   const [editingDriver, setEditingDriver] = useState<DriverRecord | null>(null);
   const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
   const [payslipDriverId, setPayslipDriverId] = useState<string | null>(null);
+  const [settlementDriverId, setSettlementDriverId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -802,7 +806,13 @@ export function TransportPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => setConfirmDeleteId(drv.id)}
+                                    onClick={() => {
+                                      if (showFinancials && isEligibleForDriverPayslip(drv)) {
+                                        setSettlementDriverId(drv.id);
+                                      } else {
+                                        setConfirmDeleteId(drv.id);
+                                      }
+                                    }}
                                     aria-label={`Delete ${drv.driverName}`}
                                     className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4D8E8] bg-white text-slate-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                                   >
@@ -960,7 +970,13 @@ export function TransportPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmDeleteId(drv.id)}
+                                  onClick={() => {
+                                    if (showFinancials && isEligibleForDriverPayslip(drv)) {
+                                      setSettlementDriverId(drv.id);
+                                    } else {
+                                      setConfirmDeleteId(drv.id);
+                                    }
+                                  }}
                                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -1115,6 +1131,43 @@ export function TransportPage() {
           onClose={() => setPayslipDriverId(null)}
         />
       )}
+
+      {/* Driver Final Settlement / Exit PF Statement Modal before removal */}
+      {showFinancials && (() => {
+        const settlementDriver = settlementDriverId
+          ? activeDrivers.find((d) => d.id === settlementDriverId) ?? null
+          : null;
+        if (!settlementDriver) return null;
+        const ledger = computeEmployeeCumulativePfLedger(
+          settlementDriver.id,
+          activeDriverPayslips,
+          { schoolId: activeSchool.id }
+        );
+        return (
+          <EmployeePfLedgerModal
+            open
+            mode="SETTLEMENT"
+            employeeName={settlementDriver.driverName}
+            roleLabel="School Van Driver"
+            departmentOrSubtitle={`${settlementDriver.vehicleNumber} · ${settlementDriver.vanName}${
+              settlementDriver.routeArea ? ` · ${settlementDriver.routeArea}` : ''
+            }`}
+            phone={settlementDriver.contactNo}
+            ledger={ledger}
+            removalWarning="Removing this driver permanently clears their active vehicle record and linked payslips. Download or print the A4 PF Statement first for your audit trail."
+            confirmActionLabel="Confirm Remove Driver"
+            confirmActionVariant="danger"
+            onConfirmAction={() => {
+              deleteDriver(settlementDriver.id);
+              if (selectedDriverId === settlementDriver.id) {
+                setSelectedDriverId(null);
+              }
+              setSettlementDriverId(null);
+            }}
+            onClose={() => setSettlementDriverId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

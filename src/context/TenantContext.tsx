@@ -18,8 +18,10 @@ import {
   INITIAL_TENANT_PAYMENTS,
 } from '../lib/mock-data';
 import {
+  EmployeeCumulativePfLedger,
   buildLeaveDeductionKey,
   calculateEmployeeUnpaidLeaveDeduction,
+  computeEmployeeCumulativePfLedger,
   payMonthToKey,
 } from '../lib/payroll-utils';
 import {
@@ -66,9 +68,11 @@ import {
   DEFAULT_PAYROLL_MONTH,
   DEFAULT_STAFF_ROLES,
   DEFAULT_SUBJECTS,
+  AttendanceGeofenceConfig,
   DriverPayslipRecord,
   DriverRecord,
   EmployeeAttendanceRecord,
+  EmployeeAttendanceSource,
   EmployeeAttendanceStatus,
   ExamMarkRecord,
   ExamName,
@@ -189,6 +193,20 @@ import {
   mergeVoucherExtraCharges,
   parseBillingMonthParts,
 } from '../lib/fee-voucher-utils';
+import {
+  evaluateCheckInLateness,
+  getCurrentKarachiHHMM,
+  normalizeGraceMinutes,
+  normalizeShiftEndTime,
+  normalizeShiftStartTime,
+  parseTimeToMinutes,
+} from '../lib/attendance-utils';
+import {
+  GeofenceFailureReason,
+  isValidCoordinatePair,
+  normalizeAttendanceGeofence,
+  verifyCampusGeofence,
+} from '../lib/geofence-utils';
 
 const STORAGE_KEY = 'educore_saas_phase1_state_v1';
 
@@ -256,6 +274,31 @@ interface EmployeeAttendanceEntryInput {
   staffId: string;
   status: EmployeeAttendanceStatus;
   remarks: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  isLate?: boolean;
+  lateMinutes?: number;
+  manualOverride?: boolean;
+  appliedShiftStartTime?: string;
+  appliedShiftEndTime?: string;
+  appliedGraceMinutes?: number;
+}
+
+export interface RecordSelfGpsAttendanceInput {
+  action: 'CHECK_IN' | 'CHECK_OUT';
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null | undefined;
+}
+
+export interface RecordSelfGpsAttendanceResult {
+  ok: boolean;
+  error?: string;
+  reason?: GeofenceFailureReason | 'UNAUTHORIZED' | 'ALREADY_RECORDED';
+  distanceMeters?: number;
+  timePKT?: string;
+  status?: EmployeeAttendanceStatus;
+  date?: string;
 }
 
 interface StudentAttendanceEntryInput {
@@ -271,6 +314,8 @@ interface TenantContextValue {
   currentUser: AuthUser | null;
   currentStudent: StudentRecord | null;
   currentStaffMember: StaffMember | null;
+  /** Strictly self-scoped, read-only PF ledger for the currently logged-in employee/teacher only. */
+  myOwnPfLedger: EmployeeCumulativePfLedger | null;
   activeDisplayRoleLabel: string;
   getUserDisplayRoleLabel: (
     user?: Pick<AuthUser, 'role' | 'staffId' | 'email' | 'name' | 'schoolId'> | null
@@ -420,6 +465,13 @@ interface TenantContextValue {
     date: string,
     entries: EmployeeAttendanceEntryInput[]
   ) => void;
+  updateSchoolAttendanceGeofence: (
+    schoolId: string,
+    config: AttendanceGeofenceConfig
+  ) => { ok: boolean; error?: string };
+  recordSelfGpsAttendance: (
+    input: RecordSelfGpsAttendanceInput
+  ) => RecordSelfGpsAttendanceResult;
   saveStudentAttendance: (
     schoolId: string,
     date: string,
@@ -897,10 +949,14 @@ function loadInitialState(): PersistedTenantState {
         s.customMonthlyFee < 1000
           ? s.customMonthlyFee * 200
           : s.customMonthlyFee;
-      const baseSchool =
-        migratedCustomFee !== s.customMonthlyFee
-          ? { ...s, customMonthlyFee: migratedCustomFee }
-          : s;
+      const hydratedGeofence = normalizeAttendanceGeofence(s.attendanceGeofence);
+      const baseSchool: School = {
+        ...s,
+        ...(migratedCustomFee !== s.customMonthlyFee
+          ? { customMonthlyFee: migratedCustomFee }
+          : {}),
+        ...(hydratedGeofence ? { attendanceGeofence: hydratedGeofence } : {}),
+      };
       if (baseSchool.planId) return baseSchool;
       const resolved = resolveSchoolPlan(baseSchool, plans);
       return resolved ? { ...baseSchool, planId: resolved.id } : baseSchool;
@@ -1061,6 +1117,9 @@ function loadInitialState(): PersistedTenantState {
               ...raw,
               roleTitle: normalizedRoleTitle,
               monthlySalary,
+              shiftStartTime: normalizeShiftStartTime(raw.shiftStartTime ?? seeded?.shiftStartTime),
+              shiftEndTime: normalizeShiftEndTime(raw.shiftEndTime ?? seeded?.shiftEndTime),
+              graceMinutes: normalizeGraceMinutes(raw.graceMinutes ?? seeded?.graceMinutes),
               assignedClasses: normalizedClasses,
               assignedSections:
                 normalizedSections && normalizedSections.length > 0
@@ -1281,11 +1340,95 @@ function loadInitialState(): PersistedTenantState {
           })
         : schools;
 
-    const employeeAttendance = (
+    const staffShiftLookup = new Map(
+      staffMembers.map((s) => [
+        s.id,
+        {
+          shiftStartTime: normalizeShiftStartTime(s.shiftStartTime),
+          shiftEndTime: normalizeShiftEndTime(s.shiftEndTime),
+          graceMinutes: normalizeGraceMinutes(s.graceMinutes),
+        },
+      ])
+    );
+
+    const employeeAttendance: EmployeeAttendanceRecord[] = (
       Array.isArray(parsed.employeeAttendance)
         ? parsed.employeeAttendance
         : INITIAL_EMPLOYEE_ATTENDANCE
-    ).filter((rec) => !removedOwnerStaffIds.has(rec.staffId));
+    )
+      .filter((rec) => !removedOwnerStaffIds.has(rec.staffId))
+      .map((rec) => {
+        const shiftInfo = staffShiftLookup.get(rec.staffId);
+        const appliedShiftStartTime = rec.appliedShiftStartTime
+          ? normalizeShiftStartTime(rec.appliedShiftStartTime)
+          : shiftInfo?.shiftStartTime;
+        const appliedShiftEndTime = rec.appliedShiftEndTime
+          ? normalizeShiftEndTime(rec.appliedShiftEndTime)
+          : shiftInfo?.shiftEndTime;
+        const appliedGraceMinutes =
+          rec.appliedGraceMinutes !== undefined
+            ? normalizeGraceMinutes(rec.appliedGraceMinutes)
+            : shiftInfo?.graceMinutes;
+        const hasValidCheckIn = parseTimeToMinutes(rec.checkInTime) !== null;
+        const checkInTime = hasValidCheckIn
+          ? normalizeShiftStartTime(rec.checkInTime)
+          : undefined;
+        const hasValidCheckOut = parseTimeToMinutes(rec.checkOutTime) !== null;
+        const checkOutTime = hasValidCheckOut
+          ? normalizeShiftEndTime(rec.checkOutTime)
+          : undefined;
+        const safeLateMinutes =
+          typeof rec.lateMinutes === 'number' && Number.isFinite(rec.lateMinutes)
+            ? Math.max(0, Math.round(rec.lateMinutes))
+            : undefined;
+        const validStatus: EmployeeAttendanceStatus =
+          rec.status === 'Present' ||
+          rec.status === 'Late' ||
+          rec.status === 'Absent' ||
+          rec.status === 'Half Day' ||
+          rec.status === 'On Leave'
+            ? rec.status
+            : 'Present';
+        const safeSource: EmployeeAttendanceSource | undefined =
+          rec.source === 'MOBILE_GPS' || rec.source === 'ADMIN' ? rec.source : undefined;
+        const safeDistance =
+          typeof rec.distanceMeters === 'number' && Number.isFinite(rec.distanceMeters)
+            ? Math.max(0, Math.round(rec.distanceMeters))
+            : undefined;
+        const safeAccuracy =
+          typeof rec.accuracyMeters === 'number' && Number.isFinite(rec.accuracyMeters)
+            ? Math.max(0, Math.round(rec.accuracyMeters))
+            : undefined;
+        const hasValidCapturedCoords = isValidCoordinatePair(rec.capturedLat, rec.capturedLng);
+        return {
+          ...rec,
+          status: validStatus,
+          ...(checkInTime ? { checkInTime } : { checkInTime: undefined }),
+          ...(checkOutTime ? { checkOutTime } : { checkOutTime: undefined }),
+          ...(typeof rec.isLate === 'boolean'
+            ? { isLate: rec.isLate }
+            : validStatus === 'Late'
+            ? { isLate: true }
+            : {}),
+          ...(safeLateMinutes !== undefined ? { lateMinutes: safeLateMinutes } : {}),
+          ...(rec.manualOverride ? { manualOverride: true } : {}),
+          ...(appliedShiftStartTime ? { appliedShiftStartTime } : {}),
+          ...(appliedShiftEndTime ? { appliedShiftEndTime } : {}),
+          ...(appliedGraceMinutes !== undefined ? { appliedGraceMinutes } : {}),
+          ...(safeSource ? { source: safeSource } : {}),
+          ...(typeof rec.locationVerified === 'boolean'
+            ? { locationVerified: rec.locationVerified }
+            : {}),
+          ...(safeDistance !== undefined ? { distanceMeters: safeDistance } : {}),
+          ...(safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
+          ...(hasValidCapturedCoords
+            ? {
+                capturedLat: Number(Number(rec.capturedLat).toFixed(6)),
+                capturedLng: Number(Number(rec.capturedLng).toFixed(6)),
+              }
+            : {}),
+        };
+      });
     const studentAttendance = Array.isArray(parsed.studentAttendance)
       ? parsed.studentAttendance.map((rec) => ({
           ...rec,
@@ -1469,33 +1612,51 @@ function loadInitialState(): PersistedTenantState {
                   typeof p.payMonth === 'string'
               )
           )
-          .map((p) => ({
-            ...p,
-            baseSalary: Math.max(0, Math.round(Number(p.baseSalary) || 0)),
-            bonus: Math.max(0, Math.round(Number(p.bonus) || 0)),
-            deductions: Math.max(0, Math.round(Number(p.deductions) || 0)),
-            unpaidLeaveDays:
-              p.unpaidLeaveDays !== undefined
-                ? Math.max(0, Math.round(Number(p.unpaidLeaveDays) || 0))
-                : undefined,
-            unpaidLeaveDeduction:
+          .map((p) => {
+            const baseSalary = Math.max(0, Math.round(Number(p.baseSalary) || 0));
+            const medicalAllowance = Math.max(0, Math.round(Number(p.medicalAllowance) || 0));
+            const bonus = Math.max(0, Math.round(Number(p.bonus) || 0));
+            const pfDeduction = Math.max(0, Math.round(Number(p.pfDeduction) || 0));
+            const deductions = Math.max(0, Math.round(Number(p.deductions) || 0));
+            const unpaidLeaveDeduction =
               p.unpaidLeaveDeduction !== undefined
                 ? Math.max(0, Math.round(Number(p.unpaidLeaveDeduction) || 0))
-                : undefined,
-            perDayRate:
-              p.perDayRate !== undefined
-                ? Math.max(0, Math.round(Number(p.perDayRate) || 0))
-                : undefined,
-            daysInMonth:
-              p.daysInMonth !== undefined
-                ? Math.max(1, Math.round(Number(p.daysInMonth) || 30))
-                : undefined,
-            unpaidLeaveNote:
-              typeof p.unpaidLeaveNote === 'string' && p.unpaidLeaveNote.trim()
-                ? p.unpaidLeaveNote.trim()
-                : undefined,
-            status: p.status === 'PAID' ? 'PAID' : 'PENDING',
-          }))
+                : undefined;
+            return {
+              ...p,
+              baseSalary,
+              medicalAllowance,
+              bonus,
+              pfDeduction,
+              deductions,
+              unpaidLeaveDays:
+                p.unpaidLeaveDays !== undefined
+                  ? Math.max(0, Math.round(Number(p.unpaidLeaveDays) || 0))
+                  : undefined,
+              unpaidLeaveDeduction,
+              netSalary: computePayslipNetPayable(
+                baseSalary,
+                bonus,
+                deductions,
+                unpaidLeaveDeduction ?? 0,
+                medicalAllowance,
+                pfDeduction
+              ),
+              perDayRate:
+                p.perDayRate !== undefined
+                  ? Math.max(0, Math.round(Number(p.perDayRate) || 0))
+                  : undefined,
+              daysInMonth:
+                p.daysInMonth !== undefined
+                  ? Math.max(1, Math.round(Number(p.daysInMonth) || 30))
+                  : undefined,
+              unpaidLeaveNote:
+                typeof p.unpaidLeaveNote === 'string' && p.unpaidLeaveNote.trim()
+                  ? p.unpaidLeaveNote.trim()
+                  : undefined,
+              status: p.status === 'PAID' ? 'PAID' : 'PENDING',
+            };
+          })
       : [];
 
     const staffPayslips: StaffPayslipRecord[] = Array.isArray(parsed.staffPayslips)
@@ -1510,33 +1671,51 @@ function loadInitialState(): PersistedTenantState {
                   typeof p.payMonth === 'string'
               )
           )
-          .map((p) => ({
-            ...p,
-            baseSalary: Math.max(0, Math.round(Number(p.baseSalary) || 0)),
-            bonus: Math.max(0, Math.round(Number(p.bonus) || 0)),
-            deductions: Math.max(0, Math.round(Number(p.deductions) || 0)),
-            unpaidLeaveDays:
-              p.unpaidLeaveDays !== undefined
-                ? Math.max(0, Math.round(Number(p.unpaidLeaveDays) || 0))
-                : undefined,
-            unpaidLeaveDeduction:
+          .map((p) => {
+            const baseSalary = Math.max(0, Math.round(Number(p.baseSalary) || 0));
+            const medicalAllowance = Math.max(0, Math.round(Number(p.medicalAllowance) || 0));
+            const bonus = Math.max(0, Math.round(Number(p.bonus) || 0));
+            const pfDeduction = Math.max(0, Math.round(Number(p.pfDeduction) || 0));
+            const deductions = Math.max(0, Math.round(Number(p.deductions) || 0));
+            const unpaidLeaveDeduction =
               p.unpaidLeaveDeduction !== undefined
                 ? Math.max(0, Math.round(Number(p.unpaidLeaveDeduction) || 0))
-                : undefined,
-            perDayRate:
-              p.perDayRate !== undefined
-                ? Math.max(0, Math.round(Number(p.perDayRate) || 0))
-                : undefined,
-            daysInMonth:
-              p.daysInMonth !== undefined
-                ? Math.max(1, Math.round(Number(p.daysInMonth) || 30))
-                : undefined,
-            unpaidLeaveNote:
-              typeof p.unpaidLeaveNote === 'string' && p.unpaidLeaveNote.trim()
-                ? p.unpaidLeaveNote.trim()
-                : undefined,
-            status: p.status === 'PAID' ? 'PAID' : 'PENDING',
-          }))
+                : undefined;
+            return {
+              ...p,
+              baseSalary,
+              medicalAllowance,
+              bonus,
+              pfDeduction,
+              deductions,
+              unpaidLeaveDays:
+                p.unpaidLeaveDays !== undefined
+                  ? Math.max(0, Math.round(Number(p.unpaidLeaveDays) || 0))
+                  : undefined,
+              unpaidLeaveDeduction,
+              netSalary: computePayslipNetPayable(
+                baseSalary,
+                bonus,
+                deductions,
+                unpaidLeaveDeduction ?? 0,
+                medicalAllowance,
+                pfDeduction
+              ),
+              perDayRate:
+                p.perDayRate !== undefined
+                  ? Math.max(0, Math.round(Number(p.perDayRate) || 0))
+                  : undefined,
+              daysInMonth:
+                p.daysInMonth !== undefined
+                  ? Math.max(1, Math.round(Number(p.daysInMonth) || 30))
+                  : undefined,
+              unpaidLeaveNote:
+                typeof p.unpaidLeaveNote === 'string' && p.unpaidLeaveNote.trim()
+                  ? p.unpaidLeaveNote.trim()
+                  : undefined,
+              status: p.status === 'PAID' ? 'PAID' : 'PENDING',
+            };
+          })
       : [];
 
     const classSectionsBySchool = hydrateClassSectionsBySchool({
@@ -3121,6 +3300,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           : getDefaultStaffSalary(normalizedRoleTitle)
         : 0;
 
+      const shiftStartTime = normalizeShiftStartTime(input.shiftStartTime);
+      const shiftEndTime = normalizeShiftEndTime(input.shiftEndTime);
+      const graceMinutes = normalizeGraceMinutes(input.graceMinutes);
+
       const newStaff: StaffMember = {
         id: `stf-${Date.now()}`,
         schoolId: input.schoolId,
@@ -3132,6 +3315,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         joiningDate: input.joiningDate || getTodayIsoDate(),
         status: 'Active',
         monthlySalary,
+        shiftStartTime,
+        shiftEndTime,
+        graceMinutes,
         leaveBalance: {
           casual: Math.max(0, Number(input.leaveBalance.casual) || 0),
           sick: Math.max(0, Number(input.leaveBalance.sick) || 0),
@@ -3269,6 +3455,18 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
                   department: trimmedDepartment,
                   status: input.status,
                   monthlySalary: allowSalary ? resolvedSalary : stf.monthlySalary,
+                  shiftStartTime:
+                    input.shiftStartTime !== undefined
+                      ? normalizeShiftStartTime(input.shiftStartTime)
+                      : normalizeShiftStartTime(stf.shiftStartTime),
+                  shiftEndTime:
+                    input.shiftEndTime !== undefined
+                      ? normalizeShiftEndTime(input.shiftEndTime)
+                      : normalizeShiftEndTime(stf.shiftEndTime),
+                  graceMinutes:
+                    input.graceMinutes !== undefined
+                      ? normalizeGraceMinutes(input.graceMinutes)
+                      : normalizeGraceMinutes(stf.graceMinutes),
                   leaveBalance: {
                     casual: Math.max(0, Number(input.leaveBalance.casual) || 0),
                     sick: Math.max(0, Number(input.leaveBalance.sick) || 0),
@@ -3859,17 +4057,86 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const today = getTodayIsoDate();
       setState((prev) => {
         const entryMap = new Map(entries.map((e) => [e.staffId, e]));
+        const previousByStaffId = new Map(
+          prev.employeeAttendance
+            .filter((rec) => rec.schoolId === schoolId && rec.date === date && entryMap.has(rec.staffId))
+            .map((rec) => [rec.staffId, rec])
+        );
         const retained = prev.employeeAttendance.filter(
           (rec) => !(rec.schoolId === schoolId && rec.date === date && entryMap.has(rec.staffId))
         );
-        const upserted: EmployeeAttendanceRecord[] = entries.map((entry) => ({
-          id: `ea-${schoolId}-${entry.staffId}-${date}`,
-          schoolId,
-          staffId: entry.staffId,
-          date,
-          status: entry.status,
-          remarks: entry.remarks.trim(),
-        }));
+        const staffById = new Map(prev.staffMembers.map((s) => [s.id, s]));
+        const upserted: EmployeeAttendanceRecord[] = entries.map((entry) => {
+          const prevRec = previousByStaffId.get(entry.staffId);
+          const staff = staffById.get(entry.staffId);
+          const appliedShiftStartTime = normalizeShiftStartTime(
+            entry.appliedShiftStartTime ?? staff?.shiftStartTime
+          );
+          const appliedShiftEndTime = normalizeShiftEndTime(
+            entry.appliedShiftEndTime ?? staff?.shiftEndTime
+          );
+          const appliedGraceMinutes = normalizeGraceMinutes(
+            entry.appliedGraceMinutes ?? staff?.graceMinutes
+          );
+          const hasValidCheckIn = parseTimeToMinutes(entry.checkInTime) !== null;
+          const checkInTime = hasValidCheckIn
+            ? normalizeShiftStartTime(entry.checkInTime)
+            : undefined;
+          const hasValidCheckOut = parseTimeToMinutes(entry.checkOutTime) !== null;
+          const checkOutTime = hasValidCheckOut
+            ? normalizeShiftEndTime(entry.checkOutTime)
+            : undefined;
+          const evalRes = checkInTime
+            ? evaluateCheckInLateness(checkInTime, appliedShiftStartTime, appliedGraceMinutes)
+            : null;
+          const isNonArrival =
+            entry.status === 'Absent' ||
+            entry.status === 'Half Day' ||
+            entry.status === 'On Leave';
+          const resolvedStatus: EmployeeAttendanceStatus =
+            !entry.manualOverride && !isNonArrival && evalRes
+              ? evalRes.isLate
+                ? 'Late'
+                : 'Present'
+              : entry.status;
+          const resolvedIsLate =
+            resolvedStatus === 'Late' ||
+            (!isNonArrival && !entry.manualOverride && Boolean(evalRes?.isLate));
+          const resolvedLateMinutes = resolvedIsLate
+            ? entry.lateMinutes !== undefined && Number.isFinite(entry.lateMinutes)
+              ? Math.max(0, Math.round(entry.lateMinutes))
+              : evalRes?.lateMinutes ?? 0
+            : 0;
+
+          return {
+            id: `ea-${schoolId}-${entry.staffId}-${date}`,
+            schoolId,
+            staffId: entry.staffId,
+            date,
+            status: resolvedStatus,
+            remarks: entry.remarks.trim(),
+            ...(checkInTime ? { checkInTime } : {}),
+            ...(checkOutTime ? { checkOutTime } : {}),
+            isLate: resolvedIsLate,
+            lateMinutes: resolvedLateMinutes,
+            ...(entry.manualOverride ? { manualOverride: true } : {}),
+            appliedShiftStartTime,
+            appliedShiftEndTime,
+            appliedGraceMinutes,
+            source: prevRec?.source ?? 'ADMIN',
+            ...(prevRec?.locationVerified !== undefined
+              ? { locationVerified: prevRec.locationVerified }
+              : {}),
+            ...(prevRec?.distanceMeters !== undefined
+              ? { distanceMeters: prevRec.distanceMeters }
+              : {}),
+            ...(prevRec?.accuracyMeters !== undefined
+              ? { accuracyMeters: prevRec.accuracyMeters }
+              : {}),
+            ...(prevRec?.capturedLat !== undefined ? { capturedLat: prevRec.capturedLat } : {}),
+            ...(prevRec?.capturedLng !== undefined ? { capturedLng: prevRec.capturedLng } : {}),
+          };
+        });
 
         const updatedStaff =
           date === today
@@ -3901,6 +4168,52 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       });
     },
     []
+  );
+
+  const updateSchoolAttendanceGeofence = useCallback(
+    (schoolId: string, config: AttendanceGeofenceConfig): { ok: boolean; error?: string } => {
+      if (!isAdminRole(state.activeRole)) {
+        return {
+          ok: false,
+          error: 'Only School or Branch Admins can update campus GPS attendance settings.',
+        };
+      }
+
+      if (config.enabled && !isValidCoordinatePair(config.latitude, config.longitude)) {
+        return {
+          ok: false,
+          error: 'Enter valid campus latitude and longitude coordinates before enabling GPS attendance.',
+        };
+      }
+
+      const normalized = normalizeAttendanceGeofence({
+        ...config,
+        updatedAt: new Date().toISOString(),
+      });
+      if (!normalized) {
+        return { ok: false, error: 'Invalid campus geofence settings.' };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        schools: prev.schools.map((school) =>
+          school.id === schoolId ? { ...school, attendanceGeofence: normalized } : school
+        ),
+      }));
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: normalized.enabled ? 'Campus GPS attendance enabled' : 'Campus GPS settings saved',
+        description: normalized.enabled
+          ? `Verified radius set to ${normalized.radiusMeters}m${
+              normalized.label ? ` (${normalized.label})` : ''
+            }.`
+          : 'Mobile GPS self check-in is currently paused for this campus.',
+        variant: 'success',
+      });
+      return { ok: true };
+    },
+    [state.activeRole]
   );
 
   const saveStudentAttendance = useCallback(
@@ -6471,10 +6784,18 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       );
 
       const baseSalary = Math.max(0, Math.round(Number(targetDriver.monthlySalary) || 0));
+      const medicalAllowance =
+        input.medicalAllowance !== undefined
+          ? Math.max(0, Math.round(Number(input.medicalAllowance) || 0))
+          : existing?.medicalAllowance ?? 0;
       const bonus =
         input.bonus !== undefined
           ? Math.max(0, Math.round(Number(input.bonus) || 0))
           : existing?.bonus ?? 0;
+      const pfDeduction =
+        input.pfDeduction !== undefined
+          ? Math.max(0, Math.round(Number(input.pfDeduction) || 0))
+          : existing?.pfDeduction ?? 0;
       const deductions =
         input.deductions !== undefined
           ? Math.max(0, Math.round(Number(input.deductions) || 0))
@@ -6497,7 +6818,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         employeeName: targetDriver.driverName,
         schoolId: state.activeSchoolId,
         baseSalary,
+        medicalAllowance,
         bonus,
+        pfDeduction,
         otherDeductions: deductions,
         appliedLeaveDeduction,
         leaveRequests: state.leaveRequests,
@@ -6513,13 +6836,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         driverId: targetDriver.id,
         payMonth,
         baseSalary,
+        medicalAllowance,
         bonus,
+        pfDeduction,
         deductions,
         unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
         unpaidLeaveDeduction: appliedLeaveDeduction,
         unpaidLeaveNote: leaveCalc.unpaidLeaveNote || undefined,
         perDayRate: leaveCalc.perDayRate,
         daysInMonth: leaveCalc.daysInMonth,
+        netSalary: leaveCalc.netPayableSalary,
         status,
         paidAt:
           status === 'PAID'
@@ -6611,10 +6937,18 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       );
 
       const baseSalary = Math.max(0, Math.round(Number(targetStaff.monthlySalary) || 0));
+      const medicalAllowance =
+        input.medicalAllowance !== undefined
+          ? Math.max(0, Math.round(Number(input.medicalAllowance) || 0))
+          : existing?.medicalAllowance ?? 0;
       const bonus =
         input.bonus !== undefined
           ? Math.max(0, Math.round(Number(input.bonus) || 0))
           : existing?.bonus ?? 0;
+      const pfDeduction =
+        input.pfDeduction !== undefined
+          ? Math.max(0, Math.round(Number(input.pfDeduction) || 0))
+          : existing?.pfDeduction ?? 0;
       const deductions =
         input.deductions !== undefined
           ? Math.max(0, Math.round(Number(input.deductions) || 0))
@@ -6637,7 +6971,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         employeeName: targetStaff.name,
         schoolId: state.activeSchoolId,
         baseSalary,
+        medicalAllowance,
         bonus,
+        pfDeduction,
         otherDeductions: deductions,
         appliedLeaveDeduction,
         leaveRequests: state.leaveRequests,
@@ -6653,13 +6989,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         staffId: targetStaff.id,
         payMonth,
         baseSalary,
+        medicalAllowance,
         bonus,
+        pfDeduction,
         deductions,
         unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
         unpaidLeaveDeduction: appliedLeaveDeduction,
         unpaidLeaveNote: leaveCalc.unpaidLeaveNote || undefined,
         perDayRate: leaveCalc.perDayRate,
         daysInMonth: leaveCalc.daysInMonth,
+        netSalary: leaveCalc.netPayableSalary,
         status,
         paidAt:
           status === 'PAID'
@@ -6770,14 +7109,38 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             p.schoolId === prev.activeSchoolId &&
             p.staffId === input.staffId &&
             payMonthToKey(p.payMonth) === input.monthKey
-              ? { ...p, unpaidLeaveDeduction: safeAmount, updatedAt: nowIso }
+              ? {
+                  ...p,
+                  unpaidLeaveDeduction: safeAmount,
+                  netSalary: computePayslipNetPayable(
+                    p.baseSalary,
+                    p.bonus,
+                    p.deductions,
+                    safeAmount,
+                    p.medicalAllowance ?? 0,
+                    p.pfDeduction ?? 0
+                  ),
+                  updatedAt: nowIso,
+                }
               : p
           ),
           driverPayslips: prev.driverPayslips.map((p) =>
             p.schoolId === prev.activeSchoolId &&
             p.driverId === input.staffId &&
             payMonthToKey(p.payMonth) === input.monthKey
-              ? { ...p, unpaidLeaveDeduction: safeAmount, updatedAt: nowIso }
+              ? {
+                  ...p,
+                  unpaidLeaveDeduction: safeAmount,
+                  netSalary: computePayslipNetPayable(
+                    p.baseSalary,
+                    p.bonus,
+                    p.deductions,
+                    safeAmount,
+                    p.medicalAllowance ?? 0,
+                    p.pfDeduction ?? 0
+                  ),
+                  updatedAt: nowIso,
+                }
               : p
           ),
         };
@@ -7064,6 +7427,245 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     return null;
   }, [state.currentUser, state.activeRole, state.staffMembers, activeSchool.id]);
 
+  // Strictly isolated self-service PF ledger: ONLY aggregates the logged-in employee's own saved payslips.
+  // Never exposes other employees' payroll or weakens `activeStaffPayslips` RBAC.
+  const myOwnPfLedger = useMemo<EmployeeCumulativePfLedger | null>(() => {
+    if (!currentStaffMember) return null;
+    if (state.activeRole === 'STUDENT_PARENT') return null;
+    const ownRecords = state.staffPayslips.filter(
+      (p) => p.schoolId === activeSchool.id && p.staffId === currentStaffMember.id
+    );
+    return computeEmployeeCumulativePfLedger(currentStaffMember.id, ownRecords, {
+      schoolId: activeSchool.id,
+    });
+  }, [currentStaffMember, state.activeRole, state.staffPayslips, activeSchool.id]);
+
+  // Strictly scoped to logged-in school employee (teacher/staff) inside activeSchool.id.
+  // Transport/Van Drivers live in `state.drivers` (never `staffMembers`), keeping them completely exempt.
+  const recordSelfGpsAttendance = useCallback(
+    (input: RecordSelfGpsAttendanceInput): RecordSelfGpsAttendanceResult => {
+      if (state.activeRole === 'STUDENT_PARENT' || !currentStaffMember) {
+        return {
+          ok: false,
+          reason: 'UNAUTHORIZED',
+          error: 'Mobile GPS self-attendance is available only for linked school employees.',
+        };
+      }
+      if (currentStaffMember.schoolId !== activeSchool.id) {
+        return {
+          ok: false,
+          reason: 'UNAUTHORIZED',
+          error: 'Employee profile does not belong to the active campus.',
+        };
+      }
+
+      const verification = verifyCampusGeofence(
+        input.latitude,
+        input.longitude,
+        input.accuracyMeters,
+        activeSchool.attendanceGeofence
+      );
+
+      if (!verification.allowed) {
+        return {
+          ok: false,
+          reason: verification.reason,
+          distanceMeters: verification.distanceMeters,
+          error: verification.message,
+        };
+      }
+
+      const todayPKT = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      const nowHHMM = getCurrentKarachiHHMM();
+      const safeAccuracy =
+        typeof input.accuracyMeters === 'number' && Number.isFinite(input.accuracyMeters)
+          ? Math.max(0, Math.round(input.accuracyMeters))
+          : undefined;
+      const safeLat = Number(input.latitude.toFixed(6));
+      const safeLng = Number(input.longitude.toFixed(6));
+
+      const existing = state.employeeAttendance.find(
+        (rec) =>
+          rec.schoolId === activeSchool.id &&
+          rec.staffId === currentStaffMember.id &&
+          rec.date === todayPKT
+      );
+
+      if (input.action === 'CHECK_IN') {
+        if (existing?.checkInTime) {
+          return {
+            ok: false,
+            reason: 'ALREADY_RECORDED',
+            distanceMeters: verification.distanceMeters,
+            timePKT: existing.checkInTime,
+            status: existing.status,
+            date: todayPKT,
+            error: `Already checked in today at ${existing.checkInTime} PKT.`,
+          };
+        }
+
+        const shiftStart = normalizeShiftStartTime(
+          existing?.appliedShiftStartTime ?? currentStaffMember.shiftStartTime
+        );
+        const shiftEnd = normalizeShiftEndTime(
+          existing?.appliedShiftEndTime ?? currentStaffMember.shiftEndTime
+        );
+        const graceMins = normalizeGraceMinutes(
+          existing?.appliedGraceMinutes ?? currentStaffMember.graceMinutes
+        );
+        const evalRes = evaluateCheckInLateness(nowHHMM, shiftStart, graceMins);
+        const nextStatus: EmployeeAttendanceStatus = evalRes.isLate ? 'Late' : 'Present';
+
+        const nextRecord: EmployeeAttendanceRecord = {
+          id: existing?.id ?? `ea-${activeSchool.id}-${currentStaffMember.id}-${todayPKT}`,
+          schoolId: activeSchool.id,
+          staffId: currentStaffMember.id,
+          date: todayPKT,
+          status: nextStatus,
+          remarks: existing?.remarks || `Mobile GPS Check-In (${verification.distanceMeters}m)`,
+          checkInTime: nowHHMM,
+          ...(existing?.checkOutTime ? { checkOutTime: existing.checkOutTime } : {}),
+          isLate: evalRes.isLate,
+          lateMinutes: evalRes.lateMinutes,
+          appliedShiftStartTime: shiftStart,
+          appliedShiftEndTime: shiftEnd,
+          appliedGraceMinutes: graceMins,
+          source: 'MOBILE_GPS',
+          locationVerified: true,
+          distanceMeters: verification.distanceMeters,
+          ...(safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
+          capturedLat: safeLat,
+          capturedLng: safeLng,
+        };
+
+        setState((prev) => ({
+          ...prev,
+          staffMembers: prev.staffMembers.map((stf) =>
+            stf.id === currentStaffMember.id && stf.schoolId === activeSchool.id
+              ? { ...stf, status: 'Active' as const }
+              : stf
+          ),
+          employeeAttendance: [
+            nextRecord,
+            ...prev.employeeAttendance.filter(
+              (rec) =>
+                !(
+                  rec.schoolId === activeSchool.id &&
+                  rec.staffId === currentStaffMember.id &&
+                  rec.date === todayPKT
+                )
+            ),
+          ],
+        }));
+
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: `Checked in (${nextStatus})`,
+          description: `Verified on campus (${verification.distanceMeters}m) at ${nowHHMM} PKT.`,
+          variant: 'success',
+        });
+
+        return {
+          ok: true,
+          distanceMeters: verification.distanceMeters,
+          timePKT: nowHHMM,
+          status: nextStatus,
+          date: todayPKT,
+        };
+      }
+
+      // CHECK_OUT — preserves existing checkInTime, status, isLate, and lateMinutes untouched.
+      if (existing?.checkOutTime) {
+        return {
+          ok: false,
+          reason: 'ALREADY_RECORDED',
+          distanceMeters: verification.distanceMeters,
+          timePKT: existing.checkOutTime,
+          status: existing.status,
+          date: todayPKT,
+          error: `Already checked out today at ${existing.checkOutTime} PKT.`,
+        };
+      }
+
+      const shiftStart = normalizeShiftStartTime(
+        existing?.appliedShiftStartTime ?? currentStaffMember.shiftStartTime
+      );
+      const shiftEnd = normalizeShiftEndTime(
+        existing?.appliedShiftEndTime ?? currentStaffMember.shiftEndTime
+      );
+      const graceMins = normalizeGraceMinutes(
+        existing?.appliedGraceMinutes ?? currentStaffMember.graceMinutes
+      );
+
+      const preservedStatus: EmployeeAttendanceStatus = existing?.status ?? 'Present';
+      const nextRecord: EmployeeAttendanceRecord = {
+        id: existing?.id ?? `ea-${activeSchool.id}-${currentStaffMember.id}-${todayPKT}`,
+        schoolId: activeSchool.id,
+        staffId: currentStaffMember.id,
+        date: todayPKT,
+        status: preservedStatus,
+        remarks:
+          existing?.remarks || `Mobile GPS Check-Out (${verification.distanceMeters}m)`,
+        ...(existing?.checkInTime ? { checkInTime: existing.checkInTime } : {}),
+        checkOutTime: nowHHMM,
+        ...(existing?.isLate !== undefined ? { isLate: existing.isLate } : {}),
+        ...(existing?.lateMinutes !== undefined ? { lateMinutes: existing.lateMinutes } : {}),
+        ...(existing?.manualOverride ? { manualOverride: true } : {}),
+        appliedShiftStartTime: shiftStart,
+        appliedShiftEndTime: shiftEnd,
+        appliedGraceMinutes: graceMins,
+        source: 'MOBILE_GPS',
+        locationVerified: true,
+        distanceMeters: verification.distanceMeters,
+        ...(safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
+        capturedLat: safeLat,
+        capturedLng: safeLng,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        employeeAttendance: [
+          nextRecord,
+          ...prev.employeeAttendance.filter(
+            (rec) =>
+              !(
+                rec.schoolId === activeSchool.id &&
+                rec.staffId === currentStaffMember.id &&
+                rec.date === todayPKT
+              )
+          ),
+        ],
+      }));
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Checked out (GPS Verified)',
+        description: `Recorded check-out at ${nowHHMM} PKT (${verification.distanceMeters}m from campus).`,
+        variant: 'success',
+      });
+
+      return {
+        ok: true,
+        distanceMeters: verification.distanceMeters,
+        timePKT: nowHHMM,
+        status: preservedStatus,
+        date: todayPKT,
+      };
+    },
+    [
+      state.activeRole,
+      state.employeeAttendance,
+      currentStaffMember,
+      activeSchool.id,
+      activeSchool.attendanceGeofence,
+    ]
+  );
+
   const activeDrivers = useMemo(
     () =>
       getScopedDriversForRole({
@@ -7124,6 +7726,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       currentUser: state.currentUser,
       currentStudent,
       currentStaffMember,
+      myOwnPfLedger,
       activeDisplayRoleLabel,
       getUserDisplayRoleLabel,
       authAccounts: state.authAccounts,
@@ -7227,6 +7830,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       updateStudentDetails,
       resetStudentPassword,
       saveEmployeeAttendance,
+      updateSchoolAttendanceGeofence,
+      recordSelfGpsAttendance,
       saveStudentAttendance,
       applyLeaveRequest,
       decideLeaveRequest,
@@ -7278,6 +7883,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       state.currentUser,
       currentStudent,
       currentStaffMember,
+      myOwnPfLedger,
       activeDisplayRoleLabel,
       getUserDisplayRoleLabel,
       state.authAccounts,
@@ -7377,6 +7983,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       updateStudentDetails,
       resetStudentPassword,
       saveEmployeeAttendance,
+      updateSchoolAttendanceGeofence,
+      recordSelfGpsAttendance,
       saveStudentAttendance,
       applyLeaveRequest,
       decideLeaveRequest,

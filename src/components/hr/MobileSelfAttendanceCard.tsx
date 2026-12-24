@@ -1,0 +1,340 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Loader2,
+  LogIn,
+  LogOut,
+  MapPin,
+  ShieldAlert,
+} from 'lucide-react';
+import { useTenant } from '../../context/TenantContext';
+import {
+  computeWorkedDurationLabel,
+  formatShiftTimePKT,
+  formatShiftWindowPKT,
+  getCurrentKarachiHHMM,
+  normalizeGraceMinutes,
+  normalizeShiftEndTime,
+  normalizeShiftStartTime,
+} from '../../lib/attendance-utils';
+import {
+  clampGeofenceRadius,
+  formatGeolocationErrorMessage,
+  isGeofenceConfigured,
+} from '../../lib/geofence-utils';
+
+function getKarachiTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+/**
+ * Mobile-friendly GPS geofenced self-attendance card strictly for school employees
+ * (teachers/staff linked to `currentStaffMember` inside `activeSchool.id`).
+ * Transport / School Van Drivers and `STUDENT_PARENT` roles are never rendered or eligible.
+ */
+export function MobileSelfAttendanceCard() {
+  const {
+    activeRole,
+    activeSchool,
+    currentStaffMember,
+    activeEmployeeAttendance,
+    recordSelfGpsAttendance,
+  } = useTenant();
+
+  const [busyAction, setBusyAction] = useState<'CHECK_IN' | 'CHECK_OUT' | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [nowHHMM, setNowHHMM] = useState<string>(() => getCurrentKarachiHHMM());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowHHMM(getCurrentKarachiHHMM());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const todayPKT = getKarachiTodayIso();
+
+  const todayRecord = useMemo(() => {
+    if (!currentStaffMember) return null;
+    return (
+      activeEmployeeAttendance.find(
+        (rec) =>
+          rec.schoolId === activeSchool.id &&
+          rec.staffId === currentStaffMember.id &&
+          rec.date === todayPKT
+      ) ?? null
+    );
+  }, [activeEmployeeAttendance, activeSchool.id, currentStaffMember, todayPKT]);
+
+  // Strict RBAC & scope gate: Teachers / Staff ONLY (never Students/Parents or Drivers).
+  if (!currentStaffMember || activeRole === 'STUDENT_PARENT') {
+    return null;
+  }
+
+  const geofence = activeSchool.attendanceGeofence;
+  const configured = isGeofenceConfigured(geofence);
+  const enabled = Boolean(geofence?.enabled && configured);
+  const radiusMeters = clampGeofenceRadius(geofence?.radiusMeters);
+
+  const shiftStart = normalizeShiftStartTime(currentStaffMember.shiftStartTime);
+  const shiftEnd = normalizeShiftEndTime(currentStaffMember.shiftEndTime);
+  const graceMinutes = normalizeGraceMinutes(currentStaffMember.graceMinutes);
+
+  const liveDuration = todayRecord?.checkInTime
+    ? computeWorkedDurationLabel(
+        todayRecord.checkInTime,
+        todayRecord.checkOutTime ?? nowHHMM
+      )
+    : null;
+
+  const canCheckIn = !todayRecord?.checkInTime && busyAction === null;
+  const canCheckOut = !todayRecord?.checkOutTime && busyAction === null;
+
+  const handleGpsAction = (action: 'CHECK_IN' | 'CHECK_OUT') => {
+    setFeedback(null);
+
+    if (!configured) {
+      setFeedback({
+        type: 'error',
+        message:
+          'Campus GPS location is not configured yet. Ask your School Admin to set campus coordinates.',
+      });
+      return;
+    }
+
+    if (!enabled) {
+      setFeedback({
+        type: 'error',
+        message: 'Mobile GPS attendance is currently disabled for this campus.',
+      });
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setFeedback({
+        type: 'error',
+        message: 'GPS geolocation is not supported on this device/browser.',
+      });
+      return;
+    }
+
+    setBusyAction(action);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const res = recordSelfGpsAttendance({
+          action,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy,
+        });
+
+        if (res.ok) {
+          setFeedback({
+            type: 'success',
+            message:
+              action === 'CHECK_IN'
+                ? `Checked in (${res.status}) at ${formatShiftTimePKT(res.timePKT)} PKT · ${
+                    res.distanceMeters ?? 0
+                  }m from campus.`
+                : `Checked out at ${formatShiftTimePKT(res.timePKT)} PKT · ${
+                    res.distanceMeters ?? 0
+                  }m from campus.`,
+          });
+        } else {
+          setFeedback({
+            type: 'error',
+            message: res.error || 'Could not verify campus location.',
+          });
+        }
+        setBusyAction(null);
+      },
+      (geoError) => {
+        setFeedback({
+          type: 'error',
+          message: formatGeolocationErrorMessage(geoError),
+        });
+        setBusyAction(null);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      }
+    );
+  };
+
+  return (
+    <div className="rounded-xl border border-[#C7D2FE] bg-white p-5">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
+            <MapPin className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-sm font-bold text-[#000000]">
+              Mobile Self-Attendance (GPS)
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              {activeSchool.name}
+              {geofence?.label ? ` · ${geofence.label}` : ''}
+            </p>
+          </div>
+        </div>
+        <span
+          className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold whitespace-nowrap ${
+            enabled
+              ? 'bg-[#B8F00F] text-[#000000]'
+              : configured
+              ? 'bg-[#EEF2FF] text-[#0023BC]'
+              : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          {enabled ? `GPS · ${radiusMeters}m` : configured ? 'GPS Off' : 'Not Set'}
+        </span>
+      </div>
+
+      {/* Shift & Today Summary */}
+      <div className="mt-3.5 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#000000] tabular-nums">
+            <Clock className="h-3 w-3 text-[#0023BC]" />
+            {formatShiftWindowPKT(shiftStart, shiftEnd)}
+          </span>
+          <span className="font-mono text-[10px] font-semibold text-slate-600 tabular-nums">
+            Grace: {graceMinutes}m
+          </span>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-3 gap-2">
+          <div className="rounded-md border border-[#D4D8E8] bg-white px-2.5 py-2">
+            <p className="text-[10px] font-semibold text-slate-500">Status</p>
+            <p
+              className={`mt-0.5 font-mono text-xs font-bold ${
+                todayRecord?.status === 'Present'
+                  ? 'text-emerald-700'
+                  : todayRecord?.status === 'Late'
+                  ? 'text-orange-700'
+                  : todayRecord?.status === 'Absent'
+                  ? 'text-rose-700'
+                  : todayRecord?.status === 'On Leave'
+                  ? 'text-amber-700'
+                  : 'text-slate-600'
+              }`}
+            >
+              {todayRecord?.status ?? 'Pending'}
+            </p>
+          </div>
+
+          <div className="rounded-md border border-[#D4D8E8] bg-white px-2.5 py-2">
+            <p className="text-[10px] font-semibold text-slate-500">Check-In</p>
+            <p className="mt-0.5 font-mono text-xs font-bold text-[#000000] tabular-nums">
+              {todayRecord?.checkInTime ? formatShiftTimePKT(todayRecord.checkInTime) : '—'}
+            </p>
+          </div>
+
+          <div className="rounded-md border border-[#D4D8E8] bg-white px-2.5 py-2">
+            <p className="text-[10px] font-semibold text-slate-500">Check-Out</p>
+            <p className="mt-0.5 font-mono text-xs font-bold text-[#000000] tabular-nums">
+              {todayRecord?.checkOutTime ? formatShiftTimePKT(todayRecord.checkOutTime) : '—'}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-600 tabular-nums">
+          <span>
+            {liveDuration
+              ? `Worked: ${liveDuration}${todayRecord?.checkOutTime ? '' : ' (live)'}`
+              : `Date: ${todayPKT} (PKT)`}
+          </span>
+          {todayRecord?.source === 'MOBILE_GPS' &&
+            todayRecord.distanceMeters !== undefined && (
+              <span className="font-bold text-[#0023BC]">
+                Verified · {todayRecord.distanceMeters}m
+              </span>
+            )}
+        </div>
+      </div>
+
+      {/* Action Buttons (Mobile Touch-Friendly) */}
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => handleGpsAction('CHECK_IN')}
+          disabled={!canCheckIn}
+          className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-bold text-white transition-colors hover:bg-[#001B91] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+        >
+          {busyAction === 'CHECK_IN' ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <LogIn className="h-4 w-4 text-[#B8F00F]" />
+          )}
+          <span>
+            {todayRecord?.checkInTime
+              ? 'Checked In'
+              : busyAction === 'CHECK_IN'
+              ? 'Verifying GPS…'
+              : 'Check In (GPS)'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleGpsAction('CHECK_OUT')}
+          disabled={!canCheckOut}
+          className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#000000] bg-[#000000] px-3 text-xs font-bold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-500"
+        >
+          {busyAction === 'CHECK_OUT' ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <LogOut className="h-4 w-4 text-[#B8F00F]" />
+          )}
+          <span>
+            {todayRecord?.checkOutTime
+              ? 'Checked Out'
+              : busyAction === 'CHECK_OUT'
+              ? 'Verifying GPS…'
+              : 'Check Out (GPS)'}
+          </span>
+        </button>
+      </div>
+
+      {/* Inline Feedback */}
+      {feedback && (
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+            feedback.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          ) : (
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+          )}
+          <span>{feedback.message}</span>
+        </div>
+      )}
+
+      {/* Subtle hint when disabled/unconfigured */}
+      {!feedback && !enabled && (
+        <p className="mt-2.5 text-[11px] text-slate-500">
+          {!configured
+            ? 'Campus GPS coordinates have not been set by your School Admin yet.'
+            : 'Mobile GPS self-attendance is paused for this campus.'}
+        </p>
+      )}
+    </div>
+  );
+}

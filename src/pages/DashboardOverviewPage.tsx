@@ -20,6 +20,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { useTenant } from '../context/TenantContext';
 import { MOCK_TEACHER_SCHEDULE } from '../lib/mock-data';
@@ -29,6 +30,7 @@ import {
   computeGradeFromPercentage,
   formatIsoDateReadable,
   formatNumber,
+  formatPKR,
   formatShortDate,
   getChildBranches,
   getLeaveDisplayBadge,
@@ -38,6 +40,8 @@ import {
 import { CampusLevelBadge, SubscriptionBadge } from '../components/ui/BrandMark';
 import { AddStudentModal } from '../components/students/AddStudentModal';
 import { AddDriverModal } from '../components/transport/AddDriverModal';
+import { EmployeePfLedgerModal } from '../components/hr/EmployeePfLedgerModal';
+import { MobileSelfAttendanceCard } from '../components/hr/MobileSelfAttendanceCard';
 
 interface KpiCardProps {
   label: string;
@@ -845,12 +849,14 @@ function TeacherOverview() {
   const {
     currentUser,
     currentStaffMember,
+    myOwnPfLedger,
     activeDisplayRoleLabel,
     activeSchool,
     activeCalendarEvents,
     activeHomeworkItems,
     activeLessonPlans,
   } = useTenant();
+  const [pfHistoryOpen, setPfHistoryOpen] = useState(false);
   const activeIsMain = isMainSchool(activeSchool);
   const teacherMeta = ROLE_META.TEACHER;
   const teacherDisplayName =
@@ -1041,8 +1047,88 @@ function TeacherOverview() {
               )}
             </ul>
           </div>
+
+          {/* Mobile GPS Self-Attendance (Teachers & Staff ONLY; Drivers exempt) */}
+          <MobileSelfAttendanceCard />
+
+          {/* Self-Service Read-Only: My Provident Fund (PF) */}
+          {currentStaffMember && myOwnPfLedger && (
+            <div className="rounded-xl border border-[#C7D2FE] bg-[#F4F6FC] p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
+                    <Wallet className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-[#000000]">
+                      My Provident Fund (PF)
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Read-only balance for {currentStaffMember.name}
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded bg-[#000000] px-1.5 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
+                  <Lock className="h-2.5 w-2.5 text-[#B8F00F]" />
+                  <span>Private</span>
+                </span>
+              </div>
+
+              <div className="mt-3.5 rounded-lg border border-[#C7D2FE] bg-white px-3.5 py-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#0023BC]">
+                  Total Accumulated PF
+                </p>
+                <p className="mt-1 font-mono text-2xl font-extrabold text-[#000000] tabular-nums">
+                  {formatPKR(myOwnPfLedger.totalAccumulatedPf)}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 tabular-nums">
+                  <span>
+                    Paid:{' '}
+                    <strong className="font-mono text-emerald-700">
+                      {formatPKR(myOwnPfLedger.paidMonthsPfTotal)}
+                    </strong>
+                  </span>
+                  <span>
+                    Pending:{' '}
+                    <strong className="font-mono text-amber-800">
+                      {formatPKR(myOwnPfLedger.pendingMonthsPfTotal)}
+                    </strong>
+                  </span>
+                  <span>
+                    {myOwnPfLedger.monthsCount} mo. with PF &gt; 0 ({myOwnPfLedger.totalSavedMonthsCount}{' '}
+                    saved)
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPfHistoryOpen(true)}
+                className="mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0023BC] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#001B91]"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>View My PF History</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Strictly Self-Service Read-Only PF Ledger Modal (no Exit/Edit/Settlement controls) */}
+      {currentStaffMember && myOwnPfLedger && (
+        <EmployeePfLedgerModal
+          open={pfHistoryOpen}
+          mode="LEDGER"
+          selfServiceReadOnly
+          employeeName={currentStaffMember.name}
+          roleLabel={currentStaffMember.roleTitle}
+          departmentOrSubtitle={currentStaffMember.department}
+          phone={currentStaffMember.phone}
+          joiningDate={currentStaffMember.joiningDate}
+          ledger={myOwnPfLedger}
+          onClose={() => setPfHistoryOpen(false)}
+        />
+      )}
     </div>
   );
 }

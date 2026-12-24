@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import { getNavigationForRole } from '../../lib/navigation';
-import { isMainSchool } from '../../lib/types';
+import { canViewSubscriptionBanner, isMainSchool } from '../../lib/types';
 import { CampusLevelBadge } from '../ui/BrandMark';
 import { IdentityLogo } from '../brand/IdentityLogo';
 import { CampusSwitcher } from './CampusSwitcher';
@@ -45,6 +45,13 @@ export function DashboardShell() {
   const location = useLocation();
   const navItems = getNavigationForRole(activeRole, activeSchool);
   const activeIsMain = isMainSchool(activeSchool);
+  const isPlatformBillingContext =
+    location.pathname.startsWith('/dashboard/billing') ||
+    location.pathname.startsWith('/dashboard/subscription') ||
+    location.pathname.startsWith('/dashboard/schools');
+  const showSubscriptionBanner = canViewSubscriptionBanner(activeRole, {
+    isPlatformContext: isPlatformBillingContext,
+  });
 
   const renderSidebarLinks = (collapsed: boolean, onNavigate?: () => void) => {
     let lastSection: string | undefined;
@@ -220,10 +227,10 @@ export function DashboardShell() {
         </div>
       </header>
 
-      {/* Top Live Trial Countdown & Subscription Status Banner */}
-      <div className="print:hidden">
-        <TrialStatusBanner />
-      </div>
+      {/* Top Live Trial Countdown & Subscription Status Banner (RBAC-scoped) */}
+      {showSubscriptionBanner && (
+        <TrialStatusBanner isPlatformContext={isPlatformBillingContext} />
+      )}
 
       {/* Compact Context Bar on < 2xl viewports so Campus Switcher (on xs) and Active Context Pill are always visible */}
       <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-[#D4D8E8] bg-white/80 px-4 py-2 text-xs backdrop-blur-xs 2xl:hidden lg:px-6">

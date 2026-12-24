@@ -1,25 +1,33 @@
 import { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
-  CalendarCheck2,
   CalendarDays,
+  CalendarCheck2,
   CalendarX2,
   Check,
   CheckCircle2,
   Clock,
+  Download,
+  Printer,
   RotateCcw,
   Save,
   UserCheck,
+  AlertTriangle,
   X,
 } from 'lucide-react';
 import { computePayslipNetPayable, formatPKR } from '../../lib/types';
 import {
+  DailySalaryReference,
   EmployeeMonthlyLeaveBreakdown,
   formatCommaNumberInput,
   formatLeaveDateRange,
   formatShortDateFromIso,
   parseNumericAmount,
 } from '../../lib/payroll-utils';
+import {
+  LATES_PER_ABSENT,
+  computeLateCutoffHHMM,
+  formatShiftTimePKT,
+} from '../../lib/attendance-utils';
 
 export interface EmployeeLeaveBreakdownModalProps {
   open: boolean;
@@ -27,12 +35,17 @@ export interface EmployeeLeaveBreakdownModalProps {
   roleLabel: string;
   subtitle?: string;
   baseSalary: number;
+  medicalAllowance?: number;
   bonus?: number;
+  pfDeduction?: number;
   otherDeductions?: number;
   appliedLeaveDeduction?: number;
   netSalary: number;
   breakdown: EmployeeMonthlyLeaveBreakdown | null;
+  dailySalaryRef?: DailySalaryReference;
   onSaveLeaveDeduction?: (amount: number) => void;
+  onPrintMonthlyReport?: () => void;
+  onDownloadMonthlyReport?: () => void;
   onClose: () => void;
 }
 
@@ -42,12 +55,17 @@ export function EmployeeLeaveBreakdownModal({
   roleLabel,
   subtitle,
   baseSalary,
+  medicalAllowance = 0,
   bonus = 0,
+  pfDeduction = 0,
   otherDeductions = 0,
   appliedLeaveDeduction = 0,
   netSalary,
   breakdown,
+  dailySalaryRef,
   onSaveLeaveDeduction,
+  onPrintMonthlyReport,
+  onDownloadMonthlyReport,
   onClose,
 }: EmployeeLeaveBreakdownModalProps) {
   const [deductionDraft, setDeductionDraft] = useState<string>('');
@@ -74,7 +92,14 @@ export function EmployeeLeaveBreakdownModal({
 
   const parsedDraft = parseNumericAmount(deductionDraft);
   const liveNetSalary = onSaveLeaveDeduction
-    ? computePayslipNetPayable(baseSalary, bonus, otherDeductions, parsedDraft)
+    ? computePayslipNetPayable(
+        baseSalary,
+        bonus,
+        otherDeductions,
+        parsedDraft,
+        medicalAllowance,
+        pfDeduction
+      )
     : netSalary;
   const isDirty = parsedDraft !== appliedLeaveDeduction;
 
@@ -151,6 +176,16 @@ export function EmployeeLeaveBreakdownModal({
               <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-700">
                 {formatPKR(breakdown.perDayRate)} / day
               </p>
+              {dailySalaryRef && (
+                <p
+                  title={`Non-automatic accrued reference as of ${dailySalaryRef.asOfDateIso} PKT`}
+                  className="mt-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#0023BC]"
+                >
+                  {dailySalaryRef.isFutureMonth
+                    ? 'Earned ref: Upcoming'
+                    : `Earned ref: ${formatPKR(dailySalaryRef.dailyEarnedReference)} (${dailySalaryRef.elapsedDays}/${dailySalaryRef.daysInMonth}d)`}
+                </p>
+              )}
             </div>
             <div className="sm:text-right">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#0023BC]">
@@ -162,8 +197,8 @@ export function EmployeeLeaveBreakdownModal({
             </div>
           </div>
 
-          {/* 4-Card KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {/* 5-Card KPI Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <div className="rounded-xl border border-[#D4D8E8] bg-white p-3.5">
               <div className="flex items-center justify-between gap-1">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -175,7 +210,7 @@ export function EmployeeLeaveBreakdownModal({
                 {breakdown.totalOffDays}
               </p>
               <p className="mt-0.5 text-[10px] text-slate-500">
-                Paid + Unpaid + Absent
+                Leaves + Abs + Conv.
               </p>
             </div>
 
@@ -190,7 +225,7 @@ export function EmployeeLeaveBreakdownModal({
                 {breakdown.paidLeaveDays}
               </p>
               <p className="mt-0.5 font-mono text-[10px] font-semibold text-emerald-700">
-                {formatPKR(0)} deduction
+                {formatPKR(0)} ded.
               </p>
             </div>
 
@@ -205,7 +240,7 @@ export function EmployeeLeaveBreakdownModal({
                 {breakdown.unpaidLeaveDays}
               </p>
               <p className="mt-0.5 font-mono text-[10px] font-semibold text-rose-700">
-                Suggested: {formatPKR(breakdown.suggestedLeaveDeduction)}
+                Ref: {formatPKR(breakdown.unpaidLeaveSuggestedAmount)}
               </p>
             </div>
 
@@ -220,7 +255,22 @@ export function EmployeeLeaveBreakdownModal({
                 {breakdown.absentOffDays}
               </p>
               <p className="mt-0.5 text-[10px] text-amber-800">
-                Unexcused (no leave)
+                Unexcused
+              </p>
+            </div>
+
+            <div className="col-span-2 rounded-xl border border-orange-200 bg-orange-50/60 p-3.5 sm:col-span-1">
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-orange-800">
+                  Lates (3=1 Abs)
+                </p>
+                <Clock className="h-3.5 w-3.5 text-orange-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-extrabold tabular-nums text-orange-900">
+                {breakdown.lateCount}
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] font-semibold text-orange-800 tabular-nums">
+                {breakdown.lateConvertedAbsents} conv. · {breakdown.remainingLates}/{LATES_PER_ABSENT} rem.
               </p>
             </div>
           </div>
@@ -234,10 +284,18 @@ export function EmployeeLeaveBreakdownModal({
                     Applied Leave Deduction (Editable)
                   </h3>
                   <p className="mt-0.5 text-[11px] text-slate-600">
-                    Unpaid leaves are <strong className="text-[#000000]">not auto-deducted</strong>.
-                    Default is <span className="font-mono font-semibold">{formatPKR(0)}</span> —
-                    set a custom amount, apply suggested, or waive to 0.
+                    Unpaid leaves &amp; late conversions are{' '}
+                    <strong className="text-[#000000]">not auto-deducted</strong>. Default is{' '}
+                    <span className="font-mono font-semibold">{formatPKR(0)}</span> — set a custom
+                    amount, apply suggested, or waive to 0.
                   </p>
+                  {breakdown.lateConvertedAbsents > 0 && (
+                    <p className="mt-1 font-mono text-[10px] font-semibold text-orange-800 tabular-nums">
+                      Ref Split: {breakdown.unpaidLeaveDays}d unpaid ({formatPKR(breakdown.unpaidLeaveSuggestedAmount)})
+                      {' + '}
+                      {breakdown.lateConvertedAbsents}d from {breakdown.lateCount} lates ({formatPKR(breakdown.suggestedLateDeduction)})
+                    </p>
+                  )}
                 </div>
                 <span className="rounded-md bg-white px-2.5 py-1 font-mono text-[11px] font-bold text-slate-700 ring-1 ring-inset ring-[#D4D8E8] tabular-nums">
                   Suggested Ref: {formatPKR(breakdown.suggestedLeaveDeduction)}
@@ -439,20 +497,103 @@ export function EmployeeLeaveBreakdownModal({
               </div>
             )}
           </div>
+
+          {/* Section 3: Late Arrivals & Cumulative 3-Lates = 1-Absent Conversion */}
+          <div>
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#000000]">
+                Late Arrivals &amp; Conversion ({LATES_PER_ABSENT} Lates = 1 Absent)
+              </h3>
+              <span className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
+                Shift {formatShiftTimePKT(breakdown.shiftStartTime)} PKT · {breakdown.graceMinutes}m
+                grace (late &gt;{' '}
+                {formatShiftTimePKT(
+                  computeLateCutoffHHMM(breakdown.shiftStartTime, breakdown.graceMinutes)
+                )}
+                )
+              </span>
+            </div>
+
+            {breakdown.lateCount === 0 ? (
+              <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-[#D4D8E8] bg-[#F4F6FC]/60 px-4 py-4 text-xs text-slate-500">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>No late arrivals recorded in {breakdown.payMonth}.</span>
+              </div>
+            ) : (
+              <div className="space-y-2.5 rounded-xl border border-orange-200 bg-orange-50/40 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-orange-950 tabular-nums">
+                    {breakdown.lateCount} late{breakdown.lateCount === 1 ? '' : 's'} →{' '}
+                    <strong className="font-mono text-orange-800">
+                      {breakdown.lateConvertedAbsents} converted absent
+                      {breakdown.lateConvertedAbsents === 1 ? '' : 's'}
+                    </strong>{' '}
+                    (remainder: {breakdown.remainingLates}/{LATES_PER_ABSENT})
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-orange-900 tabular-nums">
+                    Ref Penalty: {formatPKR(breakdown.suggestedLateDeduction)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {breakdown.lateDetails.map((item) => (
+                    <span
+                      key={item.date}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-white px-2.5 py-1 text-xs font-semibold text-orange-900"
+                    >
+                      <Clock className="h-3 w-3 text-orange-600" />
+                      <span>{formatShortDateFromIso(item.date)}</span>
+                      {item.checkInTime && (
+                        <span className="font-mono text-[10px] text-slate-600">
+                          {formatShiftTimePKT(item.checkInTime)}
+                        </span>
+                      )}
+                      {item.lateMinutes > 0 && (
+                        <span className="font-mono text-[10px] font-bold text-orange-700">
+                          +{item.lateMinutes}m
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-[#D4D8E8] bg-[#F4F6FC] px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D4D8E8] bg-[#F4F6FC] px-6 py-3.5">
           <p className="text-[11px] text-slate-500">
             All amounts in PKR · Cross-month leaves count only days within {breakdown.monthKey}.
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-[#0023BC] px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#001B91]"
-          >
-            Close
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onPrintMonthlyReport && (
+              <button
+                type="button"
+                onClick={onPrintMonthlyReport}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-white px-3 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#EEF2FF] whitespace-nowrap"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print A4 Report</span>
+              </button>
+            )}
+            {onDownloadMonthlyReport && (
+              <button
+                type="button"
+                onClick={onDownloadMonthlyReport}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download A4 Report</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-8 rounded-lg bg-[#0023BC] px-4 text-xs font-bold text-white transition-colors hover:bg-[#001B91]"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>

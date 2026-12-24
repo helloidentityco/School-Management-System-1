@@ -18,9 +18,12 @@ export interface DriverPayslipPdfPayload {
   parentSchoolName?: string | null;
   payMonth: string; // e.g., "December 2026"
   baseSalary: number;
+  medicalAllowance?: number;
   bonus: number;
+  pfDeduction?: number;
   deductions: number; // Other / manual deductions
   unpaidLeaveDays?: number;
+  suggestedLeaveDeduction?: number;
   unpaidLeaveDeduction?: number;
   unpaidLeaveNote?: string;
   unpaidLeaveReasonLines?: string[];
@@ -173,21 +176,33 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
     campusName,
     payMonth,
     baseSalary,
+    medicalAllowance = 0,
     bonus,
+    pfDeduction = 0,
     deductions,
     unpaidLeaveDays = 0,
+    suggestedLeaveDeduction = 0,
     unpaidLeaveDeduction = 0,
     daysInMonth,
     status,
     paidAt,
     remarks,
   } = payload;
+  const safeBase = Math.max(0, Math.round(Number(baseSalary) || 0));
+  const safeMedical = Math.max(0, Math.round(Number(medicalAllowance) || 0));
+  const safeBonus = Math.max(0, Math.round(Number(bonus) || 0));
+  const safePf = Math.max(0, Math.round(Number(pfDeduction) || 0));
+  const safeOtherDeductions = Math.max(0, Math.round(Number(deductions) || 0));
   const safeUnpaidDeduction = Math.max(0, Math.round(Number(unpaidLeaveDeduction) || 0));
+  const grossEarnings = safeBase + safeMedical + safeBonus;
+  const totalDeductions = safePf + safeUnpaidDeduction + safeOtherDeductions;
   const netPayable = computePayslipNetPayable(
-    baseSalary,
-    bonus,
-    deductions,
-    safeUnpaidDeduction
+    safeBase,
+    safeBonus,
+    safeOtherDeductions,
+    safeUnpaidDeduction,
+    safeMedical,
+    safePf
   );
   const c = new PdfCanvasBuilder();
 
@@ -354,7 +369,7 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
     label: string;
     noteLines: string[];
     amountText: string;
-    tone: 'base' | 'bonus' | 'deduction';
+    tone: 'base' | 'bonus' | 'deduction' | 'subtotal-earning' | 'subtotal-deduction';
   }
 
   const rows: SalaryRow[] = [
@@ -365,42 +380,93 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
           ? `Fixed School Van monthly compensation (${payMonth} | ${daysInMonth} days)`
           : `Fixed School Van monthly compensation (${payMonth})`,
       ],
-      amountText: formatPKR(baseSalary),
+      amountText: formatPKR(safeBase),
       tone: 'base',
+    },
+    {
+      label: 'Medical Allowance',
+      noteLines: safeMedical === 0 ? ['Waived / Not applied this month'] : ['Health & medical earning addition'],
+      amountText: safeMedical > 0 ? `+ ${formatPKR(safeMedical)}` : formatPKR(0),
+      tone: 'bonus',
     },
   ];
 
-  if (bonus > 0) {
+  if (safeBonus > 0) {
     rows.push({
-      label: 'Bonus / Allowance',
+      label: 'Bonus / Extra Allowance',
       noteLines: ['Approved overtime, fuel, or attendance allowance'],
-      amountText: `+ ${formatPKR(bonus)}`,
+      amountText: `+ ${formatPKR(safeBonus)}`,
       tone: 'bonus',
     });
   }
 
-  if (safeUnpaidDeduction > 0 || unpaidLeaveDays > 0) {
+  rows.push({
+    label: 'Gross Earnings',
+    noteLines: [],
+    amountText: formatPKR(grossEarnings),
+    tone: 'subtotal-earning',
+  });
+
+  rows.push({
+    label: 'Provident Fund (PF) Deduction',
+    noteLines: safePf === 0 ? ['Waived / Not deducted this month'] : ['Employee provident fund contribution'],
+    amountText: safePf > 0 ? `- ${formatPKR(safePf)}` : formatPKR(0),
+    tone: 'deduction',
+  });
+
+  if (safeUnpaidDeduction > 0 || unpaidLeaveDays > 0 || suggestedLeaveDeduction > 0) {
+    const noteLines: string[] = [];
+    if (suggestedLeaveDeduction > 0) {
+      noteLines.push(
+        safeUnpaidDeduction === 0
+          ? `Suggested (Reference): ${formatPKR(suggestedLeaveDeduction)} | Waived by school`
+          : `Suggested (Reference): ${formatPKR(suggestedLeaveDeduction)}`
+      );
+    }
     rows.push({
-      label: `Unpaid Leave Deduction (${unpaidLeaveDays} day${unpaidLeaveDays === 1 ? '' : 's'})`,
-      noteLines: [],
-      amountText: `- ${formatPKR(safeUnpaidDeduction)}`,
+      label: `Applied Leave Deduction (${unpaidLeaveDays} unpaid day${
+        unpaidLeaveDays === 1 ? '' : 's'
+      })`,
+      noteLines,
+      amountText:
+        safeUnpaidDeduction > 0 ? `- ${formatPKR(safeUnpaidDeduction)}` : formatPKR(0),
       tone: 'deduction',
     });
   }
 
-  if (deductions > 0) {
+  if (safeOtherDeductions > 0) {
     rows.push({
       label: 'Other Deductions',
       noteLines: ['Advance salary recovery or manual adjustment'],
-      amountText: `- ${formatPKR(deductions)}`,
+      amountText: `- ${formatPKR(safeOtherDeductions)}`,
       tone: 'deduction',
     });
   }
 
+  rows.push({
+    label: 'Total Deductions',
+    noteLines: [],
+    amountText: totalDeductions > 0 ? `- ${formatPKR(totalDeductions)}` : formatPKR(0),
+    tone: 'subtotal-deduction',
+  });
+
   rows.forEach((row, idx) => {
+    const isSubtotal =
+      row.tone === 'subtotal-earning' || row.tone === 'subtotal-deduction';
     const hasNotes = row.noteLines.length > 0;
-    const dynamicRowH = hasNotes ? Math.max(34, 22 + row.noteLines.length * 10) : 34;
-    if (row.tone === 'deduction') {
+    const dynamicRowH = isSubtotal
+      ? 23
+      : hasNotes
+      ? Math.max(29, 19 + row.noteLines.length * 9)
+      : 27;
+
+    if (row.tone === 'subtotal-earning') {
+      c.setFillRgb(0.92, 0.975, 0.94);
+      c.fillRect(sheetLeft, y, CONTENT_WIDTH, dynamicRowH);
+    } else if (row.tone === 'subtotal-deduction') {
+      c.setFillRgb(0.995, 0.925, 0.935);
+      c.fillRect(sheetLeft, y, CONTENT_WIDTH, dynamicRowH);
+    } else if (row.tone === 'deduction') {
       c.setFillRgb(1, 0.96, 0.965);
       c.fillRect(sheetLeft, y, CONTENT_WIDTH, dynamicRowH);
     } else if (row.tone === 'bonus') {
@@ -411,30 +477,41 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
       c.fillRect(sheetLeft, y, CONTENT_WIDTH, dynamicRowH);
     }
     c.setStrokeRgb(0.87, 0.89, 0.94);
-    c.setLineWidth(0.6);
+    c.setLineWidth(isSubtotal ? 0.8 : 0.55);
     c.strokeRect(sheetLeft, y, CONTENT_WIDTH, dynamicRowH);
 
+    const isRed = row.tone === 'deduction' || row.tone === 'subtotal-deduction';
+    const isGreen = row.tone === 'bonus' || row.tone === 'subtotal-earning';
+
     c.setFillRgb(
-      row.tone === 'deduction' ? 0.624 : row.tone === 'bonus' ? 0.016 : 0,
-      row.tone === 'deduction' ? 0.071 : row.tone === 'bonus' ? 0.471 : 0,
-      row.tone === 'deduction' ? 0.224 : row.tone === 'bonus' ? 0.341 : 0
+      isRed ? 0.624 : isGreen ? 0.016 : 0,
+      isRed ? 0.071 : isGreen ? 0.471 : 0,
+      isRed ? 0.224 : isGreen ? 0.341 : 0
     );
-    c.drawText(row.label, sheetLeft + 14, hasNotes ? y + 14 : y + 20, 'F2', 9.2);
+    const labelY = isSubtotal ? y + 15 : hasNotes ? y + 12 : y + 17;
+    c.drawText(row.label, sheetLeft + 14, labelY, 'F2', isSubtotal ? 8.6 : 8.8);
     if (hasNotes) {
       c.setFillRgb(0.36, 0.42, 0.5);
       row.noteLines.forEach((line, lineIdx) => {
-        c.drawText(line, sheetLeft + 14, y + 25 + lineIdx * 9.8, 'F1', 7.4);
+        c.drawText(line, sheetLeft + 14, y + 22 + lineIdx * 8.8, 'F1', 7.0);
       });
     }
 
-    if (row.tone === 'bonus') {
+    if (isGreen) {
       c.setFillRgb(0.016, 0.471, 0.341);
-    } else if (row.tone === 'deduction') {
+    } else if (isRed) {
       c.setFillRgb(0.745, 0.071, 0.235);
     } else {
       c.setFillRgb(0, 0, 0);
     }
-    c.drawText(row.amountText, rightPadX, hasNotes ? y + 19 : y + 20, 'F3', 10, 'right');
+    c.drawText(
+      row.amountText,
+      rightPadX,
+      isSubtotal ? y + 15 : hasNotes ? y + 16.5 : y + 17,
+      'F3',
+      isSubtotal ? 9.2 : 9.4,
+      'right'
+    );
     y += dynamicRowH;
   });
 
@@ -481,7 +558,7 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
   }
 
   // 6. Official Signature Lines (Driver left, Authorized Principal right)
-  const sigTop = Math.max(y + 36, 685);
+  const sigTop = Math.min(Math.max(y + 28, 692), 736);
   c.setStrokeRgb(0.58, 0.64, 0.72);
   c.setLineWidth(0.85);
   c.drawLine(sheetLeft + 14, sigTop, sheetLeft + 215, sigTop);

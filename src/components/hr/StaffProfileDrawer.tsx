@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Banknote, BookOpenCheck, Calendar, Check, Edit3, Lock, Mail, Phone, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Banknote, BookOpenCheck, Calendar, Check, Clock, Edit3, FileText, Lock, LogOut, Mail, Phone, Wallet, X } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import {
   StaffMember,
@@ -13,7 +13,21 @@ import {
   normalizeAssignedClasses,
   normalizeAssignedSections,
 } from '../../lib/types';
+import { computeEmployeeCumulativePfLedger } from '../../lib/payroll-utils';
 import { StaffRoleSelectWithAdd } from './StaffRoleSelectWithAdd';
+import { EmployeePfLedgerModal } from './EmployeePfLedgerModal';
+import {
+  DEFAULT_GRACE_MINUTES,
+  DEFAULT_SHIFT_END_TIME,
+  DEFAULT_SHIFT_START_TIME,
+  computeLateCutoffHHMM,
+  computeWorkedDurationLabel,
+  formatShiftTimePKT,
+  formatShiftWindowPKT,
+  normalizeGraceMinutes,
+  normalizeShiftEndTime,
+  normalizeShiftStartTime,
+} from '../../lib/attendance-utils';
 
 const STATUS_VALUES: StaffStatus[] = ['Active', 'On Leave'];
 
@@ -28,9 +42,16 @@ export function StaffProfileDrawer({
   onClose,
   onAssignClasses,
 }: StaffProfileDrawerProps) {
-  const { activeRole, activeEmployeeAttendance, activeLeaveRequests, updateStaffMember } =
-    useTenant();
+  const {
+    activeRole,
+    activeSchool,
+    activeEmployeeAttendance,
+    activeLeaveRequests,
+    activeStaffPayslips,
+    updateStaffMember,
+  } = useTenant();
 
+  const [pfModalMode, setPfModalMode] = useState<'LEDGER' | 'SETTLEMENT' | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
@@ -38,6 +59,9 @@ export function StaffProfileDrawer({
   const [editDepartment, setEditDepartment] = useState('');
   const [editStatus, setEditStatus] = useState<StaffStatus>('Active');
   const [editMonthlySalary, setEditMonthlySalary] = useState('45000');
+  const [editShiftStartTime, setEditShiftStartTime] = useState(DEFAULT_SHIFT_START_TIME);
+  const [editShiftEndTime, setEditShiftEndTime] = useState(DEFAULT_SHIFT_END_TIME);
+  const [editGraceMinutes, setEditGraceMinutes] = useState(String(DEFAULT_GRACE_MINUTES));
   const [editCasual, setEditCasual] = useState('0');
   const [editSick, setEditSick] = useState('0');
   const [editAnnual, setEditAnnual] = useState('0');
@@ -45,6 +69,7 @@ export function StaffProfileDrawer({
 
   useEffect(() => {
     setIsEditing(false);
+    setPfModalMode(null);
     setEditError('');
     if (!staff) return;
     setEditName(staff.name);
@@ -53,6 +78,9 @@ export function StaffProfileDrawer({
     setEditDepartment(staff.department);
     setEditStatus(staff.status);
     setEditMonthlySalary(staff.monthlySalary > 0 ? String(staff.monthlySalary) : '');
+    setEditShiftStartTime(normalizeShiftStartTime(staff.shiftStartTime));
+    setEditShiftEndTime(normalizeShiftEndTime(staff.shiftEndTime));
+    setEditGraceMinutes(String(normalizeGraceMinutes(staff.graceMinutes)));
     setEditCasual(String(staff.leaveBalance.casual));
     setEditSick(String(staff.leaveBalance.sick));
     setEditAnnual(String(staff.leaveBalance.annual));
@@ -72,6 +100,16 @@ export function StaffProfileDrawer({
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
   }, [staff, isEditing, onClose]);
+
+  const pfLedger = useMemo(
+    () =>
+      staff
+        ? computeEmployeeCumulativePfLedger(staff.id, activeStaffPayslips, {
+            schoolId: activeSchool.id,
+          })
+        : null,
+    [staff?.id, activeStaffPayslips, activeSchool.id]
+  );
 
   if (!staff) return null;
 
@@ -97,12 +135,23 @@ export function StaffProfileDrawer({
       }
       validatedSalary = Math.round(parsedSalary);
     }
+    const parsedGrace = Number(editGraceMinutes);
+    if (
+      editGraceMinutes.trim() !== '' &&
+      (!Number.isFinite(parsedGrace) || parsedGrace < 0 || parsedGrace > 180)
+    ) {
+      setEditError('Grace Time must be between 0 and 180 minutes.');
+      return;
+    }
     const ok = updateStaffMember(staff.id, {
       name: editName.trim(),
       phone: editPhone.trim(),
       roleTitle: editRoleTitle,
       department: editDepartment.trim(),
       status: editStatus,
+      shiftStartTime: normalizeShiftStartTime(editShiftStartTime),
+      shiftEndTime: normalizeShiftEndTime(editShiftEndTime),
+      graceMinutes: normalizeGraceMinutes(editGraceMinutes),
       ...(showFinancials && validatedSalary !== undefined
         ? { monthlySalary: validatedSalary }
         : {}),
@@ -266,6 +315,73 @@ export function StaffProfileDrawer({
                     className="mt-1 h-9 w-full rounded-md border border-[#D4D8E8] bg-white px-2.5 text-xs text-[#000000] focus:border-[#0023BC] focus:outline-none"
                   />
                 </div>
+                <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="flex items-center gap-1 text-[11px] font-semibold text-[#000000]">
+                      <Clock className="h-3 w-3 text-[#0023BC]" />
+                      Shift &amp; Grace (PKT)
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-[#0023BC] tabular-nums">
+                      Late &gt;{' '}
+                      {formatShiftTimePKT(
+                        computeLateCutoffHHMM(editShiftStartTime, normalizeGraceMinutes(editGraceMinutes))
+                      )}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-mono text-[10px] font-semibold text-slate-500 tabular-nums">
+                    Window: {formatShiftWindowPKT(editShiftStartTime, editShiftEndTime)}
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    <div>
+                      <label htmlFor="edit-shift-start" className="block text-[10px] font-medium text-slate-600">
+                        Start (In)
+                      </label>
+                      <input
+                        id="edit-shift-start"
+                        type="time"
+                        value={editShiftStartTime}
+                        onChange={(e) => {
+                          setEditShiftStartTime(e.target.value);
+                          if (editError) setEditError('');
+                        }}
+                        className="mt-0.5 h-8 w-full rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-shift-end" className="block text-[10px] font-medium text-slate-600">
+                        End (Out)
+                      </label>
+                      <input
+                        id="edit-shift-end"
+                        type="time"
+                        value={editShiftEndTime}
+                        onChange={(e) => {
+                          setEditShiftEndTime(e.target.value);
+                          if (editError) setEditError('');
+                        }}
+                        className="mt-0.5 h-8 w-full rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-grace-minutes" className="block text-[10px] font-medium text-slate-600">
+                        Grace (m)
+                      </label>
+                      <input
+                        id="edit-grace-minutes"
+                        type="number"
+                        min={0}
+                        max={180}
+                        step={1}
+                        value={editGraceMinutes}
+                        onChange={(e) => {
+                          setEditGraceMinutes(e.target.value);
+                          if (editError) setEditError('');
+                        }}
+                        className="mt-0.5 h-8 w-full rounded-md border border-[#D4D8E8] bg-[#F4F6FC] px-2 font-mono text-[11px] text-[#000000] tabular-nums focus:border-[#0023BC] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
                 {showFinancials && (
                   <div>
                     <div className="flex items-center justify-between gap-2">
@@ -367,31 +483,92 @@ export function StaffProfileDrawer({
                   <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                   <span>Joined {formatIsoDateReadable(staff.joiningDate)}</span>
                 </div>
-                {showFinancials && (
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#0023BC]/20 bg-[#EEF2FF]/60 px-3.5 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <Banknote className="h-4 w-4 shrink-0 text-[#0023BC]" />
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-[#0023BC]">
-                          Monthly Salary
-                        </p>
-                        {staff.monthlySalary > 0 ? (
-                          <p className="font-mono text-sm font-bold text-[#000000] tabular-nums">
-                            {formatPKR(staff.monthlySalary)}{' '}
-                            <span className="text-[11px] font-medium text-slate-500">/ month</span>
-                          </p>
-                        ) : (
-                          <p className="text-xs font-semibold text-amber-800">
-                            Not Set — click Edit Details
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <span className="inline-flex items-center gap-1 rounded bg-[#000000] px-2 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
-                      <Lock className="h-2.5 w-2.5" />
-                      <span>Principal-Only</span>
-                    </span>
+                <div className="flex items-start gap-2.5 text-slate-700">
+                  <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0023BC]" />
+                  <div className="font-mono text-[11px] tabular-nums">
+                    <p className="font-semibold text-[#000000]">
+                      {formatShiftWindowPKT(staff.shiftStartTime, staff.shiftEndTime)}
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      {normalizeGraceMinutes(staff.graceMinutes)}m grace · late after{' '}
+                      {formatShiftTimePKT(
+                        computeLateCutoffHHMM(staff.shiftStartTime, staff.graceMinutes)
+                      )}
+                    </p>
                   </div>
+                </div>
+                {showFinancials && (
+                  <>
+                    <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#0023BC]/20 bg-[#EEF2FF]/60 px-3.5 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <Banknote className="h-4 w-4 shrink-0 text-[#0023BC]" />
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-[#0023BC]">
+                            Monthly Salary
+                          </p>
+                          {staff.monthlySalary > 0 ? (
+                            <p className="font-mono text-sm font-bold text-[#000000] tabular-nums">
+                              {formatPKR(staff.monthlySalary)}{' '}
+                              <span className="text-[11px] font-medium text-slate-500">/ month</span>
+                            </p>
+                          ) : (
+                            <p className="text-xs font-semibold text-amber-800">
+                              Not Set — click Edit Details
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 rounded bg-[#000000] px-2 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
+                        <Lock className="h-2.5 w-2.5" />
+                        <span>Principal-Only</span>
+                      </span>
+                    </div>
+
+                    {pfLedger && (
+                      <div className="mt-2.5 rounded-xl border border-[#C7D2FE] bg-[#F4F6FC] p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2">
+                            <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-[#0023BC]" />
+                            <div>
+                              <p className="text-[10px] font-bold uppercase tracking-wide text-[#0023BC]">
+                                Total Accumulated PF
+                              </p>
+                              <p className="mt-0.5 font-mono text-base font-extrabold text-[#000000] tabular-nums">
+                                {formatPKR(pfLedger.totalAccumulatedPf)}
+                              </p>
+                              <p className="mt-0.5 text-[10px] text-slate-600 tabular-nums">
+                                Paid: <span className="font-mono font-semibold text-emerald-700">{formatPKR(pfLedger.paidMonthsPfTotal)}</span>
+                                {' · '}
+                                Pending: <span className="font-mono font-semibold text-amber-800">{formatPKR(pfLedger.pendingMonthsPfTotal)}</span>
+                                {' · '}
+                                {pfLedger.monthsCount} mo.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPfModalMode('LEDGER')}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[#0023BC] px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>View PF Ledger</span>
+                          </button>
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => setPfModalMode('SETTLEMENT')}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-100 whitespace-nowrap"
+                            >
+                              <LogOut className="h-3 w-3" />
+                              <span>Exit Settlement</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </dl>
             )}
@@ -499,34 +676,49 @@ export function StaffProfileDrawer({
               </p>
             ) : (
               <ul className="mt-2.5 divide-y divide-slate-100 rounded-lg border border-[#D4D8E8]">
-                {recentAttendance.map((rec) => (
-                  <li
-                    key={rec.id}
-                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-mono font-medium text-[#000000] tabular-nums">
-                        {formatIsoDateReadable(rec.date)}
-                      </p>
-                      {rec.remarks && (
-                        <p className="mt-0.5 text-[11px] text-slate-500 truncate">{rec.remarks}</p>
-                      )}
-                    </div>
-                    <span
-                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
-                        rec.status === 'Present'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : rec.status === 'Half Day'
-                          ? 'bg-[#EEF2FF] text-[#001B91]'
-                          : rec.status === 'On Leave'
-                          ? 'bg-amber-50 text-amber-700'
-                          : 'bg-rose-50 text-rose-700'
-                      }`}
+                {recentAttendance.map((rec) => {
+                  const durationLabel = computeWorkedDurationLabel(
+                    rec.checkInTime,
+                    rec.checkOutTime
+                  );
+                  return (
+                    <li
+                      key={rec.id}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                     >
-                      {rec.status}
-                    </span>
-                  </li>
-                ))}
+                      <div className="min-w-0">
+                        <p className="font-mono font-medium text-[#000000] tabular-nums">
+                          {formatIsoDateReadable(rec.date)}
+                        </p>
+                        {(rec.checkInTime || rec.checkOutTime) && (
+                          <p className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
+                            In {rec.checkInTime ? formatShiftTimePKT(rec.checkInTime) : '—'} · Out{' '}
+                            {rec.checkOutTime ? formatShiftTimePKT(rec.checkOutTime) : '—'}
+                            {durationLabel ? ` (${durationLabel})` : ''}
+                          </p>
+                        )}
+                        {rec.remarks && (
+                          <p className="mt-0.5 text-[11px] text-slate-500 truncate">{rec.remarks}</p>
+                        )}
+                      </div>
+                      <span
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                          rec.status === 'Present'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : rec.status === 'Late'
+                            ? 'bg-orange-50 text-orange-700'
+                            : rec.status === 'Half Day'
+                            ? 'bg-[#EEF2FF] text-[#001B91]'
+                            : rec.status === 'On Leave'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {rec.status}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -583,6 +775,43 @@ export function StaffProfileDrawer({
           </div>
         </div>
       </div>
+
+      {/* Cumulative PF Ledger & Final Settlement / Exit Summary Modal */}
+      {showFinancials && pfLedger && (
+        <EmployeePfLedgerModal
+          open={pfModalMode !== null}
+          mode={pfModalMode ?? 'LEDGER'}
+          employeeName={staff.name}
+          roleLabel={staff.roleTitle}
+          departmentOrSubtitle={staff.department}
+          phone={staff.phone}
+          joiningDate={staff.joiningDate}
+          ledger={pfLedger}
+          confirmActionLabel={
+            canManage && staff.status !== 'On Leave' ? 'Mark On Leave (Preserve PF)' : undefined
+          }
+          confirmActionVariant="amber"
+          onConfirmAction={
+            canManage && staff.status !== 'On Leave'
+              ? () => {
+                  updateStaffMember(staff.id, {
+                    name: staff.name,
+                    phone: staff.phone,
+                    roleTitle: staff.roleTitle,
+                    department: staff.department,
+                    status: 'On Leave',
+                    shiftStartTime: normalizeShiftStartTime(staff.shiftStartTime),
+                    shiftEndTime: normalizeShiftEndTime(staff.shiftEndTime),
+                    graceMinutes: normalizeGraceMinutes(staff.graceMinutes),
+                    leaveBalance: { ...staff.leaveBalance },
+                  });
+                  setPfModalMode(null);
+                }
+              : undefined
+          }
+          onClose={() => setPfModalMode(null)}
+        />
+      )}
     </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   Banknote,
   Bus,
   CalendarDays,
-  CalendarX2,
   CheckCircle2,
   Clock,
   Eye,
@@ -36,8 +35,10 @@ import {
   sortStaffRoleLabels,
 } from '../lib/types';
 import {
+  DailySalaryReference,
   EmployeeMonthlyLeaveBreakdown,
   calculateEmployeeUnpaidLeaveDeduction,
+  computeDailySalaryReference,
   formatCommaNumberInput,
   formatLeaveDateRange,
   getDaysInCalendarMonth,
@@ -46,6 +47,11 @@ import {
   parseNumericAmount,
   toMonthKey,
 } from '../lib/payroll-utils';
+import {
+  EmployeeMonthlyReportPayload,
+  downloadEmployeeMonthlyReportPdf,
+  printEmployeeMonthlyReport,
+} from '../utils/employee-monthly-report-pdf';
 import { CampusLevelBadge } from '../components/ui/BrandMark';
 import { DriverPayslipModal } from '../components/transport/DriverPayslipModal';
 import { StaffPayslipModal } from '../components/hr/StaffPayslipModal';
@@ -61,19 +67,26 @@ interface PayrollRow {
   badgeLabel: string;
   subtitle: string;
   baseSalary: number;
+  medicalAllowance: number;
   bonus: number;
+  pfDeduction: number;
   deductions: number;
+  grossEarnings: number;
+  totalDeductions: number;
   unpaidLeaveDays: number;
   suggestedLeaveDeduction: number;
   appliedLeaveDeduction: number;
   unpaidLeaveDeduction: number;
   perDayRate: number;
   daysInMonth: number;
+  dailySalaryRef: DailySalaryReference;
   unpaidLeaveNote: string;
   matchedLeaveReasons: string[];
   breakdown: EmployeeMonthlyLeaveBreakdown;
   netPayable: number;
   status: PayslipPaymentStatus;
+  paidAt?: string;
+  remarks?: string;
   staff?: StaffMember;
   driver?: DriverRecord;
 }
@@ -113,7 +126,9 @@ export function PayrollPage() {
 
 function PayrollAdminContent() {
   const {
+    activeRole,
     activeSchool,
+    parentSchool,
     activeStaffMembers,
     activeDrivers,
     activeStaffPayslips,
@@ -125,6 +140,7 @@ function PayrollAdminContent() {
     upsertDriverPayslip,
     getEmployeeLeaveDeduction,
     setEmployeeLeaveDeduction,
+    showToast,
   } = useTenant();
 
   const initialParts = parsePayMonthParts(DEFAULT_PAYROLL_MONTH);
@@ -136,8 +152,6 @@ function PayrollAdminContent() {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Draft numeric text overrides keyed by `${rowKey}::${payMonth}` for responsive typing without spinner arrows
-  const [bonusDrafts, setBonusDrafts] = useState<Record<string, string>>({});
-  const [deductionDrafts, setDeductionDrafts] = useState<Record<string, string>>({});
   const [leaveDeductionDrafts, setLeaveDeductionDrafts] = useState<Record<string, string>>({});
 
   // Active payslip & leave breakdown modals
@@ -191,14 +205,10 @@ function PayrollAdminContent() {
         const draftKey = `${rowKey}::${payMonth}`;
         const saved = staffSlipById.get(member.id);
         const baseSalary = Math.max(0, Math.round(Number(member.monthlySalary) || 0));
-        const bonus =
-          bonusDrafts[draftKey] !== undefined
-            ? Math.max(0, Math.round(Number(bonusDrafts[draftKey]) || 0))
-            : saved?.bonus ?? 0;
-        const deductions =
-          deductionDrafts[draftKey] !== undefined
-            ? Math.max(0, Math.round(Number(deductionDrafts[draftKey]) || 0))
-            : saved?.deductions ?? 0;
+        const medicalAllowance = saved?.medicalAllowance ?? 0;
+        const bonus = saved?.bonus ?? 0;
+        const pfDeduction = saved?.pfDeduction ?? 0;
+        const deductions = saved?.deductions ?? 0;
 
         const savedLeaveDeduction = getEmployeeLeaveDeduction(member.id, monthKey);
         const appliedLeaveDeduction =
@@ -212,7 +222,9 @@ function PayrollAdminContent() {
           employeeName: member.name,
           payMonth,
           baseSalary,
+          medicalAllowance,
           bonus,
+          pfDeduction,
           otherDeductions: deductions,
           appliedLeaveDeduction,
           leaveRequests: activeLeaveRequests,
@@ -224,8 +236,15 @@ function PayrollAdminContent() {
           activeLeaveRequests,
           activeEmployeeAttendance,
           baseSalary,
-          { schoolId: activeSchool.id, employeeName: member.name }
+          {
+            schoolId: activeSchool.id,
+            employeeName: member.name,
+            shiftStartTime: member.shiftStartTime,
+            graceMinutes: member.graceMinutes,
+          }
         );
+
+        const dailySalaryRef = computeDailySalaryReference(baseSalary, monthKey);
 
         return {
           rowKey,
@@ -234,14 +253,19 @@ function PayrollAdminContent() {
           badgeLabel: member.roleTitle,
           subtitle: member.department,
           baseSalary,
+          medicalAllowance,
           bonus,
+          pfDeduction,
           deductions,
+          grossEarnings: leaveCalc.grossEarnings,
+          totalDeductions: leaveCalc.totalDeductions,
           unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
           suggestedLeaveDeduction: breakdown.suggestedLeaveDeduction,
           appliedLeaveDeduction,
           unpaidLeaveDeduction: appliedLeaveDeduction,
           perDayRate: leaveCalc.perDayRate,
           daysInMonth: leaveCalc.daysInMonth,
+          dailySalaryRef,
           unpaidLeaveNote: leaveCalc.unpaidLeaveNote,
           matchedLeaveReasons: leaveCalc.matchedLeaves.map(
             (m) =>
@@ -253,6 +277,8 @@ function PayrollAdminContent() {
           breakdown,
           netPayable: leaveCalc.netPayableSalary,
           status: saved?.status ?? 'PENDING',
+          paidAt: saved?.paidAt,
+          remarks: saved?.remarks,
           staff: member,
         };
       });
@@ -262,14 +288,10 @@ function PayrollAdminContent() {
       const draftKey = `${rowKey}::${payMonth}`;
       const saved = driverSlipById.get(drv.id);
       const baseSalary = Math.max(0, Math.round(Number(drv.monthlySalary) || 0));
-      const bonus =
-        bonusDrafts[draftKey] !== undefined
-          ? Math.max(0, Math.round(Number(bonusDrafts[draftKey]) || 0))
-          : saved?.bonus ?? 0;
-      const deductions =
-        deductionDrafts[draftKey] !== undefined
-          ? Math.max(0, Math.round(Number(deductionDrafts[draftKey]) || 0))
-          : saved?.deductions ?? 0;
+      const medicalAllowance = saved?.medicalAllowance ?? 0;
+      const bonus = saved?.bonus ?? 0;
+      const pfDeduction = saved?.pfDeduction ?? 0;
+      const deductions = saved?.deductions ?? 0;
 
       const savedLeaveDeduction = getEmployeeLeaveDeduction(drv.id, monthKey);
       const appliedLeaveDeduction =
@@ -283,7 +305,9 @@ function PayrollAdminContent() {
         employeeName: drv.driverName,
         payMonth,
         baseSalary,
+        medicalAllowance,
         bonus,
+        pfDeduction,
         otherDeductions: deductions,
         appliedLeaveDeduction,
         leaveRequests: activeLeaveRequests,
@@ -298,6 +322,8 @@ function PayrollAdminContent() {
         { schoolId: activeSchool.id, employeeName: drv.driverName }
       );
 
+      const dailySalaryRef = computeDailySalaryReference(baseSalary, monthKey);
+
       return {
         rowKey,
         kind: 'DRIVER',
@@ -305,14 +331,19 @@ function PayrollAdminContent() {
         badgeLabel: 'School Van Driver',
         subtitle: `${drv.vehicleNumber} · ${drv.vanName}${drv.routeArea ? ` · ${drv.routeArea}` : ''}`,
         baseSalary,
+        medicalAllowance,
         bonus,
+        pfDeduction,
         deductions,
+        grossEarnings: leaveCalc.grossEarnings,
+        totalDeductions: leaveCalc.totalDeductions,
         unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
         suggestedLeaveDeduction: breakdown.suggestedLeaveDeduction,
         appliedLeaveDeduction,
         unpaidLeaveDeduction: appliedLeaveDeduction,
         perDayRate: leaveCalc.perDayRate,
         daysInMonth: leaveCalc.daysInMonth,
+        dailySalaryRef,
         unpaidLeaveNote: leaveCalc.unpaidLeaveNote,
         matchedLeaveReasons: leaveCalc.matchedLeaves.map(
           (m) =>
@@ -324,6 +355,8 @@ function PayrollAdminContent() {
         breakdown,
         netPayable: leaveCalc.netPayableSalary,
         status: saved?.status ?? 'PENDING',
+        paidAt: saved?.paidAt,
+        remarks: saved?.remarks,
         driver: drv,
       };
     });
@@ -339,8 +372,6 @@ function PayrollAdminContent() {
     activeEmployeeAttendance,
     payMonth,
     monthKey,
-    bonusDrafts,
-    deductionDrafts,
     leaveDeductionDrafts,
     getEmployeeLeaveDeduction,
   ]);
@@ -352,8 +383,6 @@ function PayrollAdminContent() {
     let pendingCount = 0;
     let staffCount = 0;
     let driverCount = 0;
-    let totalUnpaidLeaveDeduction = 0;
-    let employeesWithUnpaidLeave = 0;
 
     for (const row of allRows) {
       if (row.kind === 'STAFF') {
@@ -362,10 +391,6 @@ function PayrollAdminContent() {
       } else {
         driverCount += 1;
         driverTotal += row.netPayable;
-      }
-      if (row.unpaidLeaveDeduction > 0) {
-        totalUnpaidLeaveDeduction += row.unpaidLeaveDeduction;
-        employeesWithUnpaidLeave += 1;
       }
       if (row.status === 'PAID') paidCount += 1;
       else pendingCount += 1;
@@ -379,8 +404,6 @@ function PayrollAdminContent() {
       driverCount,
       paidCount,
       pendingCount,
-      totalUnpaidLeaveDeduction,
-      employeesWithUnpaidLeave,
     };
   }, [allRows]);
 
@@ -459,14 +482,6 @@ function PayrollAdminContent() {
     silentToast = true
   ) => {
     const draftKey = `${row.rowKey}::${payMonth}`;
-    const bonusVal =
-      bonusDrafts[draftKey] !== undefined
-        ? Math.max(0, Math.round(Number(bonusDrafts[draftKey]) || 0))
-        : row.bonus;
-    const deductionVal =
-      deductionDrafts[draftKey] !== undefined
-        ? Math.max(0, Math.round(Number(deductionDrafts[draftKey]) || 0))
-        : row.deductions;
     const leaveDeductionVal =
       leaveDeductionDrafts[draftKey] !== undefined
         ? parseNumericAmount(leaveDeductionDrafts[draftKey])
@@ -476,8 +491,10 @@ function PayrollAdminContent() {
       upsertDriverPayslip({
         driverId: row.driver.id,
         payMonth,
-        bonus: bonusVal,
-        deductions: deductionVal,
+        medicalAllowance: row.medicalAllowance,
+        bonus: row.bonus,
+        pfDeduction: row.pfDeduction,
+        deductions: row.deductions,
         unpaidLeaveDeduction: leaveDeductionVal,
         status: overrideStatus ?? row.status,
         silentToast,
@@ -486,8 +503,10 @@ function PayrollAdminContent() {
       upsertStaffPayslip({
         staffId: row.staff.id,
         payMonth,
-        bonus: bonusVal,
-        deductions: deductionVal,
+        medicalAllowance: row.medicalAllowance,
+        bonus: row.bonus,
+        pfDeduction: row.pfDeduction,
+        deductions: row.deductions,
         unpaidLeaveDeduction: leaveDeductionVal,
         status: overrideStatus ?? row.status,
         silentToast,
@@ -517,6 +536,61 @@ function PayrollAdminContent() {
       delete next[draftKey];
       return next;
     });
+  };
+
+  const buildMonthlyReportPayloadForRow = (row: PayrollRow): EmployeeMonthlyReportPayload | null => {
+    if (!canViewFinancials(activeRole)) return null;
+    const employeeId = row.kind === 'STAFF' ? row.staff?.id : row.driver?.id;
+    if (!employeeId) return null;
+    return {
+      schoolName: activeSchool.name,
+      isMainCampus: isMainSchool(activeSchool),
+      parentSchoolName: parentSchool?.name ?? null,
+      city: activeSchool.city,
+      schoolPhone: activeSchool.phone,
+      employeeId,
+      employeeName: row.name,
+      roleLabel: row.badgeLabel,
+      departmentOrSubtitle: row.subtitle,
+      phone: row.kind === 'STAFF' ? row.staff?.phone : row.driver?.contactNo,
+      shiftStartTime: row.kind === 'STAFF' ? row.staff?.shiftStartTime : undefined,
+      shiftEndTime: row.kind === 'STAFF' ? row.staff?.shiftEndTime : undefined,
+      graceMinutes: row.kind === 'STAFF' ? row.staff?.graceMinutes : undefined,
+      monthKey,
+      payMonth,
+      baseSalary: row.baseSalary,
+      medicalAllowance: row.medicalAllowance,
+      bonus: row.bonus,
+      pfDeduction: row.pfDeduction,
+      otherDeductions: row.deductions,
+      appliedLeaveDeduction: row.appliedLeaveDeduction,
+      status: row.status,
+      paidAt: row.paidAt,
+      remarks: row.remarks,
+      breakdown: row.breakdown,
+      attendanceRecords: activeEmployeeAttendance,
+      leaveRequests: activeLeaveRequests,
+      schoolId: activeSchool.id,
+    };
+  };
+
+  const handleDownloadMonthlyReport = (row: PayrollRow) => {
+    const payload = buildMonthlyReportPayloadForRow(row);
+    if (!payload) return;
+    const result = downloadEmployeeMonthlyReportPdf(payload);
+    showToast({
+      title: `Downloaded ${result.fileName}`,
+      description: `Complete A4 monthly report (${result.pageCount} page${
+        result.pageCount === 1 ? '' : 's'
+      }) for ${row.name} (${payMonth}).`,
+      variant: 'success',
+    });
+  };
+
+  const handlePrintMonthlyReport = (row: PayrollRow) => {
+    const payload = buildMonthlyReportPayloadForRow(row);
+    if (!payload) return;
+    printEmployeeMonthlyReport(payload);
   };
 
   const handleOpenRowPayslip = (row: PayrollRow) => {
@@ -621,15 +695,6 @@ function PayrollAdminContent() {
           <p className="mt-1 text-xs text-slate-500">
             {payMonth} · {formatNumber(allRows.length)} payees
           </p>
-          {kpis.totalUnpaidLeaveDeduction > 0 && (
-            <p className="mt-1 inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-inset ring-rose-200 tabular-nums">
-              <CalendarX2 className="h-3 w-3" />
-              <span>
-                - {formatPKR(kpis.totalUnpaidLeaveDeduction)} unpaid leave (
-                {kpis.employeesWithUnpaidLeave})
-              </span>
-            </p>
-          )}
         </div>
 
         <div className="rounded-xl border border-[#D4D8E8] bg-white p-5">
@@ -781,21 +846,15 @@ function PayrollAdminContent() {
             <span>
               Calendar Days in {payMonth}:{' '}
               <strong className="font-mono text-[#000000]">{calendarDaysInSelectedMonth}</strong> ·
-              Per-Day Rate: Base &divide; {calendarDaysInSelectedMonth} · Unpaid Leaves show a
-              suggested reference only (default deduction is {formatPKR(0)} until applied).
+              Per-Day Rate: Base &divide; {calendarDaysInSelectedMonth} · Unpaid Leaves &amp; 3
+              Lates = 1 Absent show a suggested reference only (default deduction is{' '}
+              {formatPKR(0)} until applied).
             </span>
-            <div className="flex flex-wrap items-center gap-2">
-              {kpis.totalUnpaidLeaveDeduction > 0 && (
-                <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-700 ring-1 ring-inset ring-rose-200 tabular-nums">
-                  <CalendarX2 className="h-3 w-3" />
-                  <span>
-                    Applied Leave Cuts: - {formatPKR(kpis.totalUnpaidLeaveDeduction)} (
-                    {kpis.employeesWithUnpaidLeave} staff)
-                  </span>
-                </span>
-              )}
-              <span>Outsourced van drivers are excluded from school payroll.</span>
-            </div>
+            <span>
+              Edit Medical Allowance, Bonus, PF &amp; Other Deductions inside{' '}
+              <strong className="text-[#0023BC]">View / Print Payslip</strong> · Outsourced van
+              drivers excluded.
+            </span>
           </div>
         </div>
 
@@ -832,39 +891,25 @@ function PayrollAdminContent() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] border-collapse text-left">
+            <table className="w-full min-w-[740px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-bold tracking-wide text-slate-600">
-                  <th className="px-5 py-3">Payee &amp; Role / Vehicle</th>
-                  <th className="px-4 py-3">Base Salary (PKR)</th>
-                  <th className="px-4 py-3">Bonus (PKR)</th>
-                  <th className="px-4 py-3">Leaves &amp; Off Days</th>
-                  <th className="px-4 py-3">Other Ded. (PKR)</th>
-                  <th className="px-4 py-3">Net Payable (PKR)</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-5 py-3 text-right">Payslip</th>
+                  <th className="px-4 py-3">Payee &amp; Role / Vehicle</th>
+                  <th className="px-3 py-3">Base Salary (PKR)</th>
+                  <th className="px-3 py-3">Leaves &amp; Off Days</th>
+                  <th className="px-3 py-3">Net Payable (PKR)</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Payslip</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E6EAF5] text-sm">
                 {filteredRows.map((row) => {
                   const draftKey = `${row.rowKey}::${payMonth}`;
-                  const bonusDisplay =
-                    bonusDrafts[draftKey] !== undefined
-                      ? bonusDrafts[draftKey]
-                      : row.bonus > 0
-                      ? String(row.bonus)
-                      : '';
-                  const deductionDisplay =
-                    deductionDrafts[draftKey] !== undefined
-                      ? deductionDrafts[draftKey]
-                      : row.deductions > 0
-                      ? String(row.deductions)
-                      : '';
 
                   return (
                     <tr key={row.rowKey} className="transition-colors hover:bg-[#F4F6FC]/70">
-                      <td className="px-5 py-3.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-[#000000]">{row.name}</span>
                           {row.kind === 'DRIVER' ? (
                             <span className="inline-flex items-center gap-1 rounded bg-[#0023BC] px-2 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
@@ -882,70 +927,53 @@ function PayrollAdminContent() {
                         </p>
                       </td>
 
-                      <td className="px-4 py-3.5">
-                        <span className="font-mono text-xs font-bold text-[#000000] tabular-nums">
-                          {formatPKR(row.baseSalary)}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3.5">
-                        <div className="relative w-28">
-                          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[10px] font-bold text-slate-400">
-                            +
+                      <td className="px-3 py-3">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-mono text-xs font-bold text-[#000000] tabular-nums whitespace-nowrap">
+                            {formatPKR(row.baseSalary)}
                           </span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            autoComplete="off"
-                            aria-label={`Bonus in PKR for ${row.name}`}
-                            value={bonusDisplay}
-                            onWheel={(e) => e.currentTarget.blur()}
-                            onChange={(e) =>
-                              setBonusDrafts((prev) => ({
-                                ...prev,
-                                [draftKey]: e.target.value.replace(/\D/g, ''),
-                              }))
-                            }
-                            onBlur={() => commitRowChanges(row, undefined, true)}
-                            placeholder="0"
-                            className="no-spinner h-8 w-full rounded-md border border-[#D4D8E8] bg-white pl-5 pr-2 font-mono text-xs font-semibold text-emerald-700 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
-                          />
+                          <span
+                            title={`Daily rate = Base Salary ÷ ${row.dailySalaryRef.daysInMonth} calendar days (non-automatic reference)`}
+                            className="font-mono text-[10px] font-medium text-slate-500 tabular-nums whitespace-nowrap"
+                          >
+                            {formatPKR(row.dailySalaryRef.perDayRate)} / day
+                          </span>
+                          <span
+                            title={`Accrued reference as of ${row.dailySalaryRef.asOfDateIso} PKT (${row.dailySalaryRef.elapsedDays}/${row.dailySalaryRef.daysInMonth} elapsed days). Non-automatic reference only.`}
+                            className="font-mono text-[10px] font-semibold text-[#0023BC] tabular-nums whitespace-nowrap"
+                          >
+                            {row.dailySalaryRef.isFutureMonth
+                              ? 'Earned: Upcoming'
+                              : `Earned: ${formatPKR(row.dailySalaryRef.dailyEarnedReference)} (${row.dailySalaryRef.elapsedDays}d)`}
+                          </span>
                         </div>
                       </td>
 
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3">
                         <div className="flex flex-col items-start gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => setSelectedBreakdownRowKey(row.rowKey)}
-                              title={`Inspect monthly leave & off-day breakdown for ${row.name}`}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums transition-colors ${
+                              title={`Inspect monthly leave, late & off-day breakdown for ${row.name}`}
+                              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums transition-colors ${
                                 row.breakdown.totalOffDays > 0
                                   ? 'bg-[#0023BC] text-white hover:bg-[#001B91]'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                  : 'bg-[#F4F6FC] text-slate-600 ring-1 ring-inset ring-[#D4D8E8] hover:bg-slate-200'
                               }`}
                             >
-                              <CalendarDays className="h-2.5 w-2.5" />
+                              <CalendarDays className="h-2.5 w-2.5 shrink-0" />
                               <span>{row.breakdown.totalOffDays}d off</span>
                             </button>
-
-                            <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200 tabular-nums">
-                              P: {row.breakdown.paidLeaveDays}
-                            </span>
-
-                            <span className="inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-700 ring-1 ring-inset ring-rose-200 tabular-nums">
-                              U: {row.breakdown.unpaidLeaveDays}
-                            </span>
-
-                            <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-200 tabular-nums">
-                              A: {row.breakdown.absentOffDays}
-                            </span>
-
-                            {row.breakdown.pendingLeaveDays > 0 && (
-                              <span className="inline-flex items-center rounded bg-[#EEF2FF] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0023BC] ring-1 ring-inset ring-[#C7D2FE] tabular-nums">
-                                Pending: {row.breakdown.pendingLeaveDays}
+                            {row.breakdown.lateCount > 0 && (
+                              <span
+                                title={`Raw lates: ${row.breakdown.lateCount} | Converted absents: Math.floor(${row.breakdown.lateCount} / 3) = ${row.breakdown.lateConvertedAbsents} | Remainder: ${row.breakdown.remainingLates}`}
+                                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-orange-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-orange-800 ring-1 ring-inset ring-orange-200 tabular-nums"
+                              >
+                                {row.breakdown.lateCount}L
+                                {row.breakdown.lateConvertedAbsents > 0
+                                  ? ` → ${row.breakdown.lateConvertedAbsents}A`
+                                  : ` (${row.breakdown.remainingLates}/3)`}
                               </span>
                             )}
                           </div>
@@ -1026,39 +1054,19 @@ function PayrollAdminContent() {
                         </div>
                       </td>
 
-                      <td className="px-4 py-3.5">
-                        <div className="relative w-28">
-                          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[10px] font-bold text-slate-400">
-                            -
-                          </span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            autoComplete="off"
-                            aria-label={`Other deductions in PKR for ${row.name}`}
-                            value={deductionDisplay}
-                            onWheel={(e) => e.currentTarget.blur()}
-                            onChange={(e) =>
-                              setDeductionDrafts((prev) => ({
-                                ...prev,
-                                [draftKey]: e.target.value.replace(/\D/g, ''),
-                              }))
-                            }
-                            onBlur={() => commitRowChanges(row, undefined, true)}
-                            placeholder="0"
-                            className="no-spinner h-8 w-full rounded-md border border-[#D4D8E8] bg-white pl-5 pr-2 font-mono text-xs font-semibold text-rose-700 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
-                          />
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3.5">
-                        <span className="font-mono text-xs font-extrabold text-[#0023BC] tabular-nums">
+                      <td className="px-3 py-3">
+                        <span className="font-mono text-xs font-extrabold text-[#0023BC] tabular-nums whitespace-nowrap">
                           {formatPKR(row.netPayable)}
                         </span>
+                        {(row.medicalAllowance > 0 || row.bonus > 0 || row.totalDeductions > 0) && (
+                          <p className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums whitespace-nowrap">
+                            Gross {formatPKR(row.grossEarnings)}
+                            {row.totalDeductions > 0 ? ` · -${formatPKR(row.totalDeductions)}` : ''}
+                          </p>
+                        )}
                       </td>
 
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3">
                         <button
                           type="button"
                           onClick={() =>
@@ -1089,11 +1097,11 @@ function PayrollAdminContent() {
                         </button>
                       </td>
 
-                      <td className="px-5 py-3.5 text-right">
+                      <td className="px-4 py-3 text-right">
                         <button
                           type="button"
                           onClick={() => handleOpenRowPayslip(row)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-2.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           <span>View / Print Payslip</span>
@@ -1129,16 +1137,29 @@ function PayrollAdminContent() {
         roleLabel={selectedBreakdownRow?.badgeLabel ?? ''}
         subtitle={selectedBreakdownRow?.subtitle}
         baseSalary={selectedBreakdownRow?.baseSalary ?? 0}
+        medicalAllowance={selectedBreakdownRow?.medicalAllowance ?? 0}
         bonus={selectedBreakdownRow?.bonus ?? 0}
+        pfDeduction={selectedBreakdownRow?.pfDeduction ?? 0}
         otherDeductions={selectedBreakdownRow?.deductions ?? 0}
         appliedLeaveDeduction={selectedBreakdownRow?.appliedLeaveDeduction ?? 0}
         netSalary={selectedBreakdownRow?.netPayable ?? 0}
         breakdown={selectedBreakdownRow?.breakdown ?? null}
+        dailySalaryRef={selectedBreakdownRow?.dailySalaryRef}
         onSaveLeaveDeduction={(amount) => {
           if (selectedBreakdownRow) {
             handleSaveRowLeaveDeduction(selectedBreakdownRow, amount, false);
           }
         }}
+        onPrintMonthlyReport={
+          selectedBreakdownRow
+            ? () => handlePrintMonthlyReport(selectedBreakdownRow)
+            : undefined
+        }
+        onDownloadMonthlyReport={
+          selectedBreakdownRow
+            ? () => handleDownloadMonthlyReport(selectedBreakdownRow)
+            : undefined
+        }
         onClose={() => setSelectedBreakdownRowKey(null)}
       />
     </div>

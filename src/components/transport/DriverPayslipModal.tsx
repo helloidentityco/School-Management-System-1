@@ -28,10 +28,22 @@ import {
   parsePayMonthParts,
 } from '../../lib/types';
 import {
+  PF_QUICK_CALC_PERCENTS,
   calculateEmployeeUnpaidLeaveDeduction,
+  calculatePercentageAmount,
+  computeDailySalaryReference,
+  computeEmployeeCumulativePfLedger,
+  formatCommaNumberInput,
   formatLeaveDateRange,
+  getEmployeeMonthlyLeaveBreakdown,
+  parseNumericAmount,
+  toMonthKey,
 } from '../../lib/payroll-utils';
 import { downloadDriverPayslipPdf } from '../../lib/driver-payslip-pdf';
+import {
+  downloadEmployeeMonthlyReportPdf,
+  printEmployeeMonthlyReport,
+} from '../../utils/employee-monthly-report-pdf';
 
 interface DriverPayslipModalProps {
   driver: DriverRecord | null;
@@ -54,7 +66,10 @@ export function DriverPayslipModal({
     parentSchool,
     activeDriverPayslips,
     activeLeaveRequests,
+    activeEmployeeAttendance,
     upsertDriverPayslip,
+    getEmployeeLeaveDeduction,
+    setEmployeeLeaveDeduction,
     showToast,
   } = useTenant();
 
@@ -66,6 +81,7 @@ export function DriverPayslipModal({
   const [selectedYear, setSelectedYear] = useState<string>(initialParts.year);
 
   const payMonth = buildPayMonthLabel(selectedMonth, selectedYear);
+  const monthKey = toMonthKey(selectedMonth, selectedYear);
 
   const savedRecord = useMemo(() => {
     if (!driver) return null;
@@ -76,8 +92,13 @@ export function DriverPayslipModal({
     );
   }, [driver, activeDriverPayslips, payMonth]);
 
+  const savedLeaveDeduction = driver ? getEmployeeLeaveDeduction(driver.id, monthKey) : 0;
+
+  const [medicalAllowanceInput, setMedicalAllowanceInput] = useState('');
   const [bonusInput, setBonusInput] = useState('');
+  const [pfDeductionInput, setPfDeductionInput] = useState('');
   const [deductionsInput, setDeductionsInput] = useState('');
+  const [leaveDeductionInput, setLeaveDeductionInput] = useState('');
   const [remarksInput, setRemarksInput] = useState('');
 
   useEffect(() => {
@@ -88,12 +109,29 @@ export function DriverPayslipModal({
 
   useEffect(() => {
     if (!driver) return;
-    setBonusInput(savedRecord && savedRecord.bonus > 0 ? String(savedRecord.bonus) : '');
+    setMedicalAllowanceInput(
+      savedRecord && (savedRecord.medicalAllowance ?? 0) > 0
+        ? formatCommaNumberInput(savedRecord.medicalAllowance ?? 0)
+        : ''
+    );
+    setBonusInput(
+      savedRecord && savedRecord.bonus > 0 ? formatCommaNumberInput(savedRecord.bonus) : ''
+    );
+    setPfDeductionInput(
+      savedRecord && (savedRecord.pfDeduction ?? 0) > 0
+        ? formatCommaNumberInput(savedRecord.pfDeduction ?? 0)
+        : ''
+    );
     setDeductionsInput(
-      savedRecord && savedRecord.deductions > 0 ? String(savedRecord.deductions) : ''
+      savedRecord && savedRecord.deductions > 0
+        ? formatCommaNumberInput(savedRecord.deductions)
+        : ''
+    );
+    setLeaveDeductionInput(
+      savedLeaveDeduction > 0 ? formatCommaNumberInput(savedLeaveDeduction) : '0'
     );
     setRemarksInput(savedRecord?.remarks ?? '');
-  }, [driver?.id, payMonth, savedRecord]);
+  }, [driver?.id, payMonth, savedRecord, savedLeaveDeduction]);
 
   useEffect(() => {
     if (!driver) return;
@@ -142,16 +180,22 @@ export function DriverPayslipModal({
 
   const activeIsMain = isMainSchool(activeSchool);
   const baseSalary = Math.max(0, Math.round(Number(driver.monthlySalary) || 0));
-  const bonus = Math.max(0, Math.round(Number(bonusInput) || 0));
-  const deductions = Math.max(0, Math.round(Number(deductionsInput) || 0));
+  const medicalAllowance = parseNumericAmount(medicalAllowanceInput);
+  const bonus = parseNumericAmount(bonusInput);
+  const pfDeduction = parseNumericAmount(pfDeductionInput);
+  const deductions = parseNumericAmount(deductionsInput);
+  const appliedLeaveDeduction = parseNumericAmount(leaveDeductionInput);
   const leaveCalc = calculateEmployeeUnpaidLeaveDeduction({
     schoolId: activeSchool.id,
     employeeId: driver.id,
     employeeName: driver.driverName,
     payMonth,
     baseSalary,
+    medicalAllowance,
     bonus,
+    pfDeduction,
     otherDeductions: deductions,
+    appliedLeaveDeduction,
     leaveRequests: activeLeaveRequests,
   });
   const unpaidLeaveReasonLines = leaveCalc.matchedLeaves.map(
@@ -161,27 +205,61 @@ export function DriverPayslipModal({
         m.overlapTo
       )}) - Reason: ${m.reason}`
   );
+  const grossEarnings = leaveCalc.grossEarnings;
+  const totalDeductions = leaveCalc.totalDeductions;
   const netPayable = leaveCalc.netPayableSalary;
   const status: PayslipPaymentStatus = savedRecord?.status ?? 'PENDING';
   const issueOrPaidDate = savedRecord?.paidAt || getTodayIsoDate();
+  const dailySalaryRef = computeDailySalaryReference(baseSalary, monthKey);
+  const cumulativePfLedger = computeEmployeeCumulativePfLedger(driver.id, activeDriverPayslips, {
+    schoolId: activeSchool.id,
+  });
+  const leaveBreakdown = getEmployeeMonthlyLeaveBreakdown(
+    driver.id,
+    monthKey,
+    activeLeaveRequests,
+    activeEmployeeAttendance,
+    baseSalary,
+    { schoolId: activeSchool.id, employeeName: driver.driverName }
+  );
 
   const handleSaveAdjustments = () => {
+    setEmployeeLeaveDeduction({
+      staffId: driver.id,
+      monthKey,
+      amount: appliedLeaveDeduction,
+      label: driver.driverName,
+      silentToast: true,
+    });
     upsertDriverPayslip({
       driverId: driver.id,
       payMonth,
+      medicalAllowance,
       bonus,
+      pfDeduction,
       deductions,
+      unpaidLeaveDeduction: appliedLeaveDeduction,
       status,
       remarks: remarksInput,
     });
   };
 
   const handleTogglePaid = (nextStatus: PayslipPaymentStatus) => {
+    setEmployeeLeaveDeduction({
+      staffId: driver.id,
+      monthKey,
+      amount: appliedLeaveDeduction,
+      label: driver.driverName,
+      silentToast: true,
+    });
     upsertDriverPayslip({
       driverId: driver.id,
       payMonth,
+      medicalAllowance,
       bonus,
+      pfDeduction,
       deductions,
+      unpaidLeaveDeduction: appliedLeaveDeduction,
       status: nextStatus,
       remarks: remarksInput,
     });
@@ -197,10 +275,13 @@ export function DriverPayslipModal({
       parentSchoolName: parentSchool?.name ?? null,
       payMonth,
       baseSalary,
+      medicalAllowance,
       bonus,
+      pfDeduction,
       deductions,
       unpaidLeaveDays: leaveCalc.unpaidLeaveDays,
-      unpaidLeaveDeduction: leaveCalc.unpaidLeaveDeduction,
+      suggestedLeaveDeduction: leaveCalc.suggestedLeaveDeduction,
+      unpaidLeaveDeduction: appliedLeaveDeduction,
       unpaidLeaveNote: leaveCalc.unpaidLeaveNote || undefined,
       unpaidLeaveReasonLines,
       perDayRate: leaveCalc.perDayRate,
@@ -214,6 +295,51 @@ export function DriverPayslipModal({
       description: `Official PKR payslip for ${driver.driverName} (${payMonth}) saved to your device.`,
       variant: 'success',
     });
+  };
+
+  const buildMonthlyReportPayload = () => ({
+    schoolName: activeSchool.name,
+    isMainCampus: activeIsMain,
+    parentSchoolName: parentSchool?.name ?? null,
+    city: activeSchool.city,
+    schoolPhone: activeSchool.phone,
+    employeeId: driver.id,
+    employeeName: driver.driverName,
+    roleLabel: 'School Van Driver',
+    departmentOrSubtitle: `${driver.vehicleNumber} · ${driver.vanName}${
+      driver.routeArea ? ` · ${driver.routeArea}` : ''
+    }`,
+    phone: driver.contactNo,
+    monthKey,
+    payMonth,
+    baseSalary,
+    medicalAllowance,
+    bonus,
+    pfDeduction,
+    otherDeductions: deductions,
+    appliedLeaveDeduction,
+    status,
+    paidAt: issueOrPaidDate,
+    remarks: remarksInput.trim() || undefined,
+    breakdown: leaveBreakdown,
+    attendanceRecords: activeEmployeeAttendance,
+    leaveRequests: activeLeaveRequests,
+    schoolId: activeSchool.id,
+  });
+
+  const handleDownloadMonthlyReport = () => {
+    const result = downloadEmployeeMonthlyReportPdf(buildMonthlyReportPayload());
+    showToast({
+      title: `Downloaded ${result.fileName}`,
+      description: `Complete A4 monthly report (${result.pageCount} page${
+        result.pageCount === 1 ? '' : 's'
+      }) for ${driver.driverName} (${payMonth}).`,
+      variant: 'success',
+    });
+  };
+
+  const handlePrintMonthlyReport = () => {
+    printEmployeeMonthlyReport(buildMonthlyReportPayload());
   };
 
   return (
@@ -259,7 +385,7 @@ export function DriverPayslipModal({
             <button
               type="button"
               onClick={triggerPrint}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-bold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>Print Payslip</span>
@@ -268,10 +394,30 @@ export function DriverPayslipModal({
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Download PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrintMonthlyReport}
+              title="Print Complete Monthly Employee Report in A4 portrait"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-white px-2.5 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#EEF2FF] whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print A4</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadMonthlyReport}
+              title="Download Complete Monthly Employee Report PDF (A4)"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0023BC]/30 bg-[#EEF2FF] px-2.5 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>A4 Report</span>
             </button>
 
             <button
@@ -363,13 +509,55 @@ export function DriverPayslipModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <label
+                  htmlFor="driver-payslip-medical"
+                  className="text-[10px] font-bold uppercase tracking-wide text-emerald-800"
+                >
+                  Medical Allowance
+                </label>
+                {medicalAllowance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMedicalAllowanceInput('')}
+                    className="text-[9px] font-bold text-slate-500 hover:text-[#0023BC]"
+                  >
+                    Waive (0)
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[10px] font-bold text-emerald-600">
+                  PKR
+                </span>
+                <input
+                  id="driver-payslip-medical"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={medicalAllowanceInput}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setMedicalAllowanceInput(digits ? formatCommaNumberInput(digits) : '');
+                  }}
+                  placeholder="0"
+                  className="no-spinner h-8 w-full rounded-md border border-emerald-300 bg-white pl-10 pr-2.5 font-mono text-xs font-bold text-emerald-800 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
+                />
+              </div>
+              <p className="mt-0.5 text-[10px] text-emerald-700">
+                {medicalAllowance > 0 ? `+ ${formatPKR(medicalAllowance)} earning` : 'PKR 0 (waived)'}
+              </p>
+            </div>
+
             <div>
               <label
                 htmlFor="driver-payslip-bonus"
                 className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600"
               >
-                Bonus / Allowance (PKR)
+                Bonus / Extra Allow.
               </label>
               <div className="relative">
                 <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[10px] font-bold text-slate-500">
@@ -379,15 +567,90 @@ export function DriverPayslipModal({
                   id="driver-payslip-bonus"
                   type="text"
                   inputMode="numeric"
-                  pattern="[0-9]*"
                   autoComplete="off"
                   value={bonusInput}
                   onWheel={(e) => e.currentTarget.blur()}
-                  onChange={(e) => setBonusInput(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setBonusInput(digits ? formatCommaNumberInput(digits) : '');
+                  }}
                   placeholder="0"
                   className="no-spinner h-8 w-full rounded-md border border-[#C7D2FE] bg-white pl-10 pr-2.5 font-mono text-xs font-bold text-[#000000] tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
                 />
               </div>
+              <p className="mt-0.5 text-[10px] text-slate-500">
+                Overtime, fuel, or attendance bonus
+              </p>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <label
+                  htmlFor="driver-payslip-pf"
+                  className="text-[10px] font-bold uppercase tracking-wide text-rose-800"
+                >
+                  Provident Fund (PF)
+                </label>
+                <span className="font-mono text-[9px] font-semibold text-slate-500">
+                  % of base
+                </span>
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[10px] font-bold text-rose-600">
+                  PKR
+                </span>
+                <input
+                  id="driver-payslip-pf"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={pfDeductionInput}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setPfDeductionInput(digits ? formatCommaNumberInput(digits) : '');
+                  }}
+                  placeholder="0"
+                  className="no-spinner h-8 w-full rounded-md border border-rose-300 bg-white pl-10 pr-2.5 font-mono text-xs font-bold text-rose-800 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
+                />
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {PF_QUICK_CALC_PERCENTS.map((pct) => {
+                  const calcVal = calculatePercentageAmount(baseSalary, pct);
+                  const active = calcVal > 0 && pfDeduction === calcVal;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() =>
+                        setPfDeductionInput(calcVal > 0 ? formatCommaNumberInput(calcVal) : '')
+                      }
+                      title={`Set PF to ${pct}% of base salary (${formatPKR(calcVal)})`}
+                      className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                        active
+                          ? 'bg-rose-700 text-white'
+                          : 'bg-white text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-50'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setPfDeductionInput('')}
+                  title="Waive PF (0%)"
+                  className="rounded bg-white px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 ring-1 ring-inset ring-[#D4D8E8] hover:bg-slate-100"
+                >
+                  0%
+                </button>
+              </div>
+              <p
+                title={`Paid months PF: ${formatPKR(cumulativePfLedger.paidMonthsPfTotal)} | Pending months PF: ${formatPKR(cumulativePfLedger.pendingMonthsPfTotal)} (${cumulativePfLedger.monthsCount} mo. saved with PF > 0)`}
+                className="mt-1 font-mono text-[10px] font-semibold text-[#0023BC] tabular-nums"
+              >
+                All-Time PF: {formatPKR(cumulativePfLedger.totalAccumulatedPf)}
+              </p>
             </div>
 
             <div>
@@ -395,7 +658,7 @@ export function DriverPayslipModal({
                 htmlFor="driver-payslip-deductions"
                 className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600"
               >
-                Other Deductions (PKR)
+                Other Deductions
               </label>
               <div className="relative">
                 <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[10px] font-bold text-slate-500">
@@ -405,49 +668,106 @@ export function DriverPayslipModal({
                   id="driver-payslip-deductions"
                   type="text"
                   inputMode="numeric"
-                  pattern="[0-9]*"
                   autoComplete="off"
                   value={deductionsInput}
                   onWheel={(e) => e.currentTarget.blur()}
-                  onChange={(e) => setDeductionsInput(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setDeductionsInput(digits ? formatCommaNumberInput(digits) : '');
+                  }}
                   placeholder="0"
                   className="no-spinner h-8 w-full rounded-md border border-[#C7D2FE] bg-white pl-10 pr-2.5 font-mono text-xs font-bold text-[#000000] tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
                 />
               </div>
-              <p className="mt-1 text-[10px] text-slate-500">
-                Unpaid leave is auto-deducted separately below.
+              <p className="mt-0.5 text-[10px] text-slate-500">
+                Advance recovery or manual cut
               </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="driver-payslip-remarks"
-                className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600"
-              >
-                Remarks <span className="font-normal text-slate-400">(optional)</span>
-              </label>
-              <input
-                id="driver-payslip-remarks"
-                type="text"
-                value={remarksInput}
-                onChange={(e) => setRemarksInput(e.target.value)}
-                placeholder="e.g., Full month attendance bonus"
-                className="h-8 w-full rounded-md border border-[#C7D2FE] bg-white px-2.5 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
-              />
             </div>
           </div>
 
-          {leaveCalc.unpaidLeaveDays > 0 && (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900">
-              <CalendarX2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+          <div>
+            <label
+              htmlFor="driver-payslip-remarks"
+              className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600"
+            >
+              Remarks <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              id="driver-payslip-remarks"
+              type="text"
+              value={remarksInput}
+              onChange={(e) => setRemarksInput(e.target.value)}
+              placeholder="e.g., Full month attendance bonus or PF adjustment note"
+              className="h-8 w-full rounded-md border border-[#C7D2FE] bg-white px-2.5 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-col gap-2.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 min-w-0">
+              <CalendarX2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0023BC]" />
               <div className="min-w-0">
-                <p className="font-bold">
-                  Auto-Applied Unpaid Leave Cut: - {formatPKR(leaveCalc.unpaidLeaveDeduction)}
+                <p className="font-bold text-[#000000]">
+                  Applied Leave Deduction: {formatPKR(appliedLeaveDeduction)}
+                  {leaveCalc.suggestedLeaveDeduction > 0 && (
+                    <span className="ml-2 font-mono font-semibold text-slate-600">
+                      (Suggested Ref: {formatPKR(leaveCalc.suggestedLeaveDeduction)})
+                    </span>
+                  )}
                 </p>
-                <p className="mt-0.5 text-rose-800">{leaveCalc.unpaidLeaveNote}</p>
+                <p className="mt-0.5 font-mono text-[10px] font-medium text-[#0023BC] tabular-nums">
+                  Per-Day: {formatPKR(dailySalaryRef.perDayRate)} ({dailySalaryRef.daysInMonth}d) ·{' '}
+                  {dailySalaryRef.isFutureMonth
+                    ? 'Earned ref: Upcoming'
+                    : `Earned ref: ${formatPKR(dailySalaryRef.dailyEarnedReference)} (${dailySalaryRef.elapsedDays}/${dailySalaryRef.daysInMonth}d PKT)`}
+                </p>
+                {leaveCalc.unpaidLeaveNote && (
+                  <p className="mt-0.5 text-slate-600">{leaveCalc.unpaidLeaveNote}</p>
+                )}
               </div>
             </div>
-          )}
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="relative w-28">
+                <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[9px] font-bold text-slate-500">
+                  PKR
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-label="Applied leave deduction in PKR"
+                  value={leaveDeductionInput}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setLeaveDeductionInput(digits ? formatCommaNumberInput(digits) : '0');
+                  }}
+                  placeholder="0"
+                  className="no-spinner h-7 w-full rounded-md border border-[#C7D2FE] bg-white pl-9 pr-2 font-mono text-xs font-bold text-rose-700 tabular-nums focus:border-[#0023BC] focus:outline-none"
+                />
+              </div>
+              {leaveCalc.suggestedLeaveDeduction > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLeaveDeductionInput(
+                      formatCommaNumberInput(leaveCalc.suggestedLeaveDeduction)
+                    )
+                  }
+                  className="h-7 rounded-md border border-[#0023BC]/30 bg-white px-2 text-[10px] font-bold text-[#0023BC] hover:bg-[#EEF2FF]"
+                >
+                  Use Suggested
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLeaveDeductionInput('0')}
+                className="h-7 rounded-md border border-[#D4D8E8] bg-white px-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Waive (0)
+              </button>
+            </div>
+          </div>
 
           {baseSalary <= 0 && (
             <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
@@ -598,58 +918,111 @@ export function DriverPayslipModal({
                   </thead>
                   <tbody className="divide-y divide-[#E6EAF5]">
                     <tr>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-2.5">
                         <p className="font-semibold text-[#000000]">Base Monthly Salary</p>
                         <p className="text-[11px] text-slate-500">
                           School Van fleet monthly payroll ({payMonth})
                         </p>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-sm font-bold text-[#000000] tabular-nums">
+                      <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-[#000000] tabular-nums">
                         {formatPKR(baseSalary)}
+                      </td>
+                    </tr>
+
+                    <tr className="bg-emerald-50/40">
+                      <td className="px-4 py-2.5">
+                        <p className="font-semibold text-emerald-800">Medical Allowance</p>
+                        <p className="text-[11px] text-emerald-700">
+                          {medicalAllowance > 0
+                            ? 'Health & medical earning addition'
+                            : 'Waived / Not applied this month'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                        {medicalAllowance > 0 ? `+ ${formatPKR(medicalAllowance)}` : formatPKR(0)}
                       </td>
                     </tr>
 
                     {bonus > 0 && (
                       <tr className="bg-emerald-50/40">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-emerald-800">Bonus / Allowance</p>
+                        <td className="px-4 py-2.5">
+                          <p className="font-semibold text-emerald-800">Bonus / Extra Allowance</p>
                           <p className="text-[11px] text-emerald-700">
                             Additional allowance or overtime bonus
                           </p>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                        <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-emerald-700 tabular-nums">
                           + {formatPKR(bonus)}
                         </td>
                       </tr>
                     )}
 
-                    {(leaveCalc.unpaidLeaveDays > 0 || leaveCalc.unpaidLeaveDeduction > 0) && (
+                    <tr className="bg-emerald-50 text-emerald-900">
+                      <td className="px-4 py-2 font-bold">Gross Earnings</td>
+                      <td className="px-4 py-2 text-right font-mono text-sm font-extrabold tabular-nums">
+                        {formatPKR(grossEarnings)}
+                      </td>
+                    </tr>
+
+                    <tr className="bg-rose-50/40">
+                      <td className="px-4 py-2.5">
+                        <p className="font-semibold text-rose-800">Provident Fund (PF) Deduction</p>
+                        <p className="text-[11px] text-rose-700">
+                          {pfDeduction > 0
+                            ? 'Employee provident fund contribution'
+                            : 'Waived / Not deducted this month'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-rose-700 tabular-nums">
+                        {pfDeduction > 0 ? `- ${formatPKR(pfDeduction)}` : formatPKR(0)}
+                      </td>
+                    </tr>
+
+                    {(appliedLeaveDeduction > 0 ||
+                      leaveCalc.unpaidLeaveDays > 0 ||
+                      leaveCalc.suggestedLeaveDeduction > 0) && (
                       <tr className="bg-rose-50/70">
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-2.5">
                           <p className="font-semibold text-rose-900">
-                            Unpaid Leave Deduction ({leaveCalc.unpaidLeaveDays} day
+                            Applied Leave Deduction ({leaveCalc.unpaidLeaveDays} unpaid day
                             {leaveCalc.unpaidLeaveDays === 1 ? '' : 's'})
                           </p>
+                          {leaveCalc.suggestedLeaveDeduction > 0 && (
+                            <p className="mt-0.5 text-[11px] text-slate-600">
+                              Suggested (Reference):{' '}
+                              {formatPKR(leaveCalc.suggestedLeaveDeduction)}
+                              {appliedLeaveDeduction === 0 ? ' · Waived by school' : ''}
+                            </p>
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-sm font-bold text-rose-700 tabular-nums">
-                          - {formatPKR(leaveCalc.unpaidLeaveDeduction)}
+                        <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-rose-700 tabular-nums">
+                          {appliedLeaveDeduction > 0
+                            ? `- ${formatPKR(appliedLeaveDeduction)}`
+                            : formatPKR(0)}
                         </td>
                       </tr>
                     )}
 
                     {deductions > 0 && (
                       <tr className="bg-rose-50/40">
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-2.5">
                           <p className="font-semibold text-rose-800">Other Deductions</p>
                           <p className="text-[11px] text-rose-700">
                             Advance salary recovery or manual adjustment
                           </p>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-sm font-bold text-rose-700 tabular-nums">
+                        <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-rose-700 tabular-nums">
                           - {formatPKR(deductions)}
                         </td>
                       </tr>
                     )}
+
+                    <tr className="bg-rose-50 text-rose-900">
+                      <td className="px-4 py-2 font-bold">Total Deductions</td>
+                      <td className="px-4 py-2 text-right font-mono text-sm font-extrabold tabular-nums">
+                        {totalDeductions > 0 ? `- ${formatPKR(totalDeductions)}` : formatPKR(0)}
+                      </td>
+                    </tr>
 
                     {/* Net Payable Salary */}
                     <tr
