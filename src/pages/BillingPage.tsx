@@ -37,6 +37,7 @@ export function BillingPage() {
   const {
     activeSchool,
     activeRole,
+    hasPermission,
     schools,
     plans,
     tenantPayments,
@@ -47,16 +48,35 @@ export function BillingPage() {
     showToast,
   } = useTenant();
 
+  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
+  const isSchoolAdmin = activeRole === 'SCHOOL_ADMIN';
+  const canManagePlans = isSuperAdmin || hasPermission('subscription_plans');
+  const canApprovePayments = isSuperAdmin || hasPermission('payment_approvals');
+  const canManageAccounts = isSuperAdmin || hasPermission('payment_accounts');
+  const isPlatformBillingAdmin =
+    isSuperAdmin || canManagePlans || canApprovePayments || canManageAccounts;
+
+  const firstPermittedTab: 'PLANS' | 'PAYMENT_APPROVALS' | 'PAYMENT_ACCOUNTS' =
+    canManagePlans
+      ? 'PLANS'
+      : canApprovePayments
+      ? 'PAYMENT_APPROVALS'
+      : 'PAYMENT_ACCOUNTS';
+
   const [superAdminTab, setSuperAdminTab] = useState<
     'PLANS' | 'PAYMENT_APPROVALS' | 'PAYMENT_ACCOUNTS'
-  >('PLANS');
+  >(firstPermittedTab);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SubscriptionPlan | null>(null);
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
 
-  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
-  const isSchoolAdmin = activeRole === 'SCHOOL_ADMIN';
+  const effectiveTab =
+    (superAdminTab === 'PLANS' && canManagePlans) ||
+    (superAdminTab === 'PAYMENT_APPROVALS' && canApprovePayments) ||
+    (superAdminTab === 'PAYMENT_ACCOUNTS' && canManageAccounts)
+      ? superAdminTab
+      : firstPermittedTab;
 
   const pendingPaymentsCount = useMemo(
     () => tenantPayments.filter((p) => p.status === 'Pending').length,
@@ -102,7 +122,7 @@ export function BillingPage() {
     return plans;
   }, [plans, statusFilter]);
 
-  if (!isSuperAdmin && !isSchoolAdmin) {
+  if (!isPlatformBillingAdmin && !isSchoolAdmin) {
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-[#D4D8E8] bg-white p-8 text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF2FF] text-[#0023BC]">
@@ -154,7 +174,7 @@ export function BillingPage() {
     togglePlanArchived(plan.id);
   };
 
-  if (isSuperAdmin) {
+  if (isPlatformBillingAdmin) {
     return (
       <div className="space-y-6">
         {/* Header */}
@@ -172,81 +192,89 @@ export function BillingPage() {
               subscription tiers persisted across the platform.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#B8F00F] px-4 py-2.5 text-sm font-bold text-[#000000] shadow-sm transition hover:bg-[#A6DB09]"
-          >
-            <Plus className="h-4 w-4" />
-            Create New Plan
-          </button>
+          {canManagePlans && (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#B8F00F] px-4 py-2.5 text-sm font-bold text-[#000000] shadow-sm transition hover:bg-[#A6DB09]"
+            >
+              <Plus className="h-4 w-4" />
+              Create New Plan
+            </button>
+          )}
         </div>
 
-        {/* Super Admin Section Switcher */}
+        {/* Platform Billing Section Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4D8E8] bg-white px-5 py-3">
           <div className="inline-flex flex-wrap items-center rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] p-1">
-            <button
-              type="button"
-              onClick={() => setSuperAdminTab('PLANS')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                superAdminTab === 'PLANS'
-                  ? 'bg-[#0023BC] text-white shadow-sm'
-                  : 'text-[#64748B] hover:text-[#000000]'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              Subscription Plans ({plans.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSuperAdminTab('PAYMENT_APPROVALS')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                superAdminTab === 'PAYMENT_APPROVALS'
-                  ? 'bg-[#0023BC] text-white shadow-sm'
-                  : 'text-[#64748B] hover:text-[#000000]'
-              }`}
-            >
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              <span>Payment Approvals</span>
-              <span
-                className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                  pendingPaymentsCount > 0
-                    ? superAdminTab === 'PAYMENT_APPROVALS'
-                      ? 'bg-[#B8F00F] text-[#000000]'
-                      : 'bg-amber-200 text-amber-950'
-                    : superAdminTab === 'PAYMENT_APPROVALS'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200 text-slate-600'
+            {canManagePlans && (
+              <button
+                type="button"
+                onClick={() => setSuperAdminTab('PLANS')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                  effectiveTab === 'PLANS'
+                    ? 'bg-[#0023BC] text-white shadow-sm'
+                    : 'text-[#64748B] hover:text-[#000000]'
                 }`}
               >
-                {pendingPaymentsCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSuperAdminTab('PAYMENT_ACCOUNTS')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                superAdminTab === 'PAYMENT_ACCOUNTS'
-                  ? 'bg-[#0023BC] text-white shadow-sm'
-                  : 'text-[#64748B] hover:text-[#000000]'
-              }`}
-            >
-              <Landmark className="h-3.5 w-3.5" />
-              Payment Accounts
-            </button>
+                <Layers className="h-3.5 w-3.5" />
+                Subscription Plans ({plans.length})
+              </button>
+            )}
+            {canApprovePayments && (
+              <button
+                type="button"
+                onClick={() => setSuperAdminTab('PAYMENT_APPROVALS')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                  effectiveTab === 'PAYMENT_APPROVALS'
+                    ? 'bg-[#0023BC] text-white shadow-sm'
+                    : 'text-[#64748B] hover:text-[#000000]'
+                }`}
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                <span>Payment Approvals</span>
+                <span
+                  className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    pendingPaymentsCount > 0
+                      ? effectiveTab === 'PAYMENT_APPROVALS'
+                        ? 'bg-[#B8F00F] text-[#000000]'
+                        : 'bg-amber-200 text-amber-950'
+                      : effectiveTab === 'PAYMENT_APPROVALS'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {pendingPaymentsCount}
+                </span>
+              </button>
+            )}
+            {canManageAccounts && (
+              <button
+                type="button"
+                onClick={() => setSuperAdminTab('PAYMENT_ACCOUNTS')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                  effectiveTab === 'PAYMENT_ACCOUNTS'
+                    ? 'bg-[#0023BC] text-white shadow-sm'
+                    : 'text-[#64748B] hover:text-[#000000]'
+                }`}
+              >
+                <Landmark className="h-3.5 w-3.5" />
+                Payment Accounts
+              </button>
+            )}
           </div>
           <p className="text-xs text-[#64748B]">
-            {superAdminTab === 'PLANS'
+            {effectiveTab === 'PLANS'
               ? 'Manage PKR plans, pricing, seat limits, and module licenses.'
-              : superAdminTab === 'PAYMENT_APPROVALS'
+              : effectiveTab === 'PAYMENT_APPROVALS'
               ? 'Verify transfer receipts, activate campus subscriptions, and audit payment history.'
-              : 'Super Admin only: edit Bank Transfer / IBAN, JazzCash, and EasyPaisa details.'}
+              : 'Manage Bank Transfer / IBAN, JazzCash, and EasyPaisa receiving account details.'}
           </p>
         </div>
 
-        {superAdminTab === 'PAYMENT_ACCOUNTS' ? (
+        {effectiveTab === 'PAYMENT_ACCOUNTS' ? (
           <SuperAdminPaymentAccountsEditor />
-        ) : superAdminTab === 'PAYMENT_APPROVALS' ? (
+        ) : effectiveTab === 'PAYMENT_APPROVALS' ? (
           <SuperAdminPaymentsPanel />
         ) : (
           <>

@@ -1,5 +1,6 @@
 export type UserRole =
   | 'SUPER_ADMIN'
+  | 'ASSOCIATE_ADMIN'
   | 'SCHOOL_ADMIN'
   | 'STAFF_ADMIN'
   | 'TEACHER'
@@ -59,12 +60,16 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
-  /** `null` for platform-wide SUPER_ADMIN; assigned campus ID for tenant roles */
+  /** `null` for platform-wide SUPER_ADMIN / ASSOCIATE_ADMIN; assigned campus ID for tenant roles */
   schoolId: string | null;
   /** Linked HR staff record ID when user is a campus staff member / teacher */
   staffId?: string;
   /** Linked student record ID when `role === 'STUDENT_PARENT'` */
   studentId?: string;
+  /** Modular platform & module permissions when `role === 'ASSOCIATE_ADMIN'` */
+  associatePermissions?: AssociatePermissionKey[];
+  /** Explicit account active state (false blocks login and active dashboard access) */
+  isActive?: boolean;
   isDemoMaster?: boolean;
 }
 
@@ -813,6 +818,91 @@ export function formatPKR(amount: number, compact = false): string {
   return `PKR ${safe.toLocaleString('en-US')}`;
 }
 
+export type SchoolLockReason = 'TRIAL_ENDED' | 'EXPIRED' | 'SUSPENDED';
+
+export interface SchoolAccessBlockStatus {
+  isBlocked: boolean;
+  reason: SchoolLockReason | null;
+  statusLabel: string;
+  detailMessage: string;
+}
+
+/**
+ * Single source of truth for checking whether a school's operational access
+ * is blocked due to an ended 7-Day Free Trial, expired subscription, or suspension.
+ */
+export function getSchoolAccessBlockStatus(
+  school: School | null | undefined,
+  nowMs: number = Date.now()
+): SchoolAccessBlockStatus {
+  if (!school) {
+    return {
+      isBlocked: false,
+      reason: null,
+      statusLabel: 'Active',
+      detailMessage: '',
+    };
+  }
+
+  const rawSub = String(school.subscriptionStatus ?? '').trim().toLowerCase();
+  const legacyStatus = String((school as School & { status?: string }).status ?? '')
+    .trim()
+    .toLowerCase();
+
+  if (
+    school.isActive === false ||
+    rawSub === 'suspended' ||
+    rawSub === 'locked' ||
+    legacyStatus === 'suspended' ||
+    legacyStatus === 'locked'
+  ) {
+    return {
+      isBlocked: true,
+      reason: 'SUSPENDED',
+      statusLabel: 'Access Suspended',
+      detailMessage:
+        'Access to this campus workspace has been suspended. Renew your subscription or contact platform support to restore full access.',
+    };
+  }
+
+  if (rawSub === 'expired' || legacyStatus === 'expired') {
+    return {
+      isBlocked: true,
+      reason: 'EXPIRED',
+      statusLabel: 'Free Trial Ended',
+      detailMessage:
+        'Your 7-Day Free Trial or subscription period has ended. Select a plan and upload your payment receipt to unlock all campus modules.',
+    };
+  }
+
+  if (rawSub === 'trial') {
+    const trialEndMs = new Date(school.trialEndsAt).getTime();
+    if (Number.isFinite(trialEndMs) && nowMs >= trialEndMs) {
+      return {
+        isBlocked: true,
+        reason: 'TRIAL_ENDED',
+        statusLabel: 'Free Trial Ended',
+        detailMessage:
+          'Your 7-Day Free Trial has ended. Select a plan and upload your payment receipt to unlock all campus modules.',
+      };
+    }
+  }
+
+  return {
+    isBlocked: false,
+    reason: null,
+    statusLabel: 'Active',
+    detailMessage: '',
+  };
+}
+
+export function isSchoolAccessBlocked(
+  school: School | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  return getSchoolAccessBlockStatus(school, nowMs).isBlocked;
+}
+
 export function getTrialDaysRemaining(trialEndsAt: string, nowMs: number = Date.now()): number {
   const diffMs = new Date(trialEndsAt).getTime() - nowMs;
   return Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
@@ -886,6 +976,13 @@ export const ROLE_META: Record<
     personaName: 'Salman Farooq',
     personaTitle: 'Platform Owner',
   },
+  ASSOCIATE_ADMIN: {
+    label: 'Associate Admin',
+    shortLabel: 'Associate Admin',
+    description: 'Delegated platform administrator with modular checkbox-controlled access assigned by Super Admin.',
+    personaName: 'Associate Administrator',
+    personaTitle: 'Modular Platform Access',
+  },
   SCHOOL_ADMIN: {
     label: 'Principal / School Admin',
     shortLabel: 'Principal / School Admin',
@@ -928,6 +1025,8 @@ export function getSystemRoleDisplayLabel(role: UserRole): string {
       return 'Parent';
     case 'SUPER_ADMIN':
       return 'Super Admin';
+    case 'ASSOCIATE_ADMIN':
+      return 'Associate Admin';
     default:
       return 'Staff';
   }
@@ -3087,3 +3186,319 @@ export function parsePayMonthParts(payMonth: string): { month: string; year: str
 export function buildPayMonthLabel(month: string, year: string): string {
   return `${month.trim()} ${year.trim()}`;
 }
+
+/* ============================================================================
+ * ASSOCIATE ADMINS (MODULAR PLATFORM ACCESS)
+ * ========================================================================== */
+
+export type AssociatePermissionKey =
+  | 'overview'
+  | 'schools_branches'
+  | 'subscription_plans'
+  | 'payment_approvals'
+  | 'payment_accounts'
+  | 'students'
+  | 'classes'
+  | 'attendance_students'
+  | 'marks'
+  | 'homework'
+  | 'lesson_plans'
+  | 'calendar'
+  | 'fee_slips'
+  | 'hr'
+  | 'payroll'
+  | 'attendance_employees'
+  | 'leaves'
+  | 'transport';
+
+export type AssociatePermissionGroup = 'Platform' | 'Academics' | 'Operations';
+
+export interface AssociatePermissionModule {
+  key: AssociatePermissionKey;
+  label: string;
+  description: string;
+  group: AssociatePermissionGroup;
+  route: string;
+}
+
+export const ASSOCIATE_PERMISSION_MODULES: readonly AssociatePermissionModule[] = [
+  // Platform
+  {
+    key: 'overview',
+    label: 'Overview',
+    description: 'Platform dashboard summary & high-level metrics',
+    group: 'Platform',
+    route: '/dashboard',
+  },
+  {
+    key: 'schools_branches',
+    label: 'Schools & Branches',
+    description: 'View & manage registered schools, trials, and branch campuses',
+    group: 'Platform',
+    route: '/dashboard/schools',
+  },
+  {
+    key: 'subscription_plans',
+    label: 'Subscription Plans',
+    description: 'Configure PKR subscription plan tiers, pricing, and branch limits',
+    group: 'Platform',
+    route: '/dashboard/billing',
+  },
+  {
+    key: 'payment_approvals',
+    label: 'Payment Approvals',
+    description: 'Review uploaded payment receipts and approve or reject renewals',
+    group: 'Platform',
+    route: '/dashboard/billing',
+  },
+  {
+    key: 'payment_accounts',
+    label: 'Payment Accounts',
+    description: 'Manage bank, JazzCash, and EasyPaisa receiving account details',
+    group: 'Platform',
+    route: '/dashboard/billing',
+  },
+  // Academics
+  {
+    key: 'students',
+    label: 'Students',
+    description: 'View and manage enrolled student directory & profiles',
+    group: 'Academics',
+    route: '/dashboard/students',
+  },
+  {
+    key: 'classes',
+    label: 'Classes & Sections',
+    description: 'Manage grade levels and dynamic class sections',
+    group: 'Academics',
+    route: '/dashboard/classes',
+  },
+  {
+    key: 'attendance_students',
+    label: 'Student Attendance',
+    description: 'Daily student roll calls and attendance registers',
+    group: 'Academics',
+    route: '/dashboard/attendance/students',
+  },
+  {
+    key: 'marks',
+    label: 'Marks',
+    description: 'Exam gradebook, scores, and report card management',
+    group: 'Academics',
+    route: '/dashboard/marks',
+  },
+  {
+    key: 'homework',
+    label: 'Homework',
+    description: 'Monitor and publish class homework assignments',
+    group: 'Academics',
+    route: '/dashboard/homework',
+  },
+  {
+    key: 'lesson_plans',
+    label: 'Lesson Plans',
+    description: 'Review weekly lesson plans and syllabus pacing',
+    group: 'Academics',
+    route: '/dashboard/lesson-plans',
+  },
+  {
+    key: 'calendar',
+    label: 'Yearly Calendar',
+    description: 'Academic year events, exams, and holiday schedules',
+    group: 'Academics',
+    route: '/dashboard/calendar',
+  },
+  // Operations
+  {
+    key: 'fee_slips',
+    label: 'Fee Vouchers',
+    description: 'Issue and manage PKR student fee vouchers',
+    group: 'Operations',
+    route: '/dashboard/fee-slips',
+  },
+  {
+    key: 'hr',
+    label: 'HR & Staff',
+    description: 'Faculty directory, staff roles, and shift timings',
+    group: 'Operations',
+    route: '/dashboard/hr',
+  },
+  {
+    key: 'payroll',
+    label: 'Payroll & Salaries',
+    description: 'Monthly PKR payroll register and printable payslips',
+    group: 'Operations',
+    route: '/dashboard/payroll',
+  },
+  {
+    key: 'attendance_employees',
+    label: 'Employee Attendance',
+    description: 'Staff check-in/out logs and shift attendance tracking',
+    group: 'Operations',
+    route: '/dashboard/attendance/employees',
+  },
+  {
+    key: 'leaves',
+    label: 'Leave Approvals',
+    description: 'Review staff and student leave requests',
+    group: 'Operations',
+    route: '/dashboard/leaves',
+  },
+  {
+    key: 'transport',
+    label: 'Transport & Drivers',
+    description: 'School vans, routes, and driver directory',
+    group: 'Operations',
+    route: '/dashboard/transport',
+  },
+] as const;
+
+export const ASSOCIATE_PERMISSION_KEY_SET: ReadonlySet<AssociatePermissionKey> = new Set(
+  ASSOCIATE_PERMISSION_MODULES.map((m) => m.key)
+);
+
+export const ASSOCIATE_BILLING_PERMISSION_KEYS: readonly AssociatePermissionKey[] = [
+  'subscription_plans',
+  'payment_approvals',
+  'payment_accounts',
+] as const;
+
+export const ASSOCIATE_CAMPUS_PERMISSION_KEYS: readonly AssociatePermissionKey[] = [
+  'schools_branches',
+  'students',
+  'classes',
+  'attendance_students',
+  'marks',
+  'homework',
+  'lesson_plans',
+  'calendar',
+  'fee_slips',
+  'hr',
+  'payroll',
+  'attendance_employees',
+  'leaves',
+  'transport',
+] as const;
+
+export function normalizeAssociatePermissions(raw: unknown): AssociatePermissionKey[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<AssociatePermissionKey>();
+  const out: AssociatePermissionKey[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && ASSOCIATE_PERMISSION_KEY_SET.has(item as AssociatePermissionKey)) {
+      const key = item as AssociatePermissionKey;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(key);
+      }
+    }
+  }
+  return out;
+}
+
+export interface AssociateAdminRecord {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  permissions: AssociatePermissionKey[];
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdByUserId: string;
+}
+
+export interface CreateAssociateAdminInput {
+  name: string;
+  email: string;
+  password: string;
+  permissions: AssociatePermissionKey[];
+  isActive?: boolean;
+}
+
+export interface UpdateAssociateAdminInput {
+  name: string;
+  email: string;
+  password?: string;
+  permissions: AssociatePermissionKey[];
+  isActive?: boolean;
+}
+
+export interface AssociateAdminActionResult {
+  ok: boolean;
+  record?: AssociateAdminRecord;
+  error?: string;
+}
+
+export function hasAssociatePermission(
+  user: Pick<AuthUser, 'role' | 'associatePermissions' | 'isActive'> | null | undefined,
+  moduleKey: AssociatePermissionKey
+): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN') return true;
+  if (user.role === 'ASSOCIATE_ADMIN') {
+    if (user.isActive === false) return false;
+    return Array.isArray(user.associatePermissions) && user.associatePermissions.includes(moduleKey);
+  }
+  return false;
+}
+
+export function hasAnyAssociateBillingPermission(
+  user: Pick<AuthUser, 'role' | 'associatePermissions' | 'isActive'> | null | undefined
+): boolean {
+  return ASSOCIATE_BILLING_PERMISSION_KEYS.some((k) => hasAssociatePermission(user, k));
+}
+
+export function hasAnyAssociateCampusPermission(
+  user: Pick<AuthUser, 'role' | 'associatePermissions' | 'isActive'> | null | undefined
+): boolean {
+  return ASSOCIATE_CAMPUS_PERMISSION_KEYS.some((k) => hasAssociatePermission(user, k));
+}
+
+export function getAssociateFirstAllowedRoute(
+  permissions: AssociatePermissionKey[] | undefined | null
+): string {
+  if (!Array.isArray(permissions) || permissions.length === 0) return '/login';
+  for (const mod of ASSOCIATE_PERMISSION_MODULES) {
+    if (permissions.includes(mod.key)) return mod.route;
+  }
+  return '/login';
+}
+
+export type RoutePermissionRequirement = AssociatePermissionKey | 'BILLING_ANY' | 'SUPER_ADMIN_ONLY';
+
+export function getRoutePermissionRequirement(pathname: string): RoutePermissionRequirement | null {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (normalized === '/dashboard') return 'overview';
+  if (normalized.startsWith('/dashboard/associate-admins')) return 'SUPER_ADMIN_ONLY';
+  if (normalized.startsWith('/dashboard/schools')) return 'schools_branches';
+  if (
+    normalized.startsWith('/dashboard/billing') ||
+    normalized.startsWith('/dashboard/subscription')
+  ) {
+    return 'BILLING_ANY';
+  }
+  if (normalized.startsWith('/dashboard/students')) return 'students';
+  if (normalized.startsWith('/dashboard/classes')) return 'classes';
+  if (normalized.startsWith('/dashboard/attendance/students')) return 'attendance_students';
+  if (normalized.startsWith('/dashboard/marks')) return 'marks';
+  if (normalized.startsWith('/dashboard/homework')) return 'homework';
+  if (normalized.startsWith('/dashboard/lesson-plans')) return 'lesson_plans';
+  if (normalized.startsWith('/dashboard/calendar')) return 'calendar';
+  if (normalized.startsWith('/dashboard/fee-slips') || normalized.startsWith('/dashboard/fees')) {
+    return 'fee_slips';
+  }
+  if (normalized.startsWith('/dashboard/hr')) return 'hr';
+  if (normalized.startsWith('/dashboard/payroll') || normalized.startsWith('/dashboard/salaries')) {
+    return 'payroll';
+  }
+  if (normalized.startsWith('/dashboard/attendance/employees')) return 'attendance_employees';
+  if (normalized.startsWith('/dashboard/leaves')) return 'leaves';
+  if (normalized.startsWith('/dashboard/transport')) return 'transport';
+  return null;
+}
+
+export function getAssociatePermissionLabel(key: AssociatePermissionKey): string {
+  return ASSOCIATE_PERMISSION_MODULES.find((m) => m.key === key)?.label ?? key;
+}
+

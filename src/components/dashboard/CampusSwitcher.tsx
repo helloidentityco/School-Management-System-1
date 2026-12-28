@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Check, ChevronDown, CornerDownRight, Lock, Plus } from 'lucide-react';
+import { Building2, Check, ChevronDown, CornerDownRight, Lock, Plus, ShieldCheck } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
-import { formatNumber, getChildBranches, isMainSchool } from '../../lib/types';
+import {
+  formatNumber,
+  getChildBranches,
+  hasAnyAssociateCampusPermission,
+  isMainSchool,
+} from '../../lib/types';
 import { CampusLevelBadge } from '../ui/BrandMark';
 
 export function CampusSwitcher() {
@@ -41,13 +46,19 @@ export function CampusSwitcher() {
     ? schools.find((s) => s.id === currentUser.schoolId) ?? null
     : null;
 
+  const isAssociateWithCampusAccess =
+    currentUser?.role === 'ASSOCIATE_ADMIN' &&
+    hasAnyAssociateCampusPermission(currentUser);
+
+  const isPlatformSwitcherRole = isSuperAdminSession || isAssociateWithCampusAccess;
+
   const isMainSchoolAdmin =
-    !isSuperAdminSession &&
+    !isPlatformSwitcherRole &&
     currentUser?.role === 'SCHOOL_ADMIN' &&
     assignedSchool !== null &&
     assignedSchool.parentSchoolId === null;
 
-  const visibleMainSchools = isSuperAdminSession
+  const visibleMainSchools = isPlatformSwitcherRole
     ? mainSchools
     : isMainSchoolAdmin && assignedSchool
     ? [assignedSchool]
@@ -59,7 +70,19 @@ export function CampusSwitcher() {
       : [];
 
   const canSwitchCampuses =
-    isSuperAdminSession || (isMainSchoolAdmin && ownBranches.length > 0);
+    isPlatformSwitcherRole || (isMainSchoolAdmin && ownBranches.length > 0);
+
+  if (currentUser?.role === 'ASSOCIATE_ADMIN' && !isAssociateWithCampusAccess) {
+    return (
+      <div
+        title="Platform Associate Admin"
+        className="flex h-9 w-auto max-w-[200px] min-w-0 overflow-hidden items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 text-left text-xs font-semibold text-blue-900"
+      >
+        <ShieldCheck className="h-4 w-4 shrink-0 text-blue-800" />
+        <span className="min-w-0 truncate">Associate Admin</span>
+      </div>
+    );
+  }
 
   // Locked single-campus identity chip for Branch Admin, Teacher, Student/Parent, or single-campus Main School Admin
   if (!canSwitchCampuses) {

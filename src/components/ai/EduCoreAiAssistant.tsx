@@ -34,6 +34,8 @@ function getRoleModeBadgeLabel(role: UserRole): string {
       return 'Full Advisor';
     case 'STAFF_ADMIN':
       return 'Operational Helper';
+    case 'ASSOCIATE_ADMIN':
+      return 'Associate Admin';
     case 'TEACHER':
       return 'Classroom Co-Pilot';
     default:

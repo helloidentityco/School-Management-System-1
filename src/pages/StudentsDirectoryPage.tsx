@@ -45,6 +45,7 @@ function getStudentInitials(name: string): string {
 export function StudentsDirectoryPage() {
   const {
     activeRole,
+    hasPermission,
     activeSchool,
     plans,
     activeStudents,
@@ -70,7 +71,7 @@ export function StudentsDirectoryPage() {
   );
 
   const canManageStudents = isAdminRole(activeRole);
-  const canViewDirectory = isAdminRole(activeRole);
+  const canViewDirectory = isAdminRole(activeRole) || hasPermission('students');
   const showFinancials = canViewFinancials(activeRole);
 
   const planCap = useMemo(() => getPlanStudentCap(activeSchool, plans), [activeSchool, plans]);

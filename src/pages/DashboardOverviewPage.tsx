@@ -92,9 +92,11 @@ function QuickShortcut({ to, label, description, icon: Icon }: QuickShortcutProp
 }
 
 export function DashboardOverviewPage() {
-  const { activeRole } = useTenant();
+  const { activeRole, hasPermission } = useTenant();
 
-  if (activeRole === 'SUPER_ADMIN') return <SuperAdminOverview />;
+  if (activeRole === 'SUPER_ADMIN' || hasPermission('overview')) {
+    return <SuperAdminOverview />;
+  }
   if (activeRole === 'SCHOOL_ADMIN' || activeRole === 'STAFF_ADMIN') {
     return <SchoolAdminOverview />;
   }

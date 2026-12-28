@@ -137,7 +137,16 @@ import {
   canCreateBranch,
   canCreateLessonPlans,
   canEditLessonPlan,
+  AssociateAdminActionResult,
+  AssociateAdminRecord,
+  AssociatePermissionKey,
+  CreateAssociateAdminInput,
+  UpdateAssociateAdminInput,
+  hasAssociatePermission,
+  normalizeAssociatePermissions,
   canManageLessonPlans,
+  SchoolAccessBlockStatus,
+  getSchoolAccessBlockStatus,
   getSchoolBranchAllowance,
   normalizePlanBranchLimits,
   canManageSections,
@@ -222,6 +231,8 @@ interface PersistedTenantState {
   // Auth Session & Accounts
   authAccounts: AuthAccount[];
   currentUser: AuthUser | null;
+  // Delegated Associate Admins (Modular Access — strictly managed by SUPER_ADMIN)
+  associateAdmins: AssociateAdminRecord[];
   // Core Multi-Tenant State
   schools: School[];
   plans: SubscriptionPlan[];
@@ -329,7 +340,10 @@ interface TenantContextValue {
     user?: Pick<AuthUser, 'role' | 'staffId' | 'email' | 'name' | 'schoolId'> | null
   ) => string;
   authAccounts: AuthAccount[];
+  associateAdmins: AssociateAdminRecord[];
   isSuperAdminSession: boolean;
+  isAssociateAccountDeactivated: boolean;
+  hasPermission: (moduleKey: AssociatePermissionKey) => boolean;
   isImpersonating: boolean;
   loginWithCredentials: (email: string, password: string) => LoginResult;
   logout: () => void;
@@ -345,6 +359,8 @@ interface TenantContextValue {
   parentSchool: School | null;
   activeBranches: School[];
   canActiveSchoolCreateBranch: boolean;
+  isTenantLocked: boolean;
+  tenantLockStatus: SchoolAccessBlockStatus;
   activeRole: UserRole;
   linkedChildren: LinkedChild[];
   activeChild: LinkedChild;
@@ -451,6 +467,14 @@ interface TenantContextValue {
     paymentId: string,
     rejectionReason: string
   ) => SubscriptionActionResult;
+  // Strictly SUPER_ADMIN-only Associate Admin CRUD Actions
+  createAssociateAdmin: (input: CreateAssociateAdminInput) => AssociateAdminActionResult;
+  updateAssociateAdmin: (
+    id: string,
+    input: UpdateAssociateAdminInput
+  ) => AssociateAdminActionResult;
+  toggleAssociateAdminStatus: (id: string) => AssociateAdminActionResult;
+  deleteAssociateAdmin: (id: string) => AssociateAdminActionResult;
   // Phase 3 Actions
   addStaffMember: (input: AddStaffInput) => StaffMember;
   updateStaffMember: (staffId: string, input: UpdateStaffInput) => boolean;
@@ -855,6 +879,7 @@ const INITIAL_LATE_FEE_POLICY_BY_SCHOOL: LateFeePolicyBySchool =
 const DEFAULT_STATE: PersistedTenantState = {
   authAccounts: INITIAL_AUTH_ACCOUNTS,
   currentUser: null,
+  associateAdmins: [],
   schools: INITIAL_SCHOOLS,
   plans: SUBSCRIPTION_PLANS,
   tenantPayments: INITIAL_TENANT_PAYMENTS,
@@ -1022,6 +1047,7 @@ function loadInitialState(): PersistedTenantState {
       : schools[0].id;
     const validRoles: UserRole[] = [
       'SUPER_ADMIN',
+      'ASSOCIATE_ADMIN',
       'SCHOOL_ADMIN',
       'STAFF_ADMIN',
       'TEACHER',
@@ -1250,6 +1276,50 @@ function loadInitialState(): PersistedTenantState {
         });
       }
     }
+    // Hydrate Associate Admin records (backward compatible — defaults to [])
+    const associateAdmins: AssociateAdminRecord[] = Array.isArray(parsed.associateAdmins)
+      ? parsed.associateAdmins
+          .filter(
+            (rec): rec is AssociateAdminRecord =>
+              Boolean(rec) &&
+              typeof rec.id === 'string' &&
+              typeof rec.email === 'string' &&
+              rec.email.trim().length > 0 &&
+              typeof rec.name === 'string' &&
+              rec.name.trim().length > 0
+          )
+          .map((rec) => ({
+            id: rec.id,
+            name: rec.name.trim(),
+            email: rec.email.trim().toLowerCase(),
+            password:
+              typeof rec.password === 'string' && rec.password.length > 0
+                ? rec.password
+                : DEFAULT_DEMO_PASSWORD,
+            permissions: normalizeAssociatePermissions(rec.permissions),
+            isActive: rec.isActive !== false,
+            createdAt: typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString(),
+            updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : new Date().toISOString(),
+            createdByUserId:
+              typeof rec.createdByUserId === 'string' ? rec.createdByUserId : 'usr-super-admin',
+          }))
+      : [];
+
+    for (const assoc of associateAdmins) {
+      migratedAccountsMap.set(assoc.email.toLowerCase(), {
+        id: assoc.id,
+        name: assoc.name,
+        email: assoc.email,
+        password: assoc.password,
+        role: 'ASSOCIATE_ADMIN',
+        schoolId: null,
+        associatePermissions: assoc.permissions,
+        isActive: assoc.isActive,
+        demoLabel: `Associate Admin · ${assoc.name}`,
+        demoDescription: `${assoc.permissions.length} assigned module(s)`,
+      });
+    }
+
     const authAccounts = Array.from(migratedAccountsMap.values());
 
     const rawCurrentUser =
@@ -1296,9 +1366,36 @@ function loadInitialState(): PersistedTenantState {
         : currentUserMigratedRole;
 
     const currentUser: AuthUser | null =
-      currentUserWithStudent &&
-      (currentUserWithStudent.role === 'TEACHER' ||
-        currentUserWithStudent.role === 'STAFF_ADMIN')
+      currentUserWithStudent && currentUserWithStudent.role === 'ASSOCIATE_ADMIN'
+        ? (() => {
+            const matchedAssoc = associateAdmins.find(
+              (a) =>
+                a.id === currentUserWithStudent.id ||
+                a.email.toLowerCase() === currentUserWithStudent.email.toLowerCase()
+            );
+            if (matchedAssoc) {
+              return {
+                ...currentUserWithStudent,
+                name: matchedAssoc.name,
+                email: matchedAssoc.email,
+                role: 'ASSOCIATE_ADMIN' as const,
+                schoolId: null,
+                associatePermissions: matchedAssoc.permissions,
+                isActive: matchedAssoc.isActive,
+              };
+            }
+            return {
+              ...currentUserWithStudent,
+              schoolId: null,
+              associatePermissions: normalizeAssociatePermissions(
+                currentUserWithStudent.associatePermissions
+              ),
+              isActive: currentUserWithStudent.isActive !== false,
+            };
+          })()
+        : currentUserWithStudent &&
+          (currentUserWithStudent.role === 'TEACHER' ||
+            currentUserWithStudent.role === 'STAFF_ADMIN')
         ? (() => {
             const matchedStaff = findStaffMemberForUser(
               currentUserWithStudent,
@@ -1798,6 +1895,7 @@ function loadInitialState(): PersistedTenantState {
     return {
       authAccounts,
       currentUser,
+      associateAdmins,
       schools: cleanedSchools,
       plans,
       tenantPayments,
@@ -1915,6 +2013,27 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const matchedAssociate =
+        account.role === 'ASSOCIATE_ADMIN'
+          ? state.associateAdmins.find(
+              (a) =>
+                a.id === account.id || a.email.toLowerCase() === account.email.toLowerCase()
+            )
+          : undefined;
+
+      if (account.role === 'ASSOCIATE_ADMIN') {
+        const effectiveActive = matchedAssociate
+          ? matchedAssociate.isActive
+          : account.isActive !== false;
+        if (!effectiveActive) {
+          return {
+            ok: false,
+            error:
+              'Account deactivated: Your Associate Admin account has been deactivated by the Super Admin. Contact your platform owner to restore access.',
+          };
+        }
+      }
+
       const matchedStudent =
         account.role === 'STUDENT_PARENT'
           ? state.students.find((s) => s.id === account.studentId) ??
@@ -1924,12 +2043,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           : undefined;
 
       const resolvedSchoolId =
-        account.role === 'STUDENT_PARENT'
+        account.role === 'ASSOCIATE_ADMIN' || account.role === 'SUPER_ADMIN'
+          ? null
+          : account.role === 'STUDENT_PARENT'
           ? matchedStudent?.schoolId ?? account.schoolId
           : account.schoolId;
 
-      // Check suspended school guard for non-Super Admin users
-      if (account.role !== 'SUPER_ADMIN' && resolvedSchoolId) {
+      // Check suspended school guard for non-Super Admin / non-Associate Admin users
+      if (account.role !== 'SUPER_ADMIN' && account.role !== 'ASSOCIATE_ADMIN' && resolvedSchoolId) {
         const assignedCampus = state.schools.find((s) => s.id === resolvedSchoolId);
         if (assignedCampus && !assignedCampus.isActive) {
           return {
@@ -1956,13 +2077,21 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           : null;
 
       const sessionUser: AuthUser = {
-        id: account.id,
-        name: matchedStaff?.name ?? matchedStudent?.name ?? account.name,
-        email: account.email,
+        id: matchedAssociate?.id ?? account.id,
+        name: matchedAssociate?.name ?? matchedStaff?.name ?? matchedStudent?.name ?? account.name,
+        email: matchedAssociate?.email ?? account.email,
         role: account.role,
         schoolId: resolvedSchoolId,
         staffId: matchedStaff?.id ?? account.staffId,
         studentId: account.role === 'STUDENT_PARENT' ? matchedStudent?.id ?? account.studentId : undefined,
+        ...(account.role === 'ASSOCIATE_ADMIN'
+          ? {
+              associatePermissions: normalizeAssociatePermissions(
+                matchedAssociate?.permissions ?? account.associatePermissions
+              ),
+              isActive: true,
+            }
+          : {}),
         isDemoMaster: account.isDemoMaster,
       };
 
@@ -2459,7 +2588,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const requireSuperAdmin = useCallback(
     (actionLabel: string): boolean => {
-      if (state.activeRole === 'SUPER_ADMIN') {
+      if (state.activeRole === 'SUPER_ADMIN' && state.currentUser?.role === 'SUPER_ADMIN') {
         return true;
       }
       setToast({
@@ -2470,7 +2599,51 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       });
       return false;
     },
-    [state.activeRole]
+    [state.activeRole, state.currentUser?.role]
+  );
+
+  const requireSuperAdminOrPermission = useCallback(
+    (permissionKey: AssociatePermissionKey, actionLabel: string): boolean => {
+      if (state.activeRole === 'SUPER_ADMIN' && state.currentUser?.role === 'SUPER_ADMIN') {
+        return true;
+      }
+      if (
+        state.activeRole === 'ASSOCIATE_ADMIN' &&
+        hasAssociatePermission(state.currentUser, permissionKey)
+      ) {
+        return true;
+      }
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Permission required',
+        description: `You do not have access to ${actionLabel}.`,
+        variant: 'warning',
+      });
+      return false;
+    },
+    [state.activeRole, state.currentUser]
+  );
+
+  const canRoleOrPermission = useCallback(
+    (
+      prev: PersistedTenantState,
+      permissionKey: AssociatePermissionKey
+    ): boolean => {
+      if (prev.activeRole === 'SUPER_ADMIN' && prev.currentUser?.role === 'SUPER_ADMIN') {
+        return true;
+      }
+      if (prev.activeRole === 'ASSOCIATE_ADMIN') {
+        const assoc = prev.associateAdmins.find(
+          (a) => a.id === prev.currentUser?.id || a.email.toLowerCase() === prev.currentUser?.email.toLowerCase()
+        );
+        if (assoc) {
+          return assoc.isActive && assoc.permissions.includes(permissionKey);
+        }
+        return hasAssociatePermission(prev.currentUser, permissionKey);
+      }
+      return false;
+    },
+    []
   );
 
   const activateSubscriptionPlan = useCallback(
@@ -2710,13 +2883,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const createPlan = useCallback(
     (input: PlanEditorInput): SubscriptionPlan | null => {
-      if (!requireSuperAdmin('create subscription plans')) return null;
+      if (!requireSuperAdminOrPermission('subscription_plans', 'create subscription plans')) return null;
       const slugBase = slugifySchoolCode(input.code || input.name) || 'custom-plan';
       const newId = `${slugBase}-${Date.now().toString().slice(-4)}`;
       const newPlan = buildPlanRecord(newId, input);
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'subscription_plans')) return prev;
         return {
           ...prev,
           plans: [
@@ -2737,17 +2910,17 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return newPlan;
     },
-    [requireSuperAdmin]
+    [requireSuperAdminOrPermission, canRoleOrPermission]
   );
 
   const updatePlan = useCallback(
     (planId: string, input: PlanEditorInput) => {
-      if (!requireSuperAdmin('edit subscription plans')) return;
+      if (!requireSuperAdminOrPermission('subscription_plans', 'edit subscription plans')) return;
       const updatedPlan = buildPlanRecord(planId, input);
       let found = false;
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'subscription_plans')) return prev;
         if (!prev.plans.some((p) => p.id === planId)) return prev;
         found = true;
         return {
@@ -2771,13 +2944,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [requireSuperAdmin]
+    [requireSuperAdminOrPermission, canRoleOrPermission]
   );
 
   const deletePlan = useCallback(
     (planId: string): SubscriptionActionResult => {
-      if (!requireSuperAdmin('delete subscription plans')) {
-        return { ok: false, error: 'Only Platform Super Admin can delete subscription plans.' };
+      if (!requireSuperAdminOrPermission('subscription_plans', 'delete subscription plans')) {
+        return { ok: false, error: 'You do not have permission to delete subscription plans.' };
       }
       const target = state.plans.find((p) => p.id === planId);
       if (!target) {
@@ -2808,7 +2981,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       }
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'subscription_plans')) return prev;
         return {
           ...prev,
           plans: prev.plans.filter((p) => p.id !== planId),
@@ -2824,17 +2997,17 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true };
     },
-    [requireSuperAdmin, state.plans, state.schools]
+    [requireSuperAdminOrPermission, canRoleOrPermission, state.plans, state.schools]
   );
 
   const togglePlanPopular = useCallback(
     (planId: string) => {
-      if (!requireSuperAdmin('change featured subscription plans')) return;
+      if (!requireSuperAdminOrPermission('subscription_plans', 'change featured subscription plans')) return;
       let targetName = '';
       let nextPopular = false;
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'subscription_plans')) return prev;
         const target = prev.plans.find((p) => p.id === planId);
         if (!target) return prev;
         targetName = target.name;
@@ -2859,17 +3032,17 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [requireSuperAdmin]
+    [requireSuperAdminOrPermission, canRoleOrPermission]
   );
 
   const togglePlanArchived = useCallback(
     (planId: string) => {
-      if (!requireSuperAdmin('archive or restore subscription plans')) return;
+      if (!requireSuperAdminOrPermission('subscription_plans', 'archive or restore subscription plans')) return;
       let targetName = '';
       let nextActive = true;
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'subscription_plans')) return prev;
         const target = prev.plans.find((p) => p.id === planId);
         if (!target) return prev;
         targetName = target.name;
@@ -2899,7 +3072,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [requireSuperAdmin]
+    [requireSuperAdminOrPermission, canRoleOrPermission]
   );
 
   const updateTenantControls = useCallback(
@@ -3050,10 +3223,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const updatePlatformPaymentAccounts = useCallback(
     (nextAccounts: PlatformPaymentAccounts): SubscriptionActionResult => {
-      if (!requireSuperAdmin('edit platform receiving payment accounts')) {
+      if (!requireSuperAdminOrPermission('payment_accounts', 'edit platform receiving payment accounts')) {
         return {
           ok: false,
-          error: 'Only Platform Super Admin can update receiving payment accounts.',
+          error: 'You do not have permission to update receiving payment accounts.',
         };
       }
 
@@ -3075,7 +3248,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       }
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'payment_accounts')) return prev;
         return {
           ...prev,
           platformPaymentAccounts: validation.normalized,
@@ -3092,7 +3265,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true };
     },
-    [requireSuperAdmin]
+    [requireSuperAdminOrPermission, canRoleOrPermission]
   );
 
   const submitSubscriptionPayment = useCallback(
@@ -3165,15 +3338,29 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Enter the bank / wallet Transaction ID (TID) or reference.' };
       }
 
-      const proofCheck = validatePaymentProofDataUrl(input.proofDataUrl);
+      const trimmedProofDataUrl = input.proofDataUrl?.trim() ?? '';
+      if (!trimmedProofDataUrl) {
+        const error = 'Payment receipt upload is required to submit a subscription payment.';
+        setToast({
+          id: `toast-${Date.now()}`,
+          title: 'Payment receipt required',
+          description: error,
+          variant: 'warning',
+        });
+        return { ok: false, error };
+      }
+
+      const proofCheck = validatePaymentProofDataUrl(trimmedProofDataUrl);
       if (!proofCheck.ok) {
+        const error =
+          proofCheck.error ?? 'Upload a valid receipt image or PDF under 1.5 MB.';
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Invalid payment proof',
-          description: proofCheck.error ?? 'Upload a valid receipt image or PDF under 1.5 MB.',
+          description: error,
           variant: 'warning',
         });
-        return { ok: false, error: proofCheck.error };
+        return { ok: false, error };
       }
 
       const paymentDate = input.paymentDate.trim() || getTodayIsoDate();
@@ -3194,8 +3381,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         billingCycle: input.billingCycle,
         planId: selectedPlan.id,
         planName: selectedPlan.name,
-        proofFileName: input.proofFileName?.trim() || undefined,
-        proofDataUrl: input.proofDataUrl?.trim() || undefined,
+        proofFileName: input.proofFileName?.trim() || 'payment-receipt',
+        proofDataUrl: trimmedProofDataUrl,
         proofNote: input.proofNote?.trim() || undefined,
         notes:
           input.proofNote?.trim() ||
@@ -3206,6 +3393,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       setState((prev) => {
         if (prev.activeRole !== 'SCHOOL_ADMIN' && prev.activeRole !== 'SUPER_ADMIN') {
+          return prev;
+        }
+        if (!payment.proofDataUrl || !payment.proofDataUrl.trim()) {
           return prev;
         }
         if (prev.tenantPayments.some((p) => p.schoolId === targetSchool.id && p.status === 'Pending')) {
@@ -3231,10 +3421,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const approveSubscriptionPayment = useCallback(
     (paymentId: string, reviewNote?: string): SubscriptionActionResult => {
-      if (!requireSuperAdmin('approve subscription payment requests')) {
+      if (!requireSuperAdminOrPermission('payment_approvals', 'approve subscription payment requests')) {
         return {
           ok: false,
-          error: 'Only Platform Super Admin can approve subscription payments.',
+          error: 'You do not have permission to approve subscription payments.',
         };
       }
 
@@ -3278,7 +3468,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         targetSchool.parentSchoolId === null ? targetSchool.id : targetSchool.parentSchoolId;
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'payment_approvals')) return prev;
         return {
           ...prev,
           tenantPayments: prev.tenantPayments.map((p) =>
@@ -3319,15 +3509,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, payment: updatedPayment };
     },
-    [requireSuperAdmin, state.currentUser?.name, state.plans, state.schools, state.tenantPayments]
+    [requireSuperAdminOrPermission, canRoleOrPermission, state.currentUser?.name, state.plans, state.schools, state.tenantPayments]
   );
 
   const rejectSubscriptionPayment = useCallback(
     (paymentId: string, rejectionReason: string): SubscriptionActionResult => {
-      if (!requireSuperAdmin('reject subscription payment requests')) {
+      if (!requireSuperAdminOrPermission('payment_approvals', 'reject subscription payment requests')) {
         return {
           ok: false,
-          error: 'Only Platform Super Admin can reject subscription payments.',
+          error: 'You do not have permission to reject subscription payments.',
         };
       }
 
@@ -3367,7 +3557,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       };
 
       setState((prev) => {
-        if (prev.activeRole !== 'SUPER_ADMIN') return prev;
+        if (!canRoleOrPermission(prev, 'payment_approvals')) return prev;
         return {
           ...prev,
           tenantPayments: prev.tenantPayments.map((p) =>
@@ -3387,7 +3577,254 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, payment: updatedPayment };
     },
-    [requireSuperAdmin, state.currentUser?.name, state.schools, state.tenantPayments]
+    [requireSuperAdminOrPermission, canRoleOrPermission, state.currentUser?.name, state.schools, state.tenantPayments]
+  );
+
+  /* ---------------- STRICTLY SUPER_ADMIN-ONLY ASSOCIATE ADMINS CRUD ---------------- */
+
+  const createAssociateAdmin = useCallback(
+    (input: CreateAssociateAdminInput): AssociateAdminActionResult => {
+      if (!requireSuperAdmin('create Associate Admin accounts')) {
+        return { ok: false, error: 'Only Platform Super Admin can create Associate Admins.' };
+      }
+
+      const name = input.name.trim();
+      const email = input.email.trim().toLowerCase();
+      const password = input.password;
+      const permissions = normalizeAssociatePermissions(input.permissions);
+      const isActive = input.isActive !== false;
+
+      if (!name) return { ok: false, error: 'Full name is required.' };
+      if (!email || !email.includes('@')) return { ok: false, error: 'A valid email address is required.' };
+      if (!password || password.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters long.' };
+      }
+      if (permissions.length === 0) {
+        return { ok: false, error: 'Select at least one module permission before saving.' };
+      }
+
+      const emailConflict = stateRef.current.authAccounts.some(
+        (acc) => acc.email.toLowerCase() === email
+      );
+      if (emailConflict) {
+        return { ok: false, error: `An account with email "${email}" already exists.` };
+      }
+
+      const now = new Date().toISOString();
+      const newRecord: AssociateAdminRecord = {
+        id: `usr-assoc-${Date.now()}`,
+        name,
+        email,
+        password,
+        permissions,
+        isActive,
+        createdAt: now,
+        updatedAt: now,
+        createdByUserId: stateRef.current.currentUser?.id ?? 'usr-super-admin',
+      };
+
+      const newAuthAccount: AuthAccount = {
+        id: newRecord.id,
+        name: newRecord.name,
+        email: newRecord.email,
+        password: newRecord.password,
+        role: 'ASSOCIATE_ADMIN',
+        schoolId: null,
+        associatePermissions: newRecord.permissions,
+        isActive: newRecord.isActive,
+        demoLabel: `Associate Admin · ${newRecord.name}`,
+        demoDescription: `${newRecord.permissions.length} assigned module(s)`,
+      };
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN' || prev.currentUser?.role !== 'SUPER_ADMIN') {
+          return prev;
+        }
+        return {
+          ...prev,
+          associateAdmins: [newRecord, ...prev.associateAdmins],
+          authAccounts: [...prev.authAccounts, newAuthAccount],
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Created Associate Admin "${newRecord.name}"`,
+        description: `Assigned ${permissions.length} module permission(s).`,
+        variant: 'success',
+      });
+
+      return { ok: true, record: newRecord };
+    },
+    [requireSuperAdmin]
+  );
+
+  const updateAssociateAdmin = useCallback(
+    (id: string, input: UpdateAssociateAdminInput): AssociateAdminActionResult => {
+      if (!requireSuperAdmin('edit Associate Admin accounts')) {
+        return { ok: false, error: 'Only Platform Super Admin can edit Associate Admins.' };
+      }
+
+      const existing = stateRef.current.associateAdmins.find((a) => a.id === id);
+      if (!existing) {
+        return { ok: false, error: 'Associate Admin account not found.' };
+      }
+
+      const name = input.name.trim();
+      const email = input.email.trim().toLowerCase();
+      const permissions = normalizeAssociatePermissions(input.permissions);
+      const nextPassword =
+        input.password && input.password.length > 0 ? input.password : existing.password;
+      const isActive = input.isActive !== undefined ? input.isActive : existing.isActive;
+
+      if (!name) return { ok: false, error: 'Full name is required.' };
+      if (!email || !email.includes('@')) return { ok: false, error: 'A valid email address is required.' };
+      if (nextPassword.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters long.' };
+      }
+      if (permissions.length === 0) {
+        return { ok: false, error: 'Select at least one module permission before saving.' };
+      }
+
+      const emailConflict = stateRef.current.authAccounts.some(
+        (acc) =>
+          acc.email.toLowerCase() === email &&
+          acc.id !== existing.id &&
+          acc.email.toLowerCase() !== existing.email.toLowerCase()
+      );
+      if (emailConflict) {
+        return { ok: false, error: `Another account already uses "${email}".` };
+      }
+
+      const updated: AssociateAdminRecord = {
+        ...existing,
+        name,
+        email,
+        password: nextPassword,
+        permissions,
+        isActive,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN' || prev.currentUser?.role !== 'SUPER_ADMIN') {
+          return prev;
+        }
+        const filteredAccounts = prev.authAccounts.filter(
+          (acc) => acc.id !== existing.id && acc.email.toLowerCase() !== existing.email.toLowerCase()
+        );
+        const syncedAccount: AuthAccount = {
+          id: updated.id,
+          name: updated.name,
+          email: updated.email,
+          password: updated.password,
+          role: 'ASSOCIATE_ADMIN',
+          schoolId: null,
+          associatePermissions: updated.permissions,
+          isActive: updated.isActive,
+          demoLabel: `Associate Admin · ${updated.name}`,
+          demoDescription: `${updated.permissions.length} assigned module(s)`,
+        };
+        return {
+          ...prev,
+          associateAdmins: prev.associateAdmins.map((a) => (a.id === id ? updated : a)),
+          authAccounts: [...filteredAccounts, syncedAccount],
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Updated "${updated.name}"`,
+        description: `${updated.permissions.length} module permission(s) · ${updated.isActive ? 'Active' : 'Deactivated'}.`,
+        variant: 'success',
+      });
+
+      return { ok: true, record: updated };
+    },
+    [requireSuperAdmin]
+  );
+
+  const toggleAssociateAdminStatus = useCallback(
+    (id: string): AssociateAdminActionResult => {
+      if (!requireSuperAdmin('deactivate or reactivate Associate Admin accounts')) {
+        return { ok: false, error: 'Only Platform Super Admin can change Associate Admin status.' };
+      }
+
+      const existing = stateRef.current.associateAdmins.find((a) => a.id === id);
+      if (!existing) {
+        return { ok: false, error: 'Associate Admin account not found.' };
+      }
+
+      const nextActive = !existing.isActive;
+      const updated: AssociateAdminRecord = {
+        ...existing,
+        isActive: nextActive,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN' || prev.currentUser?.role !== 'SUPER_ADMIN') {
+          return prev;
+        }
+        return {
+          ...prev,
+          associateAdmins: prev.associateAdmins.map((a) => (a.id === id ? updated : a)),
+          authAccounts: prev.authAccounts.map((acc) =>
+            acc.id === existing.id || acc.email.toLowerCase() === existing.email.toLowerCase()
+              ? { ...acc, isActive: nextActive }
+              : acc
+          ),
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: nextActive ? `Reactivated "${updated.name}"` : `Deactivated "${updated.name}"`,
+        description: nextActive
+          ? 'This Associate Admin can sign in and access their assigned modules again.'
+          : 'Login and dashboard access are blocked until reactivated.',
+        variant: nextActive ? 'success' : 'warning',
+      });
+
+      return { ok: true, record: updated };
+    },
+    [requireSuperAdmin]
+  );
+
+  const deleteAssociateAdmin = useCallback(
+    (id: string): AssociateAdminActionResult => {
+      if (!requireSuperAdmin('delete Associate Admin accounts')) {
+        return { ok: false, error: 'Only Platform Super Admin can delete Associate Admins.' };
+      }
+
+      const existing = stateRef.current.associateAdmins.find((a) => a.id === id);
+      if (!existing) {
+        return { ok: false, error: 'Associate Admin account not found.' };
+      }
+
+      setState((prev) => {
+        if (prev.activeRole !== 'SUPER_ADMIN' || prev.currentUser?.role !== 'SUPER_ADMIN') {
+          return prev;
+        }
+        return {
+          ...prev,
+          associateAdmins: prev.associateAdmins.filter((a) => a.id !== id),
+          authAccounts: prev.authAccounts.filter(
+            (acc) => acc.id !== existing.id && acc.email.toLowerCase() !== existing.email.toLowerCase()
+          ),
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Removed "${existing.name}"`,
+        description: 'Associate Admin account permanently deleted.',
+        variant: 'info',
+      });
+
+      return { ok: true, record: existing };
+    },
+    [requireSuperAdmin]
   );
 
   /* ---------------- PHASE 3 MUTATIONS ---------------- */
@@ -7339,6 +7776,52 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     return getParentSchool(state.schools, activeSchool);
   }, [state.schools, activeSchool]);
 
+  const [accessCheckNowMs, setAccessCheckNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setAccessCheckNowMs(Date.now());
+    const candidates: number[] = [];
+    if (activeSchool?.subscriptionStatus === 'trial' && activeSchool.trialEndsAt) {
+      const endMs = new Date(activeSchool.trialEndsAt).getTime();
+      if (Number.isFinite(endMs) && endMs > Date.now()) candidates.push(endMs);
+    }
+    if (parentSchool?.subscriptionStatus === 'trial' && parentSchool.trialEndsAt) {
+      const endMs = new Date(parentSchool.trialEndsAt).getTime();
+      if (Number.isFinite(endMs) && endMs > Date.now()) candidates.push(endMs);
+    }
+    if (candidates.length === 0) return;
+
+    const soonestMs = Math.min(...candidates);
+    const delayMs = Math.min(Math.max(1000, soonestMs - Date.now() + 250), 2_147_483_000);
+    const timer = window.setTimeout(() => {
+      setAccessCheckNowMs(Date.now());
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeSchool?.id,
+    activeSchool?.subscriptionStatus,
+    activeSchool?.trialEndsAt,
+    parentSchool?.id,
+    parentSchool?.subscriptionStatus,
+    parentSchool?.trialEndsAt,
+  ]);
+
+  const tenantLockStatus = useMemo<SchoolAccessBlockStatus>(() => {
+    const own = getSchoolAccessBlockStatus(activeSchool, accessCheckNowMs);
+    if (own.isBlocked) return own;
+    if (parentSchool) {
+      const parentStatus = getSchoolAccessBlockStatus(parentSchool, accessCheckNowMs);
+      if (parentStatus.isBlocked) return parentStatus;
+    }
+    return own;
+  }, [activeSchool, parentSchool, accessCheckNowMs]);
+
+  // CRITICAL EXEMPTION: Never lock out SUPER_ADMIN or platform-level ASSOCIATE_ADMIN.
+  const isTenantLocked =
+    state.activeRole !== 'SUPER_ADMIN' &&
+    state.activeRole !== 'ASSOCIATE_ADMIN' &&
+    tenantLockStatus.isBlocked;
+
   const activeBranches = useMemo(() => {
     if (!canCreateBranch(activeSchool)) return [];
     return getChildBranches(state.schools, activeSchool.id);
@@ -7398,39 +7881,53 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     [state.lessonPlans, activeSchool.id]
   );
 
+  const canAccessFeeSlips =
+    canViewFinancials(state.activeRole) ||
+    hasAssociatePermission(state.currentUser, 'fee_slips');
+
+  const canAccessPayroll =
+    canViewFinancials(state.activeRole) ||
+    hasAssociatePermission(state.currentUser, 'payroll');
+
   const activeDriverPayslips = useMemo(
     () =>
-      canViewFinancials(state.activeRole)
+      canAccessPayroll
         ? state.driverPayslips.filter((p) => p.schoolId === activeSchool.id)
         : [],
-    [state.activeRole, state.driverPayslips, activeSchool.id]
+    [canAccessPayroll, state.driverPayslips, activeSchool.id]
   );
 
   const activeStaffPayslips = useMemo(
     () =>
-      canViewFinancials(state.activeRole)
+      canAccessPayroll
         ? state.staffPayslips.filter((p) => p.schoolId === activeSchool.id)
         : [],
-    [state.activeRole, state.staffPayslips, activeSchool.id]
+    [canAccessPayroll, state.staffPayslips, activeSchool.id]
   );
 
   const activeFeeSlips = useMemo(
     () =>
-      canViewFinancials(state.activeRole)
+      canAccessFeeSlips
         ? state.feeSlips.filter((slip) => slip.schoolId === activeSchool.id)
         : [],
-    [state.activeRole, state.feeSlips, activeSchool.id]
+    [canAccessFeeSlips, state.feeSlips, activeSchool.id]
   );
 
   const scopedTenantPayments = useMemo<TenantPaymentRecord[]>(() => {
     if (state.activeRole === 'SUPER_ADMIN') {
       return state.tenantPayments;
     }
+    if (
+      state.activeRole === 'ASSOCIATE_ADMIN' &&
+      hasAssociatePermission(state.currentUser, 'payment_approvals')
+    ) {
+      return state.tenantPayments;
+    }
     if (state.activeRole === 'SCHOOL_ADMIN') {
       return state.tenantPayments.filter((p) => p.schoolId === activeSchool.id);
     }
     return [];
-  }, [state.activeRole, state.tenantPayments, activeSchool.id]);
+  }, [state.activeRole, state.currentUser, state.tenantPayments, activeSchool.id]);
 
   const activeBankSettings = useMemo<BankAccountSettings>(
     () =>
@@ -7517,6 +8014,29 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }, [state.studentSubmissions, activeSchool.id]);
 
   const isSuperAdminSession = state.currentUser?.role === 'SUPER_ADMIN';
+  const isAssociateAccountDeactivated = useMemo(() => {
+    if (state.currentUser?.role !== 'ASSOCIATE_ADMIN') return false;
+    if (state.currentUser.isActive === false) return true;
+    const match = state.associateAdmins.find(
+      (a) =>
+        a.id === state.currentUser?.id ||
+        a.email.toLowerCase() === state.currentUser?.email.toLowerCase()
+    );
+    return !match || match.isActive === false;
+  }, [state.currentUser, state.associateAdmins]);
+  const hasPermission = useCallback(
+    (moduleKey: AssociatePermissionKey): boolean => {
+      if (state.activeRole === 'SUPER_ADMIN' && state.currentUser?.role === 'SUPER_ADMIN') {
+        return true;
+      }
+      if (state.activeRole === 'ASSOCIATE_ADMIN') {
+        if (isAssociateAccountDeactivated) return false;
+        return hasAssociatePermission(state.currentUser, moduleKey);
+      }
+      return false;
+    },
+    [state.activeRole, state.currentUser, isAssociateAccountDeactivated]
+  );
   const isImpersonating = false;
 
   const currentStudent = useMemo<StudentRecord | null>(() => {
@@ -7860,11 +8380,21 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeDisplayRoleLabel,
       getUserDisplayRoleLabel,
       authAccounts: state.authAccounts,
+      associateAdmins:
+        state.activeRole === 'SUPER_ADMIN' && state.currentUser?.role === 'SUPER_ADMIN'
+          ? state.associateAdmins
+          : [],
       isSuperAdminSession,
+      isAssociateAccountDeactivated,
+      hasPermission,
       isImpersonating,
       loginWithCredentials,
       logout,
       exitSuperAdminPreview,
+      createAssociateAdmin,
+      updateAssociateAdmin,
+      toggleAssociateAdminStatus,
+      deleteAssociateAdmin,
       // Core Multi-Tenant State
       schools: state.schools,
       plans: state.plans,
@@ -7876,6 +8406,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       parentSchool,
       activeBranches,
       canActiveSchoolCreateBranch: canCreateBranch(activeSchool),
+      isTenantLocked,
+      tenantLockStatus,
       activeRole: state.activeRole,
       linkedChildren: state.linkedChildren,
       activeChild,
@@ -7903,14 +8435,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeLessonPlans,
       drivers: state.drivers,
       activeDrivers,
-      driverPayslips: canViewFinancials(state.activeRole) ? state.driverPayslips : [],
+      driverPayslips: canAccessPayroll ? state.driverPayslips : [],
       activeDriverPayslips,
-      staffPayslips: canViewFinancials(state.activeRole) ? state.staffPayslips : [],
+      staffPayslips: canAccessPayroll ? state.staffPayslips : [],
       activeStaffPayslips,
-      leaveDeductionOverrides: canViewFinancials(state.activeRole)
+      leaveDeductionOverrides: canAccessPayroll
         ? state.leaveDeductionOverrides
         : {},
-      feeSlips: canViewFinancials(state.activeRole) ? state.feeSlips : [],
+      feeSlips: canAccessFeeSlips ? state.feeSlips : [],
       activeFeeSlips,
       activeBankSettings,
       activeLateFeePolicy,
@@ -8017,11 +8549,20 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeDisplayRoleLabel,
       getUserDisplayRoleLabel,
       state.authAccounts,
+      state.associateAdmins,
       isSuperAdminSession,
+      isAssociateAccountDeactivated,
+      hasPermission,
       isImpersonating,
       loginWithCredentials,
       logout,
       exitSuperAdminPreview,
+      createAssociateAdmin,
+      updateAssociateAdmin,
+      toggleAssociateAdminStatus,
+      deleteAssociateAdmin,
+      canAccessFeeSlips,
+      canAccessPayroll,
       state.schools,
       state.plans,
       activePlans,
@@ -8031,6 +8572,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeSchool,
       parentSchool,
       activeBranches,
+      isTenantLocked,
+      tenantLockStatus,
       state.activeRole,
       state.linkedChildren,
       activeChild,

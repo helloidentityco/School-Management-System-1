@@ -32,6 +32,7 @@ type RoleFilterValue = 'ALL' | UserRole;
 const ROLE_SELECT_OPTIONS: { value: RoleFilterValue; label: string }[] = [
   { value: 'ALL', label: 'All Roles (Auto-Detect by Email)' },
   { value: 'SUPER_ADMIN', label: 'Super Admin' },
+  { value: 'ASSOCIATE_ADMIN', label: 'Associate Admin' },
   { value: 'SCHOOL_ADMIN', label: 'Principal / School Admin' },
   { value: 'STAFF_ADMIN', label: 'Admin Staff' },
   { value: 'TEACHER', label: 'Teacher' },

@@ -45,6 +45,7 @@ export function StudentAttendancePage() {
     schools,
     activeSchool,
     activeRole,
+    hasPermission,
     activeDisplayRoleLabel,
     activeStudents,
     activeStudentAttendance,
@@ -69,6 +70,7 @@ export function StudentAttendancePage() {
 
   const canAccess =
     isAdminRole(activeRole) ||
+    hasPermission('attendance_students') ||
     activeRole === 'TEACHER' ||
     activeRole === 'STUDENT_PARENT';
 

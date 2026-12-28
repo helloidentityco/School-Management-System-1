@@ -21,8 +21,13 @@ import { TransportPage } from './pages/TransportPage';
 import { FeeSlipsPage } from './pages/FeeSlipsPage';
 import { PayrollPage } from './pages/PayrollPage';
 import { ClassesSectionsPage } from './pages/ClassesSectionsPage';
+import { AssociateAdminsPage } from './pages/AssociateAdminsPage';
 
-import { canViewFinancials } from './lib/types';
+import {
+  AssociatePermissionKey,
+  canViewFinancials,
+  hasAnyAssociateBillingPermission,
+} from './lib/types';
 
 function ProtectedDashboardRoute() {
   const { currentUser } = useTenant();
@@ -41,14 +46,32 @@ function ProtectedDashboardRoute() {
   return <DashboardShell />;
 }
 
-function PrincipalFinancialRoute({ children }: { children: React.ReactNode }) {
-  const { activeRole } = useTenant();
+function PrincipalFinancialRoute({
+  children,
+  associatePermission,
+  allowAnyBilling,
+}: {
+  children: React.ReactNode;
+  associatePermission?: AssociatePermissionKey;
+  allowAnyBilling?: boolean;
+}) {
+  const { activeRole, currentUser, hasPermission } = useTenant();
 
-  if (!canViewFinancials(activeRole)) {
-    return <Navigate to="/dashboard" replace />;
+  if (canViewFinancials(activeRole)) {
+    return <>{children}</>;
+  }
+  if (activeRole === 'ASSOCIATE_ADMIN') {
+    if (allowAnyBilling && hasAnyAssociateBillingPermission(currentUser)) {
+      return <>{children}</>;
+    }
+    if (associatePermission && hasPermission(associatePermission)) {
+      return <>{children}</>;
+    }
+    // Let DashboardShell render the clean Access Denied screen instead of silently redirecting.
+    return <>{children}</>;
   }
 
-  return <>{children}</>;
+  return <Navigate to="/dashboard" replace />;
 }
 
 export default function App() {
@@ -63,10 +86,11 @@ export default function App() {
           <Route path="/dashboard" element={<ProtectedDashboardRoute />}>
             <Route index element={<DashboardOverviewPage />} />
             <Route path="schools" element={<SchoolsManagementPage />} />
+            <Route path="associate-admins" element={<AssociateAdminsPage />} />
             <Route
               path="billing"
               element={
-                <PrincipalFinancialRoute>
+                <PrincipalFinancialRoute allowAnyBilling>
                   <BillingPage />
                 </PrincipalFinancialRoute>
               }
@@ -74,7 +98,7 @@ export default function App() {
             <Route
               path="subscription"
               element={
-                <PrincipalFinancialRoute>
+                <PrincipalFinancialRoute allowAnyBilling>
                   <BillingPage />
                 </PrincipalFinancialRoute>
               }
@@ -93,7 +117,7 @@ export default function App() {
             <Route
               path="fee-slips"
               element={
-                <PrincipalFinancialRoute>
+                <PrincipalFinancialRoute associatePermission="fee_slips">
                   <FeeSlipsPage />
                 </PrincipalFinancialRoute>
               }
@@ -101,7 +125,7 @@ export default function App() {
             <Route
               path="fees"
               element={
-                <PrincipalFinancialRoute>
+                <PrincipalFinancialRoute associatePermission="fee_slips">
                   <FeeSlipsPage />
                 </PrincipalFinancialRoute>
               }
@@ -109,7 +133,7 @@ export default function App() {
             <Route
               path="payroll"
               element={
-                <PrincipalFinancialRoute>
+                <PrincipalFinancialRoute associatePermission="payroll">
                   <PayrollPage />
                 </PrincipalFinancialRoute>
               }
@@ -117,7 +141,7 @@ export default function App() {
             <Route
               path="salaries"
               element={
-                <PrincipalFinancialRoute>
+                <PrincipalFinancialRoute associatePermission="payroll">
                   <PayrollPage />
                 </PrincipalFinancialRoute>
               }

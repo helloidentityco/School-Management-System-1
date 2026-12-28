@@ -284,6 +284,8 @@ function getFallbackRoleLabel(role: UserRole): string {
   switch (role) {
     case 'SUPER_ADMIN':
       return 'Super Admin';
+    case 'ASSOCIATE_ADMIN':
+      return 'Associate Admin';
     case 'SCHOOL_ADMIN':
       return 'Principal';
     case 'STAFF_ADMIN':

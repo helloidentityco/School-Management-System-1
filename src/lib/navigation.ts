@@ -15,10 +15,17 @@ import {
   LayoutDashboard,
   LucideIcon,
   NotebookPen,
+  ShieldCheck,
   Users,
   UserCheck,
 } from 'lucide-react';
-import { School, UserRole, canCreateBranch } from './types';
+import {
+  AssociatePermissionKey,
+  School,
+  UserRole,
+  canCreateBranch,
+  ASSOCIATE_BILLING_PERMISSION_KEYS,
+} from './types';
 
 export interface NavItem {
   id: string;
@@ -42,7 +49,11 @@ export interface ModulePlaceholderMeta {
   icon: LucideIcon;
 }
 
-export function getNavigationForRole(role: UserRole, activeSchool: School | null): NavItem[] {
+export function getNavigationForRole(
+  role: UserRole,
+  activeSchool: School | null,
+  associatePermissions?: AssociatePermissionKey[]
+): NavItem[] {
   const allowBranchesNav = canCreateBranch(activeSchool);
 
   switch (role) {
@@ -67,6 +78,13 @@ export function getNavigationForRole(role: UserRole, activeSchool: School | null
           label: 'Subscription Plans',
           href: '/dashboard/billing',
           icon: CreditCard,
+          section: 'Platform',
+        },
+        {
+          id: 'associate-admins',
+          label: 'Associate Admins',
+          href: '/dashboard/associate-admins',
+          icon: ShieldCheck,
           section: 'Platform',
         },
         {
@@ -161,6 +179,160 @@ export function getNavigationForRole(role: UserRole, activeSchool: School | null
           section: 'Operations',
         },
       ];
+
+    case 'ASSOCIATE_ADMIN': {
+      const allowed = new Set<AssociatePermissionKey>(associatePermissions ?? []);
+      const hasBillingAccess = ASSOCIATE_BILLING_PERMISSION_KEYS.some((k) => allowed.has(k));
+      const items: NavItem[] = [];
+
+      if (allowed.has('overview')) {
+        items.push({
+          id: 'overview',
+          label: 'Overview',
+          href: '/dashboard',
+          icon: LayoutDashboard,
+          section: 'Platform',
+        });
+      }
+      if (allowed.has('schools_branches')) {
+        items.push({
+          id: 'schools',
+          label: 'Schools & Branches',
+          href: '/dashboard/schools',
+          icon: Building2,
+          section: 'Platform',
+        });
+      }
+      if (hasBillingAccess) {
+        items.push({
+          id: 'billing',
+          label: 'Subscription & Billing',
+          href: '/dashboard/billing',
+          icon: CreditCard,
+          section: 'Platform',
+        });
+      }
+      // NOTE: Associate Admins management (/dashboard/associate-admins) is strictly SUPER_ADMIN-only and never included here.
+      if (allowed.has('students')) {
+        items.push({
+          id: 'students',
+          label: 'Students',
+          href: '/dashboard/students',
+          icon: GraduationCap,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('classes')) {
+        items.push({
+          id: 'classes',
+          label: 'Classes & Sections',
+          href: '/dashboard/classes',
+          icon: Layers,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('attendance_students')) {
+        items.push({
+          id: 'attendance-students',
+          label: 'Student Attendance',
+          href: '/dashboard/attendance/students',
+          icon: ClipboardCheck,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('marks')) {
+        items.push({
+          id: 'marks',
+          label: 'Marks',
+          href: '/dashboard/marks',
+          icon: FileSpreadsheet,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('homework')) {
+        items.push({
+          id: 'homework',
+          label: 'Homework',
+          href: '/dashboard/homework',
+          icon: NotebookPen,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('lesson_plans')) {
+        items.push({
+          id: 'lesson-plans',
+          label: 'Lesson Plans',
+          href: '/dashboard/lesson-plans',
+          icon: BookOpen,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('calendar')) {
+        items.push({
+          id: 'calendar',
+          label: 'Yearly Calendar',
+          href: '/dashboard/calendar',
+          icon: CalendarDays,
+          section: 'Academics',
+        });
+      }
+      if (allowed.has('fee_slips')) {
+        items.push({
+          id: 'fee-slips',
+          label: 'Fee Vouchers',
+          href: '/dashboard/fee-slips',
+          icon: FileText,
+          section: 'Operations',
+        });
+      }
+      if (allowed.has('hr')) {
+        items.push({
+          id: 'hr',
+          label: 'HR & Staff',
+          href: '/dashboard/hr',
+          icon: Users,
+          section: 'Operations',
+        });
+      }
+      if (allowed.has('payroll')) {
+        items.push({
+          id: 'payroll',
+          label: 'Payroll & Salaries',
+          href: '/dashboard/payroll',
+          icon: Banknote,
+          section: 'Operations',
+        });
+      }
+      if (allowed.has('attendance_employees')) {
+        items.push({
+          id: 'attendance-employees',
+          label: 'Employee Attendance',
+          href: '/dashboard/attendance/employees',
+          icon: UserCheck,
+          section: 'Operations',
+        });
+      }
+      if (allowed.has('leaves')) {
+        items.push({
+          id: 'leaves',
+          label: 'Leave Approvals',
+          href: '/dashboard/leaves',
+          icon: CheckSquare,
+          section: 'Operations',
+        });
+      }
+      if (allowed.has('transport')) {
+        items.push({
+          id: 'transport',
+          label: 'Transport & Drivers',
+          href: '/dashboard/transport',
+          icon: Bus,
+          section: 'Operations',
+        });
+      }
+
+      return items;
+    }
 
     case 'SCHOOL_ADMIN': {
       const items: NavItem[] = [

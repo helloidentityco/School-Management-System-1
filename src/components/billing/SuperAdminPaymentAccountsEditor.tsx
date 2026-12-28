@@ -19,7 +19,7 @@ import {
 import { PlatformPaymentAccounts } from '../../lib/types';
 
 export function SuperAdminPaymentAccountsEditor() {
-  const { activeRole, platformPaymentAccounts, updatePlatformPaymentAccounts } =
+  const { activeRole, hasPermission, platformPaymentAccounts, updatePlatformPaymentAccounts } =
     useTenant();
 
   const [draft, setDraft] = useState<PlatformPaymentAccounts>(platformPaymentAccounts);
@@ -36,7 +36,7 @@ export function SuperAdminPaymentAccountsEditor() {
     [draft, platformPaymentAccounts]
   );
 
-  if (activeRole !== 'SUPER_ADMIN') {
+  if (activeRole !== 'SUPER_ADMIN' && !hasPermission('payment_accounts')) {
     return null;
   }
 

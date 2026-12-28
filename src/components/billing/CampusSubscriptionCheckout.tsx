@@ -10,6 +10,7 @@ import {
   Copy,
   CreditCard,
   Crown,
+  FileText,
   GitBranch,
   Globe,
   Landmark,
@@ -158,8 +159,15 @@ export function CampusSubscriptionCheckout({
   const [cardHolderName, setCardHolderName] = useState('');
   const [cardLast4, setCardLast4] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [lastSubmittedRef, setLastSubmittedRef] = useState<string | null>(null);
+
+  const hasValidProof = useMemo(() => {
+    if (!proofDataUrl || !proofDataUrl.trim()) return false;
+    return validatePaymentProofDataUrl(proofDataUrl).ok;
+  }, [proofDataUrl]);
+  const isImageProof = Boolean(proofDataUrl && proofDataUrl.startsWith('data:image/'));
 
   const campusPayments = useMemo(
     () =>
@@ -296,6 +304,7 @@ export function CampusSubscriptionCheckout({
 
   const handleProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormError(null);
+    setReceiptError(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -315,49 +324,64 @@ export function CampusSubscriptionCheckout({
       lowerName.endsWith('.pdf');
 
     if (!allowedTypes.has(file.type) && !hasAllowedExt) {
-      setFormError('Upload a PNG, JPG, WEBP image or PDF receipt file.');
+      const msg = 'Upload a PNG, JPG, WEBP image or PDF receipt file.';
+      setFormError(msg);
+      setReceiptError(msg);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     if (file.size <= 0) {
-      setFormError('The selected file appears to be empty.');
+      const msg = 'The selected file appears to be empty.';
+      setFormError(msg);
+      setReceiptError(msg);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     if (file.size > MAX_PAYMENT_PROOF_BYTES) {
-      setFormError(
-        `Proof file exceeds the 1.5 MB limit (${formatFileSize(file.size)} selected).`
-      );
+      const msg = `Proof file exceeds the 1.5 MB limit (${formatFileSize(file.size)} selected).`;
+      setFormError(msg);
+      setReceiptError(msg);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     const reader = new FileReader();
     reader.onerror = () => {
-      setFormError('Could not read the selected file. Please try again.');
+      const msg = 'Could not read the selected file. Please try again.';
+      setFormError(msg);
+      setReceiptError(msg);
     };
     reader.onload = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       const check = validatePaymentProofDataUrl(dataUrl);
       if (!check.ok) {
-        setFormError(check.error ?? 'Invalid payment proof format.');
+        const msg = check.error ?? 'Invalid payment proof format.';
+        setFormError(msg);
+        setReceiptError(msg);
         if (fileInputRef.current) fileInputRef.current.value = '';
         return;
       }
       setProofFileName(file.name.trim());
       setProofFileSize(file.size);
       setProofDataUrl(dataUrl);
+      setReceiptError(null);
+      setFormError(null);
     };
     reader.readAsDataURL(file);
   };
 
-  const handleRemoveProof = () => {
+  const handleRemoveProof = (showRequiredError = true) => {
     setProofFileName(null);
     setProofFileSize(null);
     setProofDataUrl(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (showRequiredError) {
+      setReceiptError('Please upload your payment receipt before submitting.');
+    } else {
+      setReceiptError(null);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -397,12 +421,19 @@ export function CampusSubscriptionCheckout({
       return;
     }
 
-    if (proofDataUrl) {
-      const proofCheck = validatePaymentProofDataUrl(proofDataUrl);
-      if (!proofCheck.ok) {
-        setFormError(proofCheck.error ?? 'Invalid payment proof file.');
-        return;
-      }
+    if (!proofDataUrl || !proofDataUrl.trim()) {
+      const msg = 'Please upload your payment receipt before submitting.';
+      setFormError(msg);
+      setReceiptError(msg);
+      return;
+    }
+
+    const proofCheck = validatePaymentProofDataUrl(proofDataUrl);
+    if (!proofCheck.ok) {
+      const msg = proofCheck.error ?? 'Invalid payment proof file.';
+      setFormError(msg);
+      setReceiptError(msg);
+      return;
     }
 
     const noteParts = [
@@ -425,8 +456,8 @@ export function CampusSubscriptionCheckout({
       periodLabel: `${selectedPlan.name} · ${
         billingCycle === 'yearly' ? 'Yearly (12 Months)' : 'Monthly'
       }`,
-      proofFileName: isCardOnline ? undefined : proofFileName ?? undefined,
-      proofDataUrl: isCardOnline ? undefined : proofDataUrl ?? undefined,
+      proofFileName: proofFileName?.trim() || 'payment-receipt',
+      proofDataUrl: proofDataUrl.trim(),
       proofNote: noteParts.join(' — ') || undefined,
     });
 
@@ -440,7 +471,7 @@ export function CampusSubscriptionCheckout({
     setProofNote('');
     setCardHolderName('');
     setCardLast4('');
-    handleRemoveProof();
+    handleRemoveProof(false);
     onSubmitted?.();
   };
 
@@ -1085,80 +1116,33 @@ export function CampusSubscriptionCheckout({
 
               <fieldset disabled={Boolean(pendingRequest)} className="space-y-4 disabled:opacity-65">
                 {isManualTransfer ? (
-                  <>
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-[#000000]">
-                          Transaction Reference ID / TID *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={transactionRef}
-                          onChange={(e) => setTransactionRef(e.target.value)}
-                          placeholder="e.g. MEZN-9284102 or TID"
-                          className="w-full rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 font-mono text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-[#000000]">
-                          Payment Date *
-                        </label>
-                        <input
-                          type="date"
-                          required
-                          value={paymentDate}
-                          onChange={(e) => setPaymentDate(e.target.value)}
-                          className="w-full rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
-                        />
-                      </div>
-                    </div>
-
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-[#000000]">
-                        Proof of Payment (Optional · PNG, JPG, WEBP, PDF · Max 1.5 MB)
+                        Transaction Reference ID / TID *
                       </label>
                       <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf"
-                        onChange={handleProofUpload}
-                        className="hidden"
+                        type="text"
+                        required
+                        value={transactionRef}
+                        onChange={(e) => setTransactionRef(e.target.value)}
+                        placeholder="e.g. MEZN-9284102 or TID"
+                        className="w-full min-h-[40px] rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 font-mono text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
                       />
-                      {proofFileName && proofDataUrl ? (
-                        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <Paperclip className="h-4 w-4 shrink-0 text-emerald-700" />
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-[#000000]">
-                                {proofFileName}
-                              </p>
-                              <p className="text-[11px] tabular-nums text-[#64748B]">
-                                {proofFileSize ? formatFileSize(proofFileSize) : 'Attached'} · Ready
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleRemoveProof}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-50"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            Remove
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#C7D2FE] bg-[#F4F6FC] px-4 py-3 text-xs font-semibold text-[#0023BC] transition hover:border-[#0023BC] hover:bg-[#EEF2FF]"
-                        >
-                          <Upload className="h-4 w-4" />
-                          <span>Upload Payment Receipt / Screenshot</span>
-                        </button>
-                      )}
                     </div>
-                  </>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#000000]">
+                        Payment Date *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={paymentDate}
+                        onChange={(e) => setPaymentDate(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
+                      />
+                    </div>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
                     <div className="sm:col-span-1">
@@ -1175,7 +1159,7 @@ export function CampusSubscriptionCheckout({
                           setCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))
                         }
                         placeholder="4242"
-                        className="w-full rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 font-mono text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
+                        className="w-full min-h-[40px] rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 font-mono text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
                       />
                     </div>
                     <div className="sm:col-span-1">
@@ -1187,7 +1171,7 @@ export function CampusSubscriptionCheckout({
                         value={cardHolderName}
                         onChange={(e) => setCardHolderName(e.target.value)}
                         placeholder="Optional name"
-                        className="w-full rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
+                        className="w-full min-h-[40px] rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
                       />
                     </div>
                     <div className="sm:col-span-1">
@@ -1199,11 +1183,96 @@ export function CampusSubscriptionCheckout({
                         required
                         value={paymentDate}
                         onChange={(e) => setPaymentDate(e.target.value)}
-                        className="w-full rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
+                        className="w-full min-h-[40px] rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2 text-sm text-[#000000] outline-none transition focus:border-[#0023BC] focus:ring-2 focus:ring-[#0023BC]/15"
                       />
                     </div>
                   </div>
                 )}
+
+                {/* Strictly Required Payment Receipt Upload (All Payment Methods) */}
+                <div>
+                  <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#000000]">
+                    <span>Payment Receipt Upload</span>
+                    <span className="text-rose-600">* Required</span>
+                    <span className="font-normal text-[#64748B]">
+                      (PNG, JPG, WEBP, PDF · Max 1.5 MB)
+                    </span>
+                  </label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    aria-required="true"
+                    accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf"
+                    onChange={handleProofUpload}
+                    className="hidden"
+                  />
+                  {proofFileName && proofDataUrl ? (
+                    <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-center gap-3">
+                        {isImageProof ? (
+                          <img
+                            src={proofDataUrl}
+                            alt={`Preview of ${proofFileName}`}
+                            className="h-12 w-12 shrink-0 rounded-lg border border-emerald-200 bg-white object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-white text-emerald-700">
+                            <FileText className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[#000000]">
+                            <Paperclip className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                            <span className="truncate">{proofFileName}</span>
+                          </p>
+                          <p className="text-[11px] tabular-nums text-[#64748B]">
+                            {proofFileSize ? formatFileSize(proofFileSize) : 'Attached'} · Verified &amp; Ready
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#0023BC] transition hover:bg-[#EEF2FF]"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveProof(true)}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#C7D2FE] bg-[#F4F6FC] px-4 py-3 text-xs font-semibold text-[#0023BC] transition hover:border-[#0023BC] hover:bg-[#EEF2FF]"
+                      >
+                        <Upload className="h-4 w-4 shrink-0" />
+                        <span>Upload Payment Receipt / Screenshot *</span>
+                      </button>
+                      <p
+                        role="alert"
+                        className={`mt-1.5 flex items-center gap-1.5 text-xs font-medium ${
+                          receiptError ? 'text-rose-600' : 'text-amber-700'
+                        }`}
+                      >
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {receiptError || 'Please upload your payment receipt before submitting.'}
+                        </span>
+                      </p>
+                    </>
+                  )}
+                </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#000000]">
@@ -1220,9 +1289,10 @@ export function CampusSubscriptionCheckout({
 
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#B8F00F] px-4 py-3 text-sm font-bold text-[#000000] shadow-sm transition hover:bg-[#A6DB09] disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={Boolean(pendingRequest) || !hasValidProof}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#B8F00F] px-4 py-3 text-sm font-bold text-[#000000] shadow-sm transition hover:bg-[#A6DB09] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="h-4 w-4 shrink-0" />
                   <span>
                     Submit {formatPKR(payableAmount)} for Verification
                   </span>

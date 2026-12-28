@@ -46,9 +46,9 @@ import { TenantManageDrawer } from '../components/schools/TenantManageDrawer';
 type FilterStatus = 'all' | 'active' | 'trial' | 'expired_suspended';
 
 export function SchoolsManagementPage() {
-  const { activeRole } = useTenant();
+  const { activeRole, hasPermission } = useTenant();
 
-  if (activeRole === 'SUPER_ADMIN') {
+  if (activeRole === 'SUPER_ADMIN' || hasPermission('schools_branches')) {
     return <SuperAdminSchoolsConsole />;
   }
 

@@ -66,6 +66,7 @@ export function EmployeeAttendancePage() {
     currentStaffMember,
     activeSchool,
     activeRole,
+    hasPermission,
     activeDisplayRoleLabel,
     activeStaffMembers,
     activeEmployeeAttendance,
@@ -104,7 +105,10 @@ export function EmployeeAttendancePage() {
     }
   }, [roleFilterOptions, roleFilter]);
 
-  const canAccess = isAdminRole(activeRole) || activeRole === 'TEACHER';
+  const canAccess =
+    isAdminRole(activeRole) ||
+    hasPermission('attendance_employees') ||
+    activeRole === 'TEACHER';
 
   // Rebuild drafts whenever campus, date, or stored attendance updates
   useEffect(() => {

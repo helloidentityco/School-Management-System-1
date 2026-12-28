@@ -46,6 +46,7 @@ export function HrDirectoryPage() {
   const {
     activeSchool,
     activeRole,
+    hasPermission,
     activeStaffMembers,
     activeEmployeeAttendance,
     activeStaffPayslips,
@@ -60,7 +61,7 @@ export function HrDirectoryPage() {
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
   const [assignModalStaffId, setAssignModalStaffId] = useState<string | null>(null);
 
-  const canAccess = isAdminRole(activeRole);
+  const canAccess = isAdminRole(activeRole) || hasPermission('hr');
   const canEdit = isAdminRole(activeRole);
   const canManageRoles = canManageStaffRoles(activeRole);
   const showFinancials = canViewFinancials(activeRole);

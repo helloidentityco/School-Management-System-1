@@ -55,6 +55,7 @@ export function MarksPage() {
     schools,
     activeSchool,
     activeRole,
+    hasPermission,
     activeStudents,
     activeExamMarks,
     examMarks,
@@ -83,6 +84,7 @@ export function MarksPage() {
 
   const canAccess =
     isAdminRole(activeRole) ||
+    hasPermission('marks') ||
     activeRole === 'TEACHER' ||
     activeRole === 'STUDENT_PARENT';
 

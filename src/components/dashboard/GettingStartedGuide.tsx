@@ -58,17 +58,17 @@ export function GettingStartedGuide() {
   const isDismissed = Boolean(currentPref.dismissed);
 
   const updatePref = (patch: Partial<SchoolOnboardingPref>) => {
-    setPrefsBySchool((prev) => {
-      const next: OnboardingPrefsMap = {
-        ...prev,
-        [activeSchool.id]: {
-          ...prev[activeSchool.id],
-          ...patch,
-        },
-      };
-      writeOnboardingPrefs(next);
-      return next;
-    });
+    const latest = readOnboardingPrefs();
+    const next: OnboardingPrefsMap = {
+      ...latest,
+      [activeSchool.id]: {
+        ...prefsBySchool[activeSchool.id],
+        ...latest[activeSchool.id],
+        ...patch,
+      },
+    };
+    setPrefsBySchool(next);
+    writeOnboardingPrefs(next);
   };
 
   const { steps, totalSteps, completedCount, allComplete, progressPercent, nextStep } =

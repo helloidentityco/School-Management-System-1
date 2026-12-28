@@ -64,6 +64,7 @@ const STAGE_GROUPS: {
 export function ClassesSectionsPage() {
   const {
     activeRole,
+    hasPermission,
     activeSchool,
     activeStudents,
     activeStaffMembers,
@@ -74,7 +75,7 @@ export function ClassesSectionsPage() {
     removeClassSection,
   } = useTenant();
 
-  const canEdit = canManageSections(activeRole);
+  const canEdit = canManageSections(activeRole) || hasPermission('classes');
   const canView = activeRole !== 'STUDENT_PARENT';
 
   const [stageFilter, setStageFilter] = useState<StageFilter>('ALL');

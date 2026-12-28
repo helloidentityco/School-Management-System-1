@@ -92,10 +92,10 @@ interface PayrollRow {
 }
 
 export function PayrollPage() {
-  const { activeRole } = useTenant();
+  const { activeRole, hasPermission } = useTenant();
 
-  // Strict RBAC guard: ONLY SUPER_ADMIN & SCHOOL_ADMIN (Principal) can view payroll & payslips
-  if (!canViewFinancials(activeRole)) {
+  // Strict RBAC guard: ONLY SUPER_ADMIN, SCHOOL_ADMIN (Principal), or permitted Associate Admin can view payroll & payslips
+  if (!canViewFinancials(activeRole) && !hasPermission('payroll')) {
     return (
       <div className="mx-auto max-w-2xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -127,6 +127,7 @@ export function PayrollPage() {
 function PayrollAdminContent() {
   const {
     activeRole,
+    hasPermission,
     activeSchool,
     parentSchool,
     activeStaffMembers,
@@ -539,7 +540,7 @@ function PayrollAdminContent() {
   };
 
   const buildMonthlyReportPayloadForRow = (row: PayrollRow): EmployeeMonthlyReportPayload | null => {
-    if (!canViewFinancials(activeRole)) return null;
+    if (!canViewFinancials(activeRole) && !hasPermission('payroll')) return null;
     const employeeId = row.kind === 'STAFF' ? row.staff?.id : row.driver?.id;
     if (!employeeId) return null;
     return {

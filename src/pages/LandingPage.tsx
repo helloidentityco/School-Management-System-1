@@ -23,6 +23,7 @@ import { IdentityLogo } from '../components/brand/IdentityLogo';
 
 const ROLE_DEMO_EMAILS: Record<UserRole, string> = {
   SUPER_ADMIN: 'superadmin@educore.io',
+  ASSOCIATE_ADMIN: 'superadmin@educore.io',
   SCHOOL_ADMIN: 'admin@alhuda.edu.pk',
   STAFF_ADMIN: 'noman.siddiqui@alhuda.edu.pk',
   TEACHER: 'teacher@alhuda.edu.pk',

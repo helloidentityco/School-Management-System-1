@@ -75,6 +75,7 @@ export function SuperAdminPaymentsPanel({
 }: SuperAdminPaymentsPanelProps) {
   const {
     activeRole,
+    hasPermission,
     activeSchool,
     schools,
     tenantPayments,
@@ -82,7 +83,7 @@ export function SuperAdminPaymentsPanel({
     rejectSubscriptionPayment,
   } = useTenant();
 
-  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
+  const isSuperAdmin = activeRole === 'SUPER_ADMIN' || hasPermission('payment_approvals');
   const isSchoolAdmin = activeRole === 'SCHOOL_ADMIN';
   const canModerate = isSuperAdmin && mode === 'full';
   const isHistoryOnly = mode === 'history';

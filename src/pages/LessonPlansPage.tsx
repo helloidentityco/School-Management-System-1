@@ -65,6 +65,7 @@ export function LessonPlansPage() {
   const {
     activeSchool,
     activeRole,
+    hasPermission,
     activeLessonPlans,
     currentUser,
     currentStaffMember,
@@ -88,7 +89,7 @@ export function LessonPlansPage() {
   const isLessonPlanManager = canManageLessonPlans(activeRole);
   const isStaffAdminReadOnly = activeRole === 'STAFF_ADMIN';
   const canCreate = canCreateLessonPlans(activeRole);
-  const canAccess = canCreate || isStaffAdminReadOnly;
+  const canAccess = canCreate || isStaffAdminReadOnly || hasPermission('lesson_plans');
 
   const teacherAssignedClasses = useMemo(
     () => (isTeacher ? normalizeAssignedClasses(currentStaffMember?.assignedClasses) : []),

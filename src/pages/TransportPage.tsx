@@ -55,6 +55,7 @@ type TransportViewMode = 'DRIVERS' | 'STUDENTS';
 export function TransportPage() {
   const {
     activeRole,
+    hasPermission,
     activeSchool,
     activeDrivers,
     activeStudents,
@@ -80,7 +81,7 @@ export function TransportPage() {
   const canManage = isAdminRole(activeRole);
   const showFinancials = canViewFinancials(activeRole);
   const isTeacher = activeRole === 'TEACHER';
-  const canView = canManage || isTeacher;
+  const canView = canManage || isTeacher || hasPermission('transport');
 
   const teacherAssignedClasses = useMemo(
     () => (isTeacher ? normalizeAssignedClasses(currentStaffMember?.assignedClasses) : []),

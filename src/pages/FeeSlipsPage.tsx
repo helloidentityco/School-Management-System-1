@@ -44,10 +44,10 @@ import { LateFeePolicyModal } from '../components/fees/LateFeePolicyModal';
 type StatusFilter = 'ALL' | FeeSlipStatus;
 
 export function FeeSlipsPage() {
-  const { activeRole } = useTenant();
+  const { activeRole, hasPermission } = useTenant();
 
-  // Strict Principal / Super Admin financial RBAC guard (blocks STAFF_ADMIN, STUDENT_PARENT & TEACHER)
-  if (!canViewFinancials(activeRole)) {
+  // Strict Principal / Super Admin / permitted Associate Admin financial RBAC guard
+  if (!canViewFinancials(activeRole) && !hasPermission('fee_slips')) {
     return (
       <div className="mx-auto max-w-2xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">

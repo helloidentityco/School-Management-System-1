@@ -53,6 +53,7 @@ export function LeavesManagementPage() {
     activeLeaveRequests,
     leaveRequests,
     currentStudent,
+    hasPermission,
     currentStaffMember,
     approvePaidLeave,
     approveUnpaidLeave,
@@ -60,7 +61,7 @@ export function LeavesManagementPage() {
     rejectLeaveRequest,
   } = useTenant();
 
-  const isAdmin = isAdminRole(activeRole);
+  const isAdmin = isAdminRole(activeRole) || hasPermission('leaves');
 
   const [statusTab, setStatusTab] = useState<StatusFilterTab>(
     isAdmin ? 'Pending' : 'All'

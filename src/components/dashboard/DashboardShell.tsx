@@ -3,8 +3,10 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   GitBranch,
   Info,
+  Lock,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -14,7 +16,13 @@ import {
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import { getNavigationForRole } from '../../lib/navigation';
-import { canViewSubscriptionBanner, isMainSchool } from '../../lib/types';
+import {
+  canViewSubscriptionBanner,
+  getRoutePermissionRequirement,
+  hasAnyAssociateBillingPermission,
+  hasAssociatePermission,
+  isMainSchool,
+} from '../../lib/types';
 import { CampusLevelBadge } from '../ui/BrandMark';
 import { IdentityLogo } from '../brand/IdentityLogo';
 import { CampusSwitcher } from './CampusSwitcher';
@@ -25,15 +33,22 @@ import { TrialStatusBanner } from './TrialStatusBanner';
 import { SubscriptionPlansModal } from '../billing/SubscriptionPlansModal';
 import { EduCoreAiAssistant } from '../ai/EduCoreAiAssistant';
 import { OnboardingNextStepBar } from './OnboardingNextStepBar';
+import { TenantLockoutScreen } from './TenantLockoutScreen';
+import { AssociateAccessScreen } from './AssociateAccessScreen';
 
 export function DashboardShell() {
   const {
+    currentUser,
     currentStudent,
     activeSchool,
     parentSchool,
     activeRole,
     activeDisplayRoleLabel,
     isSuperAdminSession,
+    isAssociateAccountDeactivated,
+    isTenantLocked,
+    tenantLockStatus,
+    tenantPayments,
     sidebarCollapsed,
     setSidebarCollapsed,
     toast,
@@ -52,8 +67,17 @@ export function DashboardShell() {
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
   }, [mobileMenuOpen]);
-  const navItems = getNavigationForRole(activeRole, activeSchool);
+  const navItems = getNavigationForRole(
+    activeRole,
+    activeSchool,
+    currentUser?.associatePermissions
+  );
   const activeIsMain = isMainSchool(activeSchool);
+  const isSubscriptionRoute =
+    location.pathname === '/dashboard/subscription' ||
+    location.pathname === '/dashboard/subscription/' ||
+    location.pathname === '/dashboard/billing' ||
+    location.pathname === '/dashboard/billing/';
   const isPlatformBillingContext =
     location.pathname.startsWith('/dashboard/billing') ||
     location.pathname.startsWith('/dashboard/subscription') ||
@@ -61,6 +85,21 @@ export function DashboardShell() {
   const showSubscriptionBanner = canViewSubscriptionBanner(activeRole, {
     isPlatformContext: isPlatformBillingContext,
   });
+  const pendingSubscriptionPayment = tenantPayments.find(
+    (p) => p.schoolId === activeSchool.id && p.status === 'Pending'
+  );
+  const isAssociateRouteDenied = (() => {
+    if (activeRole !== 'ASSOCIATE_ADMIN') return false;
+    if (isAssociateAccountDeactivated) return true;
+    const req = getRoutePermissionRequirement(location.pathname);
+    if (!req) return false;
+    if (req === 'SUPER_ADMIN_ONLY') return true;
+    if (req === 'BILLING_ANY') return !hasAnyAssociateBillingPermission(currentUser);
+    return !hasAssociatePermission(currentUser, req);
+  })();
+  const canAccessCurrentRoute =
+    !isTenantLocked || (activeRole === 'SCHOOL_ADMIN' && isSubscriptionRoute);
+  const isPlatformRole = activeRole === 'SUPER_ADMIN' || activeRole === 'ASSOCIATE_ADMIN';
 
   const renderSidebarLinks = (collapsed: boolean, onNavigate?: () => void) => {
     let lastSection: string | undefined;
@@ -72,6 +111,10 @@ export function DashboardShell() {
           const showSectionHeader =
             !collapsed && item.section && item.section !== lastSection;
           lastSection = item.section;
+          const isAllowedSubscriptionLink =
+            activeRole === 'SCHOOL_ADMIN' &&
+            (item.href === '/dashboard/billing' || item.href === '/dashboard/subscription');
+          const isItemLocked = isTenantLocked && !isAllowedSubscriptionLink;
 
           return (
             <div key={item.id}>
@@ -80,32 +123,48 @@ export function DashboardShell() {
                   {item.section}
                 </p>
               )}
-              <NavLink
-                to={item.href}
-                end={isExactOverview}
-                onClick={onNavigate}
-                title={collapsed ? item.label : undefined}
-                className={({ isActive }) =>
-                  `group flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 ${
-                    collapsed ? 'justify-center px-2' : ''
-                  } ${
-                    isActive
-                      ? 'border-l-4 border-[#B8F00F] bg-[#EEF2FF] font-bold text-[#000000]'
-                      : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-[#000000]'
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <Icon
-                      className={`h-[18px] w-[18px] shrink-0 transition-colors ${
-                        isActive ? 'text-[#0023BC]' : 'text-slate-400 group-hover:text-slate-600'
-                      }`}
-                    />
+              {isItemLocked ? (
+                <div
+                  aria-disabled="true"
+                  title={`${item.label} — Locked until subscription is renewed`}
+                  className={`flex min-h-[40px] cursor-not-allowed select-none items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 opacity-55 ${
+                    collapsed ? 'justify-center px-2' : 'justify-between'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <Icon className="h-[18px] w-[18px] shrink-0 text-slate-300" />
                     {!collapsed && <span className="truncate">{item.label}</span>}
-                  </>
-                )}
-              </NavLink>
+                  </span>
+                  {!collapsed && <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
+                </div>
+              ) : (
+                <NavLink
+                  to={item.href}
+                  end={isExactOverview}
+                  onClick={onNavigate}
+                  title={collapsed ? item.label : undefined}
+                  className={({ isActive }) =>
+                    `group flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 ${
+                      collapsed ? 'justify-center px-2' : ''
+                    } ${
+                      isActive
+                        ? 'border-l-4 border-[#B8F00F] bg-[#EEF2FF] font-bold text-[#000000]'
+                        : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-[#000000]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <Icon
+                        className={`h-[18px] w-[18px] shrink-0 transition-colors ${
+                          isActive ? 'text-[#0023BC]' : 'text-slate-400 group-hover:text-slate-600'
+                        }`}
+                      />
+                      {!collapsed && <span className="truncate">{item.label}</span>}
+                    </>
+                  )}
+                </NavLink>
+              )}
             </div>
           );
         })}
@@ -116,22 +175,36 @@ export function DashboardShell() {
   const renderSidebarFooter = (collapsed: boolean) => (
     <div className="border-t border-[#D4D8E8] p-3">
       {!collapsed && (
-        <div className="mb-2.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[#000000] truncate">{activeSchool.name}</span>
-            <CampusLevelBadge isMain={activeIsMain} />
-          </div>
-          {parentSchool ? (
-            <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-              <GitBranch className="h-3 w-3 shrink-0 text-slate-400" />
-              <span className="truncate">Branch of {parentSchool.name}</span>
-            </p>
-          ) : (
+        activeRole === 'ASSOCIATE_ADMIN' ? (
+          <div className="mb-2.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#000000] truncate">Associate Admin</span>
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                Modular
+              </span>
+            </div>
             <p className="mt-1 text-[11px] text-slate-500">
-              Level 1 Main School · Branches allowed
+              {currentUser?.associatePermissions?.length ?? 0} assigned module(s)
             </p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="mb-2.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#000000] truncate">{activeSchool.name}</span>
+              <CampusLevelBadge isMain={activeIsMain} />
+            </div>
+            {parentSchool ? (
+              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                <GitBranch className="h-3 w-3 shrink-0 text-slate-400" />
+                <span className="truncate">Branch of {parentSchool.name}</span>
+              </p>
+            ) : (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Level 1 Main School · Branches allowed
+              </p>
+            )}
+          </div>
+        )
       )}
 
       <div
@@ -208,13 +281,13 @@ export function DashboardShell() {
           {/* Active Context Indicator Pill on wide desktop */}
           <div
             title={
-              activeRole === 'SUPER_ADMIN'
+              isPlatformRole
                 ? activeDisplayRoleLabel
                 : `${activeSchool.name} (${activeIsMain ? 'Main School' : 'Branch'}) · ${activeDisplayRoleLabel}`
             }
             className="hidden 2xl:flex min-w-0 max-w-[160px] min-[1680px]:max-w-[220px] shrink-0 overflow-hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 whitespace-nowrap"
           >
-            {activeRole !== 'SUPER_ADMIN' && (
+            {!isPlatformRole && (
               <>
                 <span className="min-w-0 truncate font-medium text-[#000000]">
                   {activeSchool.name}
@@ -260,20 +333,26 @@ export function DashboardShell() {
         <div className="flex min-w-0 max-w-full items-center gap-1.5 text-slate-600">
           <span className="hidden xs:inline text-slate-400">Active context:</span>
           <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-[#000000]">
-            <span className="max-w-[140px] sm:max-w-[180px] truncate">{activeSchool.name}</span>
-            <span className="shrink-0 text-slate-300" aria-hidden="true">
-              ·
-            </span>
+            {!isPlatformRole && (
+              <>
+                <span className="max-w-[140px] sm:max-w-[180px] truncate">{activeSchool.name}</span>
+                <span className="shrink-0 text-slate-300" aria-hidden="true">
+                  ·
+                </span>
+              </>
+            )}
             <span className="shrink-0 whitespace-nowrap text-[#0023BC]">
               {activeDisplayRoleLabel}
             </span>
           </span>
         </div>
-        <span className="hidden sm:inline text-[11px] text-slate-500">
-          {activeIsMain
-            ? 'Level 1 Main School · Branch management enabled'
-            : `Level 2 Branch of ${parentSchool?.name ?? 'Main School'} · Sub-branches disabled`}
-        </span>
+        {!isPlatformRole && (
+          <span className="hidden sm:inline text-[11px] text-slate-500">
+            {activeIsMain
+              ? 'Level 1 Main School · Branch management enabled'
+              : `Level 2 Branch of ${parentSchool?.name ?? 'Main School'} · Sub-branches disabled`}
+          </span>
+        )}
       </div>
 
       {/* Main Layout: Sidebar + Content Viewport */}
@@ -362,11 +441,55 @@ export function DashboardShell() {
               </div>
             )}
 
-            <Outlet
-              key={`${location.pathname}-${activeRole}-${activeSchool.id}-${
-                activeRole === 'STUDENT_PARENT' ? currentStudent?.id ?? 'student' : 'all'
-              }`}
-            />
+            {isTenantLocked && canAccessCurrentRoute && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`print:hidden mb-6 flex items-start gap-3 rounded-xl border px-4 py-3.5 text-xs ${
+                  pendingSubscriptionPayment
+                    ? 'border-[#C7D2FE] bg-[#EEF2FF] text-[#0F172A]'
+                    : 'border-rose-200 bg-rose-50 text-rose-900'
+                }`}
+              >
+                {pendingSubscriptionPayment ? (
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0023BC]" />
+                ) : (
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                )}
+                <div className="min-w-0">
+                  <p className="font-bold">
+                    {pendingSubscriptionPayment
+                      ? 'Payment Pending Approval'
+                      : `${tenantLockStatus.statusLabel} — Operational Modules Locked`}
+                  </p>
+                  <p className="mt-0.5 leading-relaxed opacity-90">
+                    {pendingSubscriptionPayment
+                      ? 'Your payment receipt has been submitted and is awaiting Super Admin verification. Operational modules remain locked until approved.'
+                      : 'Select a subscription plan and submit payment with a mandatory receipt upload below. Operational modules will unlock automatically after Super Admin approval.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {activeRole === 'ASSOCIATE_ADMIN' && isAssociateAccountDeactivated ? (
+              <AssociateAccessScreen mode="ACCOUNT_DEACTIVATED" />
+            ) : activeRole === 'ASSOCIATE_ADMIN' && isAssociateRouteDenied ? (
+              <AssociateAccessScreen
+                mode="ACCESS_DENIED"
+                blockedPath={location.pathname}
+              />
+            ) : canAccessCurrentRoute ? (
+              <Outlet
+                key={`${location.pathname}-${activeRole}-${activeSchool.id}-${
+                  activeRole === 'STUDENT_PARENT' ? currentStudent?.id ?? 'student' : 'all'
+                }`}
+              />
+            ) : (
+              <TenantLockoutScreen
+                lockStatus={tenantLockStatus}
+                pendingPayment={pendingSubscriptionPayment}
+              />
+            )}
           </div>
         </main>
       </div>
@@ -374,11 +497,13 @@ export function DashboardShell() {
       {/* Accessible Global Modals */}
       <SubscriptionPlansModal />
 
-      {/* Non-blocking Guided Onboarding Next-Step Bar (SCHOOL_ADMIN only) */}
-      {activeRole === 'SCHOOL_ADMIN' && <OnboardingNextStepBar />}
+      {/* Non-blocking Guided Onboarding Next-Step Bar (SCHOOL_ADMIN only, hidden during lockout) */}
+      {!isTenantLocked && activeRole === 'SCHOOL_ADMIN' && <OnboardingNextStepBar />}
 
-      {/* Role-Scoped EduCore AI Assistant (Hidden for Student/Parent portal) */}
-      {activeRole !== 'STUDENT_PARENT' && <EduCoreAiAssistant />}
+      {/* Role-Scoped EduCore AI Assistant (Hidden for Student/Parent, Associate Admin, and during lockout) */}
+      {!isTenantLocked &&
+        activeRole !== 'STUDENT_PARENT' &&
+        activeRole !== 'ASSOCIATE_ADMIN' && <EduCoreAiAssistant />}
     </div>
   );
 }

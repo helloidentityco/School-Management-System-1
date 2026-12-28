@@ -69,6 +69,7 @@ export function HomeworkPage() {
     schools,
     activeSchool,
     activeRole,
+    hasPermission,
     activeStudents,
     activeHomeworkItems,
     homeworkItems,
@@ -145,6 +146,7 @@ export function HomeworkPage() {
 
   const canAccess =
     isAdminRole(activeRole) ||
+    hasPermission('homework') ||
     activeRole === 'TEACHER' ||
     activeRole === 'STUDENT_PARENT';
 
