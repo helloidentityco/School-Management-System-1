@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   INITIAL_AUTH_ACCOUNTS,
   INITIAL_CALENDAR_EVENTS,
@@ -131,12 +131,15 @@ import {
   UpdateTenantControlsInput,
   UpsertDriverPayslipInput,
   UpsertStaffPayslipInput,
+  BranchCreationResult,
   UserRole,
   calculateFeeSlipTotals,
   canCreateBranch,
   canCreateLessonPlans,
   canEditLessonPlan,
   canManageLessonPlans,
+  getSchoolBranchAllowance,
+  normalizePlanBranchLimits,
   canManageSections,
   canManageStaffRoles,
   canViewFinancials,
@@ -411,7 +414,7 @@ interface TenantContextValue {
   linkChild: (input: LinkChildInput) => LinkedChild | null;
   setSidebarCollapsed: (collapsed: boolean) => void;
   registerMainSchool: (input: RegisterSchoolInput, options?: RegisterOptions) => School;
-  addBranchSchool: (input: AddBranchInput) => School | null;
+  addBranchSchool: (input: AddBranchInput) => BranchCreationResult;
   toggleSchoolActiveStatus: (schoolId: string) => void;
   activateSubscriptionPlan: (
     schoolId: string,
@@ -922,7 +925,7 @@ function loadInitialState(): PersistedTenantState {
               ? p.yearlyMonthlyPrice
               : Math.round(monthlyPrice * 0.8);
 
-            return {
+            return normalizePlanBranchLimits({
               ...fallback,
               ...p,
               monthlyPrice,
@@ -938,6 +941,12 @@ function loadInitialState(): PersistedTenantState {
                 typeof p.multiBranchEnabled === 'boolean'
                   ? p.multiBranchEnabled
                   : fallback?.multiBranchEnabled ?? false,
+              allowBranches:
+                typeof p.allowBranches === 'boolean'
+                  ? p.allowBranches
+                  : typeof p.multiBranchEnabled === 'boolean'
+                  ? p.multiBranchEnabled
+                  : fallback?.allowBranches ?? fallback?.multiBranchEnabled ?? false,
               fullWebsiteAccess:
                 typeof p.fullWebsiteAccess === 'boolean'
                   ? p.fullWebsiteAccess
@@ -951,9 +960,9 @@ function loadInitialState(): PersistedTenantState {
                 Array.isArray(p.features) && p.features.length > 0
                   ? p.features
                   : fallback?.features ?? [],
-            };
+            });
           })
-        : SUBSCRIPTION_PLANS;
+        : SUBSCRIPTION_PLANS.map(normalizePlanBranchLimits);
 
     const schools = syncExpiredStatuses(rawSchools).map((s) => {
       const migratedCustomFee =
@@ -1828,6 +1837,8 @@ const TenantContext = createContext<TenantContextValue | undefined>(undefined);
 
 export function TenantProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedTenantState>(loadInitialState);
+  const stateRef = useRef<PersistedTenantState>(state);
+  stateRef.current = state;
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [billingModalOpen, setBillingModalOpen] = useState(false);
   const [addChildModalOpen, setAddChildModalOpen] = useState(false);
@@ -2290,58 +2301,99 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const addBranchSchool = useCallback((input: AddBranchInput): School | null => {
-    let createdBranch: School | null = null;
-    let parentName = '';
+  const addBranchSchool = useCallback((input: AddBranchInput): BranchCreationResult => {
+    const current = stateRef.current;
+    const parent = current.schools.find((s) => s.id === input.parentSchoolId);
+    if (!parent) {
+      const error = 'Parent Main School not found.';
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Cannot create branch',
+        description: error,
+        variant: 'warning',
+      });
+      return { ok: false, error };
+    }
+
+    if (!canCreateBranch(parent)) {
+      const error = 'Branch campuses cannot create sub-branches under the 2-level hierarchy policy.';
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Branch creation locked',
+        description: error,
+        variant: 'warning',
+      });
+      return { ok: false, error };
+    }
+
+    // Strict subscription-plan branch limit guard (0 branches on Single & Growth Campus)
+    const allowance = getSchoolBranchAllowance(parent, current.plans, current.schools);
+    if (!allowance.allowed) {
+      const error = allowance.errorMessage || 'Branch creation requires the Premium Multi-Branch plan.';
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Upgrade required to add branches',
+        description: error,
+        variant: 'warning',
+      });
+      return { ok: false, error };
+    }
+
     const normalizedEmail = input.adminEmail.trim().toLowerCase();
     const branchPassword = input.adminPassword?.trim() || DEFAULT_DEMO_PASSWORD;
+    const nowTs = Date.now();
+    const normalizedCode =
+      slugifySchoolCode(input.code || `${parent.code}-${input.name}`) ||
+      `branch-${nowTs}`;
 
+    const newBranch: School = {
+      id: `br-${nowTs}`,
+      name: input.name.trim(),
+      code: normalizedCode,
+      city: input.city.trim(),
+      parentSchoolId: parent.id,
+      adminName: input.adminName.trim(),
+      adminEmail: normalizedEmail,
+      phone: input.phone.trim(),
+      trialStartsAt: parent.trialStartsAt,
+      trialEndsAt: parent.trialEndsAt,
+      subscriptionStatus: parent.subscriptionStatus,
+      planId: parent.planId,
+      planName: parent.planName,
+      billingCycle: parent.billingCycle,
+      isActive: true,
+      stats: {
+        studentsCount: 0,
+        staffCount: 0,
+        classesCount: 0,
+      },
+    };
+
+    // Branch creator/principal is strictly a SCHOOL_ADMIN account, NOT an HR employee.
+    const branchAdminAccount: AuthAccount = {
+      id: `usr-br-${nowTs}`,
+      name: newBranch.adminName,
+      email: normalizedEmail,
+      password: branchPassword,
+      role: 'SCHOOL_ADMIN',
+      schoolId: newBranch.id,
+      demoLabel: `${newBranch.name} Principal`,
+      demoDescription: `Branch Principal · Level 2 Branch of ${parent.name}`,
+    };
+
+    let blockedError: string | null = null;
     setState((prev) => {
-      const parent = prev.schools.find((s) => s.id === input.parentSchoolId);
-      if (!parent || !canCreateBranch(parent)) {
+      const liveParent = prev.schools.find((s) => s.id === input.parentSchoolId);
+      if (!liveParent || !canCreateBranch(liveParent)) {
+        blockedError = 'Branch campuses cannot create sub-branches under the 2-level hierarchy policy.';
         return prev;
       }
-
-      parentName = parent.name;
-      const normalizedCode =
-        slugifySchoolCode(input.code || `${parent.code}-${input.name}`) ||
-        `branch-${Date.now()}`;
-
-      const newBranch: School = {
-        id: `br-${Date.now()}`,
-        name: input.name.trim(),
-        code: normalizedCode,
-        city: input.city.trim(),
-        parentSchoolId: parent.id,
-        adminName: input.adminName.trim(),
-        adminEmail: normalizedEmail,
-        phone: input.phone.trim(),
-        trialStartsAt: parent.trialStartsAt,
-        trialEndsAt: parent.trialEndsAt,
-        subscriptionStatus: parent.subscriptionStatus,
-        planName: parent.planName,
-        billingCycle: parent.billingCycle,
-        isActive: true,
-        stats: {
-          studentsCount: 0,
-          staffCount: 0,
-          classesCount: 0,
-        },
-      };
-
-      // Branch creator/principal is strictly a SCHOOL_ADMIN account, NOT an HR employee.
-      const branchAdminAccount: AuthAccount = {
-        id: `usr-br-${Date.now()}`,
-        name: newBranch.adminName,
-        email: normalizedEmail,
-        password: branchPassword,
-        role: 'SCHOOL_ADMIN',
-        schoolId: newBranch.id,
-        demoLabel: `${newBranch.name} Principal`,
-        demoDescription: `Branch Principal · Level 2 Branch of ${parent.name}`,
-      };
-
-      createdBranch = newBranch;
+      const liveAllowance = getSchoolBranchAllowance(liveParent, prev.plans, prev.schools);
+      if (!liveAllowance.allowed) {
+        blockedError =
+          liveAllowance.errorMessage || 'Branch creation requires the Premium Multi-Branch plan.';
+        return prev;
+      }
       return {
         ...prev,
         schools: [...prev.schools, newBranch],
@@ -2356,16 +2408,24 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
-    if (createdBranch) {
+    if (blockedError) {
       setToast({
         id: `toast-${Date.now()}`,
-        title: `Branch "${input.name.trim()}" created under ${parentName}`,
-        description: `Branch Principal login provisioned: ${normalizedEmail} / ${branchPassword}. Starts fresh with 0 staff and 0 students.`,
-        variant: 'success',
+        title: 'Upgrade required to add branches',
+        description: blockedError,
+        variant: 'warning',
       });
+      return { ok: false, error: blockedError };
     }
 
-    return createdBranch;
+    setToast({
+      id: `toast-${Date.now()}`,
+      title: `Branch "${input.name.trim()}" created under ${parent.name}`,
+      description: `Branch Principal login provisioned: ${normalizedEmail} / ${branchPassword}. Starts fresh with 0 staff and 0 students.`,
+      variant: 'success',
+    });
+
+    return { ok: true, branch: newBranch };
   }, []);
 
   const toggleSchoolActiveStatus = useCallback((schoolId: string) => {
@@ -2615,7 +2675,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         : Math.max(1, Math.round(input.maxBranches))
       : 0;
 
-    return {
+    return normalizePlanBranchLimits({
       id,
       code:
         input.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-') ||
@@ -2639,12 +2699,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         ? 'Multi-Branch Enabled (Unlimited Branches)'
         : `Multi-Branch Enabled (Up to ${formatNumber(maxBranches)} Branches)`,
       multiBranchEnabled: input.multiBranchEnabled,
+      allowBranches: input.multiBranchEnabled,
       fullWebsiteAccess: input.fullWebsiteAccess,
       isActive: input.isActive,
       recommended: input.recommended,
       includedModules: Array.from(new Set(input.includedModules)),
       features: input.features.map((f) => f.trim()).filter(Boolean),
-    };
+    });
   };
 
   const createPlan = useCallback(

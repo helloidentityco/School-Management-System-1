@@ -336,6 +336,8 @@ export interface SubscriptionPlan {
   maxStaffLabel: string;
   branchAllowanceLabel: string;
   multiBranchEnabled: boolean;
+  /** Explicit alias kept in sync with multiBranchEnabled for strict plan checks. */
+  allowBranches?: boolean;
   fullWebsiteAccess: boolean;
   isActive: boolean;
   recommended?: boolean;
@@ -378,6 +380,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     maxStaffLabel: 'Up to 40',
     branchAllowanceLabel: 'Single Campus Only — 0 Branches',
     multiBranchEnabled: false,
+    allowBranches: false,
     fullWebsiteAccess: false,
     isActive: true,
     includedModules: [
@@ -412,6 +415,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     maxStaffLabel: 'Up to 150',
     branchAllowanceLabel: 'Single Campus Only — 0 Branches',
     multiBranchEnabled: false,
+    allowBranches: false,
     fullWebsiteAccess: false,
     isActive: true,
     recommended: true,
@@ -449,6 +453,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     maxStaffLabel: 'Unlimited',
     branchAllowanceLabel: 'Multi-Branch Enabled (Unlimited Level 2)',
     multiBranchEnabled: true,
+    allowBranches: true,
     fullWebsiteAccess: true,
     isActive: true,
     includedModules: [
@@ -595,6 +600,199 @@ export function getChildBranches(schools: School[], mainSchoolId: string): Schoo
 export function getParentSchool(schools: School[], school: School | null | undefined): School | null {
   if (!school || !school.parentSchoolId) return null;
   return schools.find((s) => s.id === school.parentSchoolId) ?? null;
+}
+
+export type BranchCreationResult =
+  | { ok: true; branch: School }
+  | { ok: false; error: string };
+
+export interface SchoolBranchAllowance {
+  allowed: boolean;
+  allowBranches: boolean;
+  maxBranches: number | null;
+  currentBranchCount: number;
+  remainingBranches: number | null;
+  planName: string;
+  statusLabel: string;
+  reason?: 'NOT_MAIN_SCHOOL' | 'PLAN_DISALLOWS_BRANCHES' | 'LIMIT_REACHED';
+  errorMessage?: string;
+}
+
+/**
+ * Single Campus and Growth Campus plans strictly allow 0 branches,
+ * regardless of any stale persisted localStorage flags.
+ */
+export function isRestrictedZeroBranchPlan(
+  plan?: Pick<SubscriptionPlan, 'id' | 'code' | 'name'> | null,
+  school?: Pick<School, 'planId' | 'planName'> | null
+): boolean {
+  const planId = (plan?.id ?? '').trim().toLowerCase();
+  const planCode = (plan?.code ?? '').trim().toUpperCase();
+  const planName = (plan?.name ?? '').trim().toLowerCase();
+  const schoolPlanId = (school?.planId ?? '').trim().toLowerCase();
+  const schoolPlanName = (school?.planName ?? '').trim().toLowerCase();
+
+  if (planId === 'starter' || planId === 'growth') return true;
+  if (planCode === 'SINGLE-CAMPUS' || planCode === 'GROWTH-CAMPUS') return true;
+  if (
+    planName.includes('single campus') ||
+    planName.includes('growth campus') ||
+    planName === 'starter'
+  ) {
+    return true;
+  }
+
+  if (!plan) {
+    if (schoolPlanId === 'starter' || schoolPlanId === 'growth') return true;
+    if (
+      schoolPlanName.includes('single campus') ||
+      schoolPlanName.includes('growth campus') ||
+      schoolPlanName.includes('single') ||
+      schoolPlanName.includes('growth') ||
+      schoolPlanName.includes('starter')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Normalizes a SubscriptionPlan so Single Campus and Growth Campus always
+ * enforce maxBranches = 0, multiBranchEnabled = false, and allowBranches = false.
+ */
+export function normalizePlanBranchLimits(plan: SubscriptionPlan): SubscriptionPlan {
+  const forceZero = isRestrictedZeroBranchPlan(plan);
+  const rawAllows =
+    typeof plan.allowBranches === 'boolean'
+      ? plan.multiBranchEnabled && plan.allowBranches
+      : plan.multiBranchEnabled;
+
+  const isUnlimited = plan.maxBranches === null || (typeof plan.maxBranches === 'number' && plan.maxBranches < 0);
+  const hasPositiveCap = typeof plan.maxBranches === 'number' && plan.maxBranches > 0;
+  const allowBranches = !forceZero && rawAllows && (isUnlimited || hasPositiveCap);
+
+  if (!allowBranches) {
+    return {
+      ...plan,
+      maxBranches: 0,
+      multiBranchEnabled: false,
+      allowBranches: false,
+      branchAllowanceLabel: 'Single Campus Only — 0 Branches',
+      includedModules: Array.isArray(plan.includedModules)
+        ? plan.includedModules.filter((m) => m !== 'branches')
+        : [],
+    };
+  }
+
+  if (isUnlimited) {
+    return {
+      ...plan,
+      maxBranches: null,
+      multiBranchEnabled: true,
+      allowBranches: true,
+      branchAllowanceLabel:
+        plan.branchAllowanceLabel && !/0\s*branch/i.test(plan.branchAllowanceLabel)
+          ? plan.branchAllowanceLabel
+          : 'Multi-Branch Enabled (Unlimited Level 2)',
+    };
+  }
+
+  const normalizedCap = Math.max(1, Math.round(plan.maxBranches as number));
+  return {
+    ...plan,
+    maxBranches: normalizedCap,
+    multiBranchEnabled: true,
+    allowBranches: true,
+    branchAllowanceLabel: `Multi-Branch Enabled (Up to ${formatNumber(normalizedCap)} Branches)`,
+  };
+}
+
+/**
+ * Evaluates whether a Level 1 Main School is permitted to create another Level 2 branch
+ * under its active subscription plan.
+ */
+export function getSchoolBranchAllowance(
+  school: School | null | undefined,
+  plans: SubscriptionPlan[],
+  schools: School[]
+): SchoolBranchAllowance {
+  if (!school || !canCreateBranch(school)) {
+    return {
+      allowed: false,
+      allowBranches: false,
+      maxBranches: 0,
+      currentBranchCount: 0,
+      remainingBranches: 0,
+      planName: school?.planName ?? 'Unknown Plan',
+      statusLabel: '0 branches allowed',
+      reason: 'NOT_MAIN_SCHOOL',
+      errorMessage: 'Branch campuses cannot create sub-branches under the 2-level hierarchy policy.',
+    };
+  }
+
+  const currentBranchCount = getChildBranches(schools, school.id).length;
+  const matchedRaw = resolveSchoolPlan(school, plans);
+  const matched = matchedRaw ? normalizePlanBranchLimits(matchedRaw) : undefined;
+  const planName = matched?.name ?? school.planName ?? 'Current Plan';
+
+  if (
+    !matched ||
+    isRestrictedZeroBranchPlan(matched, school) ||
+    !matched.allowBranches ||
+    !matched.multiBranchEnabled ||
+    matched.maxBranches === 0
+  ) {
+    return {
+      allowed: false,
+      allowBranches: false,
+      maxBranches: 0,
+      currentBranchCount,
+      remainingBranches: 0,
+      planName,
+      statusLabel: '0 branches allowed',
+      reason: 'PLAN_DISALLOWS_BRANCHES',
+      errorMessage: 'Branch creation requires the Premium Multi-Branch plan.',
+    };
+  }
+
+  if (matched.maxBranches !== null && matched.maxBranches > 0) {
+    const remainingBranches = Math.max(0, matched.maxBranches - currentBranchCount);
+    if (remainingBranches <= 0) {
+      return {
+        allowed: false,
+        allowBranches: true,
+        maxBranches: matched.maxBranches,
+        currentBranchCount,
+        remainingBranches: 0,
+        planName,
+        statusLabel: `Branch limit reached (${currentBranchCount}/${formatNumber(matched.maxBranches)})`,
+        reason: 'LIMIT_REACHED',
+        errorMessage: `Branch limit reached (${formatNumber(matched.maxBranches)} max on ${planName}). Upgrade to Premium Multi-Branch to add more branches.`,
+      };
+    }
+
+    return {
+      allowed: true,
+      allowBranches: true,
+      maxBranches: matched.maxBranches,
+      currentBranchCount,
+      remainingBranches,
+      planName,
+      statusLabel: `Branches allowed (${currentBranchCount}/${formatNumber(matched.maxBranches)})`,
+    };
+  }
+
+  return {
+    allowed: true,
+    allowBranches: true,
+    maxBranches: null,
+    currentBranchCount,
+    remainingBranches: null,
+    planName,
+    statusLabel: 'Branches allowed (Unlimited)',
+  };
 }
 
 export function formatNumber(value: number): string {

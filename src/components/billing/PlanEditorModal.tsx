@@ -19,6 +19,7 @@ import {
   PlatformModuleId,
   SubscriptionPlan,
   formatPKR,
+  isRestrictedZeroBranchPlan,
 } from '../../lib/types';
 
 interface PlanEditorModalProps {
@@ -92,6 +93,7 @@ function createInitialForm(plan: SubscriptionPlan | null): {
     };
   }
 
+  const isLockedZero = isRestrictedZeroBranchPlan(plan);
   return {
     name: plan.name,
     code: plan.code,
@@ -101,13 +103,13 @@ function createInitialForm(plan: SubscriptionPlan | null): {
     trialDays: String(plan.trialDays),
     isActive: plan.isActive,
     recommended: Boolean(plan.recommended),
-    multiBranchEnabled: plan.multiBranchEnabled,
+    multiBranchEnabled: isLockedZero ? false : plan.multiBranchEnabled,
     fullWebsiteAccess: plan.fullWebsiteAccess,
     studentsUnlimited: plan.maxStudents === null,
     maxStudents: plan.maxStudents === null ? '1500' : String(plan.maxStudents),
     staffUnlimited: plan.maxStaff === null,
     maxStaff: plan.maxStaff === null ? '100' : String(plan.maxStaff),
-    branchesUnlimited: plan.multiBranchEnabled && plan.maxBranches === null,
+    branchesUnlimited: !isLockedZero && plan.multiBranchEnabled && plan.maxBranches === null,
     maxBranches:
       plan.maxBranches === null || plan.maxBranches === 0
         ? '5'
@@ -157,7 +159,14 @@ export function PlanEditorModal({
   const parsedPrice = Math.max(0, Math.round(Number(form.monthlyPrice) || 0));
   const yearlyEstimate = Math.round(parsedPrice * 0.8);
 
+  const isBranchLockedForPlan = isRestrictedZeroBranchPlan({
+    id: plan?.id ?? '',
+    code: form.code,
+    name: form.name,
+  });
+
   const toggleModule = (moduleId: PlatformModuleId) => {
+    if (moduleId === 'branches' && isBranchLockedForPlan) return;
     setForm((prev) => {
       const exists = prev.includedModules.includes(moduleId);
       const nextModules = exists
@@ -175,6 +184,7 @@ export function PlanEditorModal({
   };
 
   const handleToggleMultiBranch = (next: boolean) => {
+    if (isBranchLockedForPlan) return;
     setForm((prev) => {
       const withOrWithoutBranches = next
         ? Array.from(new Set<PlatformModuleId>([...prev.includedModules, 'branches']))
@@ -250,7 +260,8 @@ export function PlanEditorModal({
     const maxStaff = form.staffUnlimited
       ? null
       : Math.max(1, Math.round(Number(form.maxStaff) || 0));
-    const maxBranches = !form.multiBranchEnabled
+    const effectiveMultiBranch = !isBranchLockedForPlan && form.multiBranchEnabled;
+    const maxBranches = !effectiveMultiBranch
       ? 0
       : form.branchesUnlimited
       ? null
@@ -271,7 +282,7 @@ export function PlanEditorModal({
       maxStudents,
       maxStaff,
       maxBranches,
-      multiBranchEnabled: form.multiBranchEnabled,
+      multiBranchEnabled: effectiveMultiBranch,
       fullWebsiteAccess: form.fullWebsiteAccess,
       isActive: form.isActive,
       recommended: form.recommended,
@@ -461,8 +472,13 @@ export function PlanEditorModal({
                 <ToggleTile
                   icon={GitBranch}
                   title="Multi-Branch Support"
-                  subtitle="Allow Main Schools to create Level 2 Branches"
-                  checked={form.multiBranchEnabled}
+                  subtitle={
+                    isBranchLockedForPlan
+                      ? 'Locked to 0 branches on Single & Growth Campus'
+                      : 'Allow Main Schools to create Level 2 Branches'
+                  }
+                  checked={!isBranchLockedForPlan && form.multiBranchEnabled}
+                  disabled={isBranchLockedForPlan}
                   onChange={handleToggleMultiBranch}
                 />
                 <ToggleTile
@@ -728,6 +744,7 @@ interface ToggleTileProps {
   title: string;
   subtitle: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }
 
@@ -736,14 +753,20 @@ function ToggleTile({
   title,
   subtitle,
   checked,
+  disabled = false,
   onChange,
 }: ToggleTileProps) {
   return (
     <button
       type="button"
-      onClick={() => onChange(!checked)}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onChange(!checked);
+      }}
       className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
-        checked
+        disabled
+          ? 'cursor-not-allowed border-[#D4D8E8] bg-slate-50 opacity-75'
+          : checked
           ? 'border-[#0023BC]/40 bg-[#EEF2FF]'
           : 'border-[#D4D8E8] bg-white hover:bg-[#F4F6FC]'
       }`}

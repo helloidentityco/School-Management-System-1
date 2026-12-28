@@ -34,6 +34,7 @@ import {
   getChildBranches,
   getEffectiveMonthlyFee,
   getParentSchool,
+  getSchoolBranchAllowance,
   getTrialDaysRemaining,
   resolveSchoolPlan,
 } from '../lib/types';
@@ -619,6 +620,7 @@ function SuperAdminSchoolsConsole() {
                   const mainTrialDays = getTrialDaysRemaining(main.trialEndsAt);
                   const mainResolvedPlan = resolveSchoolPlan(main, plans);
                   const mainFee = getEffectiveMonthlyFee(main, plans);
+                  const branchAllowance = getSchoolBranchAllowance(main, plans, schools);
 
                   return (
                     <Fragment key={main.id}>
@@ -664,6 +666,16 @@ function SuperAdminSchoolsConsole() {
                             {main.billingCycle === 'yearly' ? 'Yearly billing' : 'Monthly billing'}
                             {typeof main.customMonthlyFee === 'number' ? ' · Custom Fee' : ''}
                           </p>
+                          <span
+                            className={`mt-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset whitespace-nowrap ${
+                              branchAllowance.allowBranches
+                                ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+                                : 'bg-slate-100 text-slate-600 ring-slate-200/80'
+                            }`}
+                          >
+                            {!branchAllowance.allowBranches && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                            <span>{branchAllowance.statusLabel}</span>
+                          </span>
                         </td>
 
                         <td className="px-4 py-4">
@@ -692,16 +704,31 @@ function SuperAdminSchoolsConsole() {
 
                         <td className="py-4 pl-4 pr-5 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            {/* STRICT 2-LEVEL RULE: + Add Branch ONLY rendered on Level 1 Main Schools */}
+                            {/* STRICT 2-LEVEL + PLAN LIMIT RULE: + Add Branch ONLY enabled for eligible Level 1 Main Schools */}
                             {canCreateBranch(main) && (
-                              <button
-                                type="button"
-                                onClick={() => setBranchTargetSchool(main)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/80 px-2.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#E5EAFF] whitespace-nowrap"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                <span>Add Branch</span>
-                              </button>
+                              branchAllowance.allowed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setBranchTargetSchool(main)}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/80 px-2.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#E5EAFF] whitespace-nowrap"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  <span>Add Branch</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  title={
+                                    branchAllowance.errorMessage ||
+                                    '0 Branches Included · Upgrade to Premium Multi-Branch'
+                                  }
+                                  className="inline-flex h-8 cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 text-xs font-semibold text-slate-400 whitespace-nowrap"
+                                >
+                                  <Lock className="h-3 w-3 shrink-0" />
+                                  <span>Add Branch</span>
+                                </button>
+                              )
                             )}
 
                             <button
@@ -895,7 +922,20 @@ function SuperAdminSchoolsConsole() {
               <div className="rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-3">
                 <dt className="text-slate-500">Subscription Plan</dt>
                 <dd className="mt-1 font-semibold text-[#000000]">{inspectSchool.planName}</dd>
-                <dd className="mt-0.5 text-[11px] text-slate-500">
+                {canCreateBranch(inspectSchool) && (
+                  <dd className="mt-1">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
+                        getSchoolBranchAllowance(inspectSchool, plans, schools).allowBranches
+                          ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+                          : 'bg-white text-slate-600 ring-slate-200/80'
+                      }`}
+                    >
+                      {getSchoolBranchAllowance(inspectSchool, plans, schools).statusLabel}
+                    </span>
+                  </dd>
+                )}
+                <dd className="mt-1 text-[11px] text-slate-500">
                   Trial window: {formatShortDate(inspectSchool.trialStartsAt)} →{' '}
                   {formatShortDate(inspectSchool.trialEndsAt)}
                 </dd>
@@ -963,6 +1003,8 @@ function SuperAdminSchoolsConsole() {
  * ========================================================================== */
 function SchoolAdminBranchesView() {
   const {
+    schools,
+    plans,
     activeSchool,
     parentSchool,
     activeBranches,
@@ -1025,6 +1067,8 @@ function SchoolAdminBranchesView() {
     );
   }
 
+  const branchAllowance = getSchoolBranchAllowance(activeSchool, plans, schools);
+
   const networkStudents =
     activeSchool.stats.studentsCount +
     activeBranches.reduce((sum, b) => sum + b.stats.studentsCount, 0);
@@ -1041,6 +1085,16 @@ function SchoolAdminBranchesView() {
             <p className="text-xs font-semibold text-[#0023BC]">Main School Branch Management</p>
             <CampusLevelBadge isMain />
             <SubscriptionBadge status={activeSchool.subscriptionStatus} />
+            <span
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset whitespace-nowrap ${
+                branchAllowance.allowBranches
+                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+                  : 'bg-amber-50 text-amber-800 ring-amber-200/80'
+              }`}
+            >
+              {!branchAllowance.allowBranches && <Lock className="h-3 w-3 shrink-0" />}
+              <span>{branchAllowance.statusLabel}</span>
+            </span>
           </div>
           <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-[#000000]">
             {activeSchool.name} · Branches
@@ -1050,15 +1104,62 @@ function SchoolAdminBranchesView() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setAddModalOpen(true)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap self-start sm:self-auto"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>Add Branch Campus</span>
-        </button>
+        {branchAllowance.allowed ? (
+          <button
+            type="button"
+            onClick={() => setAddModalOpen(true)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap self-start sm:self-auto"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add Branch Campus</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled
+            title={
+              branchAllowance.errorMessage ||
+              '0 Branches Included · Upgrade to Premium Multi-Branch'
+            }
+            className="inline-flex min-h-[40px] cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-4 text-xs font-semibold text-slate-400 whitespace-nowrap self-start sm:self-auto"
+          >
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            <span>Add Branch Campus</span>
+          </button>
+        )}
       </div>
+
+      {/* Plan Branch Limit Upgrade Prompt */}
+      {!branchAllowance.allowed && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+              <Lock className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-amber-950">
+                {branchAllowance.reason === 'PLAN_DISALLOWS_BRANCHES'
+                  ? '0 Branches Included · Upgrade to Premium Multi-Branch'
+                  : branchAllowance.statusLabel}
+              </p>
+              <p className="mt-0.5 text-xs text-amber-800">
+                {branchAllowance.planName} includes{' '}
+                {branchAllowance.maxBranches === 0
+                  ? '0 branches allowed'
+                  : `up to ${formatNumber(branchAllowance.maxBranches ?? 0)} branches`}
+                . {branchAllowance.errorMessage}
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/dashboard/subscription"
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
+          >
+            <CreditCard className="h-3.5 w-3.5" />
+            <span>Subscription Plans</span>
+          </Link>
+        </div>
+      )}
 
       {/* Main School Network KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1117,17 +1218,38 @@ function SchoolAdminBranchesView() {
               No branch campuses added yet
             </h3>
             <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
-              Add your first Level 2 Branch Campus under {activeSchool.name}. It will appear
-              indented in the Campus Switcher and inherit your active trial or subscription plan.
+              {branchAllowance.allowed
+                ? `Add your first Level 2 Branch Campus under ${activeSchool.name}. It will appear indented in the Campus Switcher and inherit your active subscription plan.`
+                : '0 Branches Included · Upgrade to Premium Multi-Branch to add Level 2 Branch Campuses under your Main School.'}
             </p>
-            <button
-              type="button"
-              onClick={() => setAddModalOpen(true)}
-              className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add First Branch</span>
-            </button>
+            {branchAllowance.allowed ? (
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(true)}
+                className="mt-5 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add First Branch</span>
+              </button>
+            ) : (
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex min-h-[40px] cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-4 text-xs font-semibold text-slate-400"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Add First Branch</span>
+                </button>
+                <Link
+                  to="/dashboard/subscription"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91]"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  <span>Upgrade to Premium Multi-Branch</span>
+                </Link>
+              </div>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto overscroll-x-contain">

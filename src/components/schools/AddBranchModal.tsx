@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, GitBranch, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, CreditCard, GitBranch, Lock, X } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import {
   DEFAULT_DEMO_PASSWORD,
   School,
   canCreateBranch,
+  getSchoolBranchAllowance,
   slugifySchoolCode,
 } from '../../lib/types';
 
@@ -28,7 +30,7 @@ type BranchFormErrors = Partial<Record<keyof BranchFormState, string>>;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
-  const { schools, addBranchSchool } = useTenant();
+  const { schools, plans, addBranchSchool } = useTenant();
 
   const [form, setForm] = useState<BranchFormState>({
     name: '',
@@ -41,6 +43,7 @@ export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
   });
   const [slugTouched, setSlugTouched] = useState(false);
   const [errors, setErrors] = useState<BranchFormErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!parentSchool) return;
@@ -55,6 +58,7 @@ export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
     });
     setSlugTouched(false);
     setErrors({});
+    setSubmitError(null);
   }, [parentSchool]);
 
   useEffect(() => {
@@ -68,6 +72,88 @@ export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
 
   // Strict 2-level guard: never render modal if target is not a Level 1 Main School
   if (!parentSchool || !canCreateBranch(parentSchool)) return null;
+
+  const branchAllowance = getSchoolBranchAllowance(parentSchool, plans, schools);
+
+  if (!branchAllowance.allowed) {
+    const isPlanBlocked = branchAllowance.reason === 'PLAN_DISALLOWS_BRANCHES';
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-branch-locked-title"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      >
+        <div
+          className="fixed inset-0 bg-[#000000]/50 backdrop-blur-[1px]"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+        <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl">
+          <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+                <Lock className="h-4 w-4" />
+              </div>
+              <div>
+                <h2
+                  id="add-branch-locked-title"
+                  className="font-display text-base font-bold text-[#000000]"
+                >
+                  {isPlanBlocked
+                    ? '0 Branches Included · Upgrade Required'
+                    : 'Branch Limit Reached'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {parentSchool.name} · {branchAllowance.planName}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#000000]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="space-y-4 px-6 py-5">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900">
+              <p className="font-semibold">
+                {isPlanBlocked
+                  ? '0 Branches Included · Upgrade to Premium Multi-Branch'
+                  : branchAllowance.statusLabel}
+              </p>
+              <p className="mt-1 leading-relaxed text-amber-800">
+                {branchAllowance.errorMessage ||
+                  'Branch creation requires the Premium Multi-Branch plan.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex min-h-[40px] items-center rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+              <Link
+                to="/dashboard/subscription"
+                onClick={onClose}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91]"
+              >
+                <CreditCard className="h-3.5 w-3.5" />
+                <span>Upgrade to Premium Multi-Branch</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const prefix = parentSchool.code.split('-').slice(0, 2).join('-');
 
@@ -147,7 +233,8 @@ export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
       return;
     }
 
-    const created = addBranchSchool({
+    setSubmitError(null);
+    const result = addBranchSchool({
       parentSchoolId: parentSchool.id,
       name: form.name.trim(),
       code: slugifySchoolCode(form.code),
@@ -158,8 +245,10 @@ export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
       adminPassword: form.adminPassword.trim(),
     });
 
-    if (created) {
+    if (result.ok) {
       onClose();
+    } else {
+      setSubmitError(result.error);
     }
   };
 
@@ -207,6 +296,12 @@ export function AddBranchModal({ parentSchool, onClose }: AddBranchModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4 px-6 py-5">
+          {submitError && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
           <div className="rounded-lg bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
             This branch inherits <span className="font-semibold text-[#000000]">{parentSchool.planName}</span>{' '}
             and sets <code className="font-mono text-[#001B91]">parentSchoolId = &quot;{parentSchool.id}&quot;</code>.
