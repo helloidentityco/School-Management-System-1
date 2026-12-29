@@ -38,10 +38,9 @@ export function OnboardingNextStepBar() {
     Map<string, { stepWasComplete: boolean; allWereComplete: boolean }>
   >(new Map());
 
-  // Sync prefs when school changes or GettingStartedGuide updates localStorage
+  // Sync prefs when GettingStartedGuide updates localStorage or another tab writes
   useEffect(() => {
     const sync = () => setPrefsBySchool(readOnboardingPrefs());
-    sync();
     window.addEventListener(ONBOARDING_PREFS_EVENT, sync);
     window.addEventListener('storage', sync);
     return () => {

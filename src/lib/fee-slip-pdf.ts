@@ -243,7 +243,7 @@ function renderSingleCopy(
 
   // School name & brand subtitle
   c.setFillRgb(0.722, 0.941, 0.059);
-  c.drawText('EDUCORE | IDENTITY', innerX, topY + 14, 'F2', 6.5);
+  c.drawText('IDENTITY', innerX, topY + 14, 'F2', 6.5);
   c.setFillRgb(1, 1, 1);
   c.drawText(
     truncateToWidth(slip.campusName, innerW - 72, 9.5, 'F2'),

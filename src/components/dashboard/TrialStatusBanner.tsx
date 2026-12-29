@@ -68,9 +68,9 @@ export function TrialStatusBanner({
   // so Super Admin never sees active school name, trial countdowns, "Left in Free Trial", or "Simulate Expiry".
   if (isSuperAdmin) {
     return (
-      <div className="print:hidden border-b border-[#D4D8E8] bg-[#EEF2FF] px-4 py-2 dark:border-[#253675] dark:bg-[#101C42] lg:px-6">
+      <div className="print:hidden border-b border-[#1E3A8A] bg-[#0B1E5B] px-4 py-2 lg:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[#0F172A] dark:text-white">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-white">
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#B8F00F] px-2.5 py-0.5 text-[11px] font-bold text-[#0F172A] whitespace-nowrap">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#0F172A]" />
               <span>Full A-to-Z Access</span>
@@ -80,7 +80,7 @@ export function TrialStatusBanner({
           <div className="flex shrink-0 items-center gap-2">
             <Link
               to="/dashboard/billing"
-              className="inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001882] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:bg-[#0023BC] dark:text-white dark:hover:bg-[#001882] whitespace-nowrap"
+              className="inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white ring-1 ring-inset ring-white/20 shadow-xs transition-colors hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F]/60 whitespace-nowrap"
             >
               <CreditCard className="h-3.5 w-3.5 shrink-0 text-white" />
               <span>Subscription Plans</span>

@@ -24,17 +24,20 @@ import {
   formatGeolocationErrorMessage,
   isGeofenceConfigured,
 } from '../../lib/geofence-utils';
+import { isDriverStaffRecord } from '../../lib/types';
 
 /**
- * Mobile-friendly GPS geofenced self-attendance card strictly for school employees
+ * Mobile-friendly self-attendance card for school employees
  * (teachers/staff linked to `currentStaffMember` inside `activeSchool.id`).
- * Transport / School Van Drivers and `STUDENT_PARENT` roles are never rendered or eligible.
+ * HR-created Driver accounts are strictly exempt from Campus GPS geofencing.
+ * `STUDENT_PARENT` and `SUPER_ADMIN` roles are never rendered or eligible.
  */
 export function MobileSelfAttendanceCard() {
   const {
     activeRole,
     activeSchool,
     currentStaffMember,
+    isDriverSession,
     activeEmployeeAttendance,
     recordSelfGpsAttendance,
   } = useTenant();
@@ -111,6 +114,7 @@ export function MobileSelfAttendanceCard() {
     );
   }
 
+  const isDriver = isDriverSession || isDriverStaffRecord(currentStaffMember);
   const geofence = activeSchool.attendanceGeofence;
   const configured = isGeofenceConfigured(geofence);
   const enabled = Boolean(geofence?.enabled && configured);
@@ -127,11 +131,32 @@ export function MobileSelfAttendanceCard() {
       )
     : null;
 
-  const canCheckIn = enabled && !todayRecord?.checkInTime && busyAction === null;
-  const canCheckOut = enabled && !todayRecord?.checkOutTime && busyAction === null;
+  const canCheckIn = (isDriver || enabled) && !todayRecord?.checkInTime && busyAction === null;
+  const canCheckOut = (isDriver || enabled) && !todayRecord?.checkOutTime && busyAction === null;
 
   const handleGpsAction = (action: 'CHECK_IN' | 'CHECK_OUT') => {
     setFeedback(null);
+
+    if (isDriver) {
+      setBusyAction(action);
+      const res = recordSelfGpsAttendance({ action });
+      if (res.ok) {
+        setFeedback({
+          type: 'success',
+          message:
+            action === 'CHECK_IN'
+              ? `Checked in (${res.status}) at ${formatTime12PKT(res.timePKT)} PKT · Driver GPS-Exempt.`
+              : `Checked out at ${formatTime12PKT(res.timePKT)} PKT · Driver GPS-Exempt.`,
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          message: res.error || 'Could not record Driver attendance.',
+        });
+      }
+      setBusyAction(null);
+      return;
+    }
 
     if (!configured || !enabled) {
       setFeedback({
@@ -206,22 +231,28 @@ export function MobileSelfAttendanceCard() {
           </div>
           <div>
             <h2 className="font-display text-sm font-bold text-[#000000]">
-              Mobile Self-Attendance (GPS)
+              {isDriver ? 'Driver Self-Attendance' : 'Mobile Self-Attendance (GPS)'}
             </h2>
             <p className="text-[11px] text-slate-500">
               {activeSchool.name}
-              {geofence?.label ? ` · ${geofence.label}` : ''}
+              {!isDriver && geofence?.label ? ` · ${geofence.label}` : ''}
             </p>
           </div>
         </div>
         <span
           className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold whitespace-nowrap ${
-            enabled
+            isDriver
+              ? 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200'
+              : enabled
               ? 'bg-[#B8F00F] text-[#000000]'
               : 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200'
           }`}
         >
-          {enabled ? `GPS · ${radiusMeters}m` : 'Campus GPS Not Configured'}
+          {isDriver
+            ? 'Driver · GPS Exempt'
+            : enabled
+            ? `GPS · ${radiusMeters}m`
+            : 'Campus GPS Not Configured'}
         </span>
       </div>
 
@@ -286,12 +317,16 @@ export function MobileSelfAttendanceCard() {
               ? `Worked: ${liveDuration}${todayRecord?.checkOutTime ? '' : ' (live)'}`
               : `Date: ${todayPKT} (PKT)`}
           </span>
-          {todayRecord?.source === 'MOBILE_GPS' &&
+          {isDriver || (todayRecord?.remarks && /gps exempt/i.test(todayRecord.remarks)) ? (
+            <span className="font-bold text-emerald-700">GPS Exempt</span>
+          ) : (
+            todayRecord?.source === 'MOBILE_GPS' &&
             todayRecord.distanceMeters !== undefined && (
               <span className="font-bold text-[#0023BC]">
                 Verified · {todayRecord.distanceMeters}m
               </span>
-            )}
+            )
+          )}
         </div>
       </div>
 
@@ -312,7 +347,11 @@ export function MobileSelfAttendanceCard() {
             {todayRecord?.checkInTime
               ? 'Checked In'
               : busyAction === 'CHECK_IN'
-              ? 'Verifying GPS…'
+              ? isDriver
+                ? 'Saving Check-In…'
+                : 'Verifying GPS…'
+              : isDriver
+              ? 'Check In (GPS Exempt)'
               : 'Check In (GPS)'}
           </span>
         </button>
@@ -334,7 +373,11 @@ export function MobileSelfAttendanceCard() {
               : todayRecord?.checkOutTime
               ? 'Checked Out'
               : busyAction === 'CHECK_OUT'
-              ? 'Verifying GPS…'
+              ? isDriver
+                ? 'Saving Check-Out…'
+                : 'Verifying GPS…'
+              : isDriver
+              ? 'Check Out (GPS Exempt)'
               : 'Check Out (GPS)'}
           </span>
         </button>
@@ -359,8 +402,8 @@ export function MobileSelfAttendanceCard() {
         </div>
       )}
 
-      {/* Subtle hint when disabled/unconfigured */}
-      {!feedback && !enabled && (
+      {/* Subtle hint when disabled/unconfigured (non-Driver only) */}
+      {!feedback && !isDriver && !enabled && (
         <p className="mt-2.5 text-[11px] text-slate-500">
           {!configured
             ? 'Campus GPS coordinates have not been set by your School Admin yet.'

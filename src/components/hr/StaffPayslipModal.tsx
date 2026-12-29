@@ -347,74 +347,79 @@ export function StaffPayslipModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 flex max-h-[90dvh] w-[95vw] sm:w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-[#F4F6FC] shadow-2xl">
+      <div className="relative z-10 flex max-h-[92dvh] w-full max-w-[calc(100vw-1rem)] sm:max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4D8E8] bg-[#F4F6FC] shadow-2xl">
         {/* Top Modal Action Bar */}
-        <div className="no-print flex shrink-0 flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-[#D4D8E8] bg-white px-4 sm:px-5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
-              <Users className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id="staff-payslip-modal-title"
-                  className="truncate font-display text-sm font-bold text-[#000000]"
-                >
-                  Staff Monthly Payslip · {staff.name}
-                </h2>
-                <span className="inline-flex items-center gap-1 rounded bg-[#000000] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  <Lock className="h-2.5 w-2.5 text-[#B8F00F]" />
-                  <span>Principal-Only</span>
-                </span>
+        <div className="no-print flex shrink-0 flex-col gap-2.5 border-b border-[#D4D8E8] bg-white px-3.5 sm:px-5 py-3">
+          {/* Row 1: Title + Pinned Top-Right Close Button */}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0023BC] text-[#B8F00F]">
+                <Users className="h-4 w-4" />
               </div>
-              <p className="truncate text-[11px] text-slate-500">
-                {staff.roleTitle} · {staff.department} · {payMonth}
-              </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h2
+                    id="staff-payslip-modal-title"
+                    className="truncate font-display text-sm font-bold text-[#000000]"
+                  >
+                    Staff Monthly Payslip · {staff.name}
+                  </h2>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[#000000] px-1.5 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
+                    <Lock className="h-2.5 w-2.5 text-[#B8F00F]" />
+                    <span>Principal-Only</span>
+                  </span>
+                </div>
+                <p className="truncate text-[11px] text-slate-500">
+                  {staff.roleTitle} · {staff.department} · {payMonth}
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close staff payslip preview"
+              className="inline-flex min-h-[40px] min-w-[40px] sm:h-9 sm:w-9 sm:min-h-[36px] sm:min-w-[36px] shrink-0 items-center justify-center rounded-lg border border-[#D4D8E8] bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#000000]"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {/* Row 2: Responsive Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={triggerPrint}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-bold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-bold text-white transition-colors hover:bg-[#001B91] whitespace-nowrap"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <Printer className="h-3.5 w-3.5 shrink-0" />
               <span>Print Payslip</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#B8F00F] px-3 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
               <span>Download PDF</span>
             </button>
             <button
               type="button"
               onClick={handlePrintMonthlyReport}
               title="Print Complete Monthly Employee Report in A4 portrait"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-white px-2.5 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#EEF2FF] whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-white px-2.5 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#EEF2FF] whitespace-nowrap"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <Printer className="h-3.5 w-3.5 shrink-0" />
               <span>Print A4</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadMonthlyReport}
               title="Download Complete Monthly Employee Report PDF (A4)"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0023BC]/30 bg-[#EEF2FF] px-2.5 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[#0023BC]/30 bg-[#EEF2FF] px-2.5 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
               <span>A4 Report</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close staff payslip preview"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#D4D8E8] bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#000000]"
-            >
-              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -768,7 +773,7 @@ export function StaffPayslipModal({
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold tracking-wider text-[#B8F00F]">
-                    EDUCORE OFFICIAL STAFF SALARY SLIP
+                    IDENTITY OFFICIAL STAFF SALARY SLIP
                   </p>
                   <h3 className="mt-1 font-display text-xl font-bold tracking-tight text-white">
                     {activeSchool.name}

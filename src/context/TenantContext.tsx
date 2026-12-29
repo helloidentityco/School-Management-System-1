@@ -167,6 +167,7 @@ import {
   getTodayIsoDate,
   getUserDisplayRoleLabel as resolveDisplayRoleFromTypes,
   isAdminRole,
+  isDriverStaffRecord,
   isEligibleForDriverPayslip,
   isPrincipalOwnerStaffRecord,
   isProtectedStaffRole,
@@ -305,9 +306,9 @@ interface EmployeeAttendanceEntryInput {
 
 export interface RecordSelfGpsAttendanceInput {
   action: 'CHECK_IN' | 'CHECK_OUT';
-  latitude: number;
-  longitude: number;
-  accuracyMeters: number | null | undefined;
+  latitude?: number;
+  longitude?: number;
+  accuracyMeters?: number | null | undefined;
 }
 
 export interface RecordSelfGpsAttendanceResult {
@@ -315,6 +316,7 @@ export interface RecordSelfGpsAttendanceResult {
   error?: string;
   reason?: GeofenceFailureReason | 'UNAUTHORIZED' | 'ALREADY_RECORDED';
   distanceMeters?: number;
+  gpsExempt?: boolean;
   timePKT?: string;
   status?: EmployeeAttendanceStatus;
   date?: string;
@@ -342,6 +344,7 @@ interface TenantContextValue {
   authAccounts: AuthAccount[];
   associateAdmins: AssociateAdminRecord[];
   isSuperAdminSession: boolean;
+  isDriverSession: boolean;
   isAssociateAccountDeactivated: boolean;
   hasPermission: (moduleKey: AssociatePermissionKey) => boolean;
   isImpersonating: boolean;
@@ -1233,6 +1236,15 @@ function loadInitialState(): PersistedTenantState {
             )
           : null;
 
+      if (lowerEmail === 'superadmin@educore.io') {
+        migratedAccountsMap.set('superadmin@identity.pk', {
+          ...acc,
+          email: 'superadmin@identity.pk',
+          role: 'SUPER_ADMIN',
+        });
+        continue;
+      }
+
       migratedAccountsMap.set(lowerEmail, {
         ...acc,
         role: migratedRole,
@@ -1341,8 +1353,14 @@ function loadInitialState(): PersistedTenantState {
 
     const currentUserWithStudent: AuthUser | null =
       currentUserMigratedRole &&
-      (currentUserMigratedRole.email.toLowerCase() === 'parent@alhuda.edu.pk' ||
-        currentUserMigratedRole.email.toLowerCase() === 'student@alhuda.edu.pk')
+      currentUserMigratedRole.email.toLowerCase() === 'superadmin@educore.io'
+        ? {
+            ...currentUserMigratedRole,
+            email: 'superadmin@identity.pk',
+          }
+        : currentUserMigratedRole &&
+          (currentUserMigratedRole.email.toLowerCase() === 'parent@alhuda.edu.pk' ||
+            currentUserMigratedRole.email.toLowerCase() === 'student@alhuda.edu.pk')
         ? {
             ...currentUserMigratedRole,
             id: 'usr-stu-zainab',
@@ -2000,6 +2018,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const resolvedEmail =
         normalizedEmail === 'parent@alhuda.edu.pk' || normalizedEmail === 'student@alhuda.edu.pk'
           ? 'zainab@alhuda.edu.pk'
+          : normalizedEmail === 'superadmin@educore.io'
+          ? 'superadmin@identity.pk'
           : normalizedEmail;
       const account = state.authAccounts.find(
         (acc) => acc.email.toLowerCase() === resolvedEmail
@@ -8082,15 +8102,28 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     });
   }, [currentStaffMember, state.activeRole, state.staffPayslips, activeSchool.id]);
 
+  const isDriverSession = useMemo<boolean>(() => {
+    if (
+      state.activeRole === 'SUPER_ADMIN' ||
+      state.activeRole === 'ASSOCIATE_ADMIN' ||
+      state.activeRole === 'SCHOOL_ADMIN' ||
+      state.activeRole === 'STAFF_ADMIN' ||
+      state.activeRole === 'STUDENT_PARENT'
+    ) {
+      return false;
+    }
+    return isDriverStaffRecord(currentStaffMember);
+  }, [state.activeRole, currentStaffMember]);
+
   // Strictly scoped to logged-in school employee (teacher/staff) inside activeSchool.id.
-  // Transport/Van Drivers live in `state.drivers` (never `staffMembers`), keeping them completely exempt.
+  // HR-created custom Driver accounts (`isDriverStaffRecord`) are 100% exempt from Campus GPS geofencing.
   const recordSelfGpsAttendance = useCallback(
     (input: RecordSelfGpsAttendanceInput): RecordSelfGpsAttendanceResult => {
       if (state.activeRole === 'STUDENT_PARENT' || !currentStaffMember) {
         return {
           ok: false,
           reason: 'UNAUTHORIZED',
-          error: 'Mobile GPS self-attendance is available only for linked school employees.',
+          error: 'Mobile self-attendance is available only for linked school employees.',
         };
       }
       if (currentStaffMember.schoolId !== activeSchool.id) {
@@ -8101,32 +8134,44 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const verification = verifyCampusGeofence(
-        input.latitude,
-        input.longitude,
-        input.accuracyMeters,
-        activeSchool.attendanceGeofence
-      );
+      const driverExempt = isDriverStaffRecord(currentStaffMember);
+      let verificationDistance: number | undefined;
+      let safeAccuracy: number | undefined;
+      let safeLat: number | undefined;
+      let safeLng: number | undefined;
 
-      if (!verification.allowed) {
-        return {
-          ok: false,
-          reason: verification.reason,
-          distanceMeters: verification.distanceMeters,
-          error: verification.message,
-        };
+      if (!driverExempt) {
+        const lat = typeof input.latitude === 'number' ? input.latitude : NaN;
+        const lng = typeof input.longitude === 'number' ? input.longitude : NaN;
+        const verification = verifyCampusGeofence(
+          lat,
+          lng,
+          input.accuracyMeters,
+          activeSchool.attendanceGeofence
+        );
+
+        if (!verification.allowed) {
+          return {
+            ok: false,
+            reason: verification.reason,
+            distanceMeters: verification.distanceMeters,
+            error: verification.message,
+          };
+        }
+
+        verificationDistance = verification.distanceMeters;
+        safeAccuracy =
+          typeof input.accuracyMeters === 'number' && Number.isFinite(input.accuracyMeters)
+            ? Math.max(0, Math.round(input.accuracyMeters))
+            : undefined;
+        safeLat = Number(lat.toFixed(6));
+        safeLng = Number(lng.toFixed(6));
       }
 
       const now = new Date();
       const todayPKT = getCurrentKarachiDateIso(now);
       const nowHHMM = getCurrentKarachiHHMM(now);
       const reconciledBase = reconcileAutoCheckOutAt5PM(state.employeeAttendance, now).records;
-      const safeAccuracy =
-        typeof input.accuracyMeters === 'number' && Number.isFinite(input.accuracyMeters)
-          ? Math.max(0, Math.round(input.accuracyMeters))
-          : undefined;
-      const safeLat = Number(input.latitude.toFixed(6));
-      const safeLng = Number(input.longitude.toFixed(6));
 
       const existing = reconciledBase.find(
         (rec) =>
@@ -8140,7 +8185,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           return {
             ok: false,
             reason: 'ALREADY_RECORDED',
-            distanceMeters: verification.distanceMeters,
+            distanceMeters: verificationDistance,
+            gpsExempt: driverExempt,
             timePKT: existing.checkInTime,
             status: existing.status,
             date: todayPKT,
@@ -8166,7 +8212,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           staffId: currentStaffMember.id,
           date: todayPKT,
           status: nextStatus,
-          remarks: existing?.remarks || `Mobile GPS Check-In (${verification.distanceMeters}m)`,
+          remarks:
+            existing?.remarks ||
+            (driverExempt
+              ? 'Driver Check-In (GPS Exempt)'
+              : `Mobile GPS Check-In (${verificationDistance ?? 0}m)`),
           checkInTime: nowHHMM,
           ...(existing?.checkOutTime ? { checkOutTime: existing.checkOutTime } : {}),
           ...(existing?.autoCheckedOut ? { autoCheckedOut: true } : {}),
@@ -8177,11 +8227,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           appliedShiftEndTime: shiftEnd,
           appliedGraceMinutes: graceMins,
           source: 'MOBILE_GPS',
-          locationVerified: true,
-          distanceMeters: verification.distanceMeters,
-          ...(safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
-          capturedLat: safeLat,
-          capturedLng: safeLng,
+          locationVerified: !driverExempt,
+          ...(!driverExempt && verificationDistance !== undefined
+            ? { distanceMeters: verificationDistance }
+            : {}),
+          ...(!driverExempt && safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
+          ...(!driverExempt && safeLat !== undefined ? { capturedLat: safeLat } : {}),
+          ...(!driverExempt && safeLng !== undefined ? { capturedLng: safeLng } : {}),
         };
 
         setState((prev) => {
@@ -8210,13 +8262,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         setToast({
           id: `toast-${Date.now()}`,
           title: `Checked in (${nextStatus})`,
-          description: `Verified on campus (${verification.distanceMeters}m) at ${formatTime12PKT(nowHHMM)} PKT.`,
+          description: driverExempt
+            ? `Driver GPS-exempt check-in recorded at ${formatTime12PKT(nowHHMM)} PKT.`
+            : `Verified on campus (${verificationDistance ?? 0}m) at ${formatTime12PKT(nowHHMM)} PKT.`,
           variant: 'success',
         });
 
         return {
           ok: true,
-          distanceMeters: verification.distanceMeters,
+          distanceMeters: verificationDistance,
+          gpsExempt: driverExempt,
           timePKT: nowHHMM,
           status: nextStatus,
           date: todayPKT,
@@ -8228,7 +8283,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         return {
           ok: false,
           reason: 'ALREADY_RECORDED',
-          distanceMeters: verification.distanceMeters,
+          distanceMeters: verificationDistance,
+          gpsExempt: driverExempt,
           timePKT: existing.checkOutTime,
           status: existing.status,
           date: todayPKT,
@@ -8256,7 +8312,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         date: todayPKT,
         status: preservedStatus,
         remarks:
-          existing?.remarks || `Mobile GPS Check-Out (${verification.distanceMeters}m)`,
+          existing?.remarks ||
+          (driverExempt
+            ? 'Driver Check-Out (GPS Exempt)'
+            : `Mobile GPS Check-Out (${verificationDistance ?? 0}m)`),
         ...(existing?.checkInTime ? { checkInTime: existing.checkInTime } : {}),
         checkOutTime: nowHHMM,
         checkoutSource: 'MOBILE_GPS',
@@ -8267,11 +8326,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         appliedShiftEndTime: shiftEnd,
         appliedGraceMinutes: graceMins,
         source: 'MOBILE_GPS',
-        locationVerified: true,
-        distanceMeters: verification.distanceMeters,
-        ...(safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
-        capturedLat: safeLat,
-        capturedLng: safeLng,
+        locationVerified: !driverExempt,
+        ...(!driverExempt && verificationDistance !== undefined
+          ? { distanceMeters: verificationDistance }
+          : {}),
+        ...(!driverExempt && safeAccuracy !== undefined ? { accuracyMeters: safeAccuracy } : {}),
+        ...(!driverExempt && safeLat !== undefined ? { capturedLat: safeLat } : {}),
+        ...(!driverExempt && safeLng !== undefined ? { capturedLng: safeLng } : {}),
       };
 
       setState((prev) => {
@@ -8294,14 +8355,17 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       setToast({
         id: `toast-${Date.now()}`,
-        title: 'Checked out (GPS Verified)',
-        description: `Recorded check-out at ${formatTime12PKT(nowHHMM)} PKT (${verification.distanceMeters}m from campus).`,
+        title: driverExempt ? 'Checked out (Driver GPS-Exempt)' : 'Checked out (GPS Verified)',
+        description: driverExempt
+          ? `Recorded GPS-exempt check-out at ${formatTime12PKT(nowHHMM)} PKT.`
+          : `Recorded check-out at ${formatTime12PKT(nowHHMM)} PKT (${verificationDistance ?? 0}m from campus).`,
         variant: 'success',
       });
 
       return {
         ok: true,
-        distanceMeters: verification.distanceMeters,
+        distanceMeters: verificationDistance,
+        gpsExempt: driverExempt,
         timePKT: nowHHMM,
         status: preservedStatus,
         date: todayPKT,
@@ -8316,27 +8380,29 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  const activeDrivers = useMemo(
-    () =>
-      getScopedDriversForRole({
-        role: state.activeRole,
-        schoolId: activeSchool.id,
-        drivers: state.drivers,
-        students: state.students,
-        teacher: currentStaffMember,
-        parentStudentId: currentStudent?.id ?? null,
-        parentRollNumber: activeChild?.rollNumber ?? null,
-      }),
-    [
-      state.activeRole,
-      activeSchool.id,
-      state.drivers,
-      state.students,
-      currentStaffMember,
-      currentStudent?.id,
-      activeChild?.rollNumber,
-    ]
-  );
+  const activeDrivers = useMemo(() => {
+    if (isDriverSession) {
+      return state.drivers.filter((d) => d.schoolId === activeSchool.id);
+    }
+    return getScopedDriversForRole({
+      role: state.activeRole,
+      schoolId: activeSchool.id,
+      drivers: state.drivers,
+      students: state.students,
+      teacher: currentStaffMember,
+      parentStudentId: currentStudent?.id ?? null,
+      parentRollNumber: activeChild?.rollNumber ?? null,
+    });
+  }, [
+    isDriverSession,
+    state.activeRole,
+    activeSchool.id,
+    state.drivers,
+    state.students,
+    currentStaffMember,
+    currentStudent?.id,
+    activeChild?.rollNumber,
+  ]);
 
   const getUserDisplayRoleLabel = useCallback(
     (
@@ -8385,6 +8451,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           ? state.associateAdmins
           : [],
       isSuperAdminSession,
+      isDriverSession,
       isAssociateAccountDeactivated,
       hasPermission,
       isImpersonating,
@@ -8551,6 +8618,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       state.authAccounts,
       state.associateAdmins,
       isSuperAdminSession,
+      isDriverSession,
       isAssociateAccountDeactivated,
       hasPermission,
       isImpersonating,

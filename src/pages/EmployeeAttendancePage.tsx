@@ -687,19 +687,21 @@ export function EmployeeAttendancePage() {
               <button
                 type="button"
                 onClick={() => setGeofenceModalOpen(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
+                className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
               >
                 <MapPin className="h-3.5 w-3.5" />
-                <span>Campus GPS</span>
-                <span
-                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                    activeGps
-                      ? 'bg-[#B8F00F] text-[#000000]'
-                      : 'bg-white text-slate-600'
-                  }`}
-                >
-                  {activeGps ? `${radius}m` : configured ? 'Off' : 'Set'}
-                </span>
+                <span>{configured ? 'Campus GPS Set' : 'Set Campus GPS'}</span>
+                {configured && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                      activeGps
+                        ? 'bg-[#B8F00F] text-[#000000]'
+                        : 'bg-white text-slate-600'
+                    }`}
+                  >
+                    {activeGps ? `${radius}m` : 'Off'}
+                  </span>
+                )}
               </button>
             );
           })()}
@@ -769,15 +771,15 @@ export function EmployeeAttendancePage() {
       {/* Controls + Sheet */}
       <div className="rounded-xl border border-[#D4D8E8] bg-white overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto sm:gap-3">
+            <label className="inline-flex min-h-[40px] items-center gap-2 text-xs font-semibold text-slate-600">
               <CalendarDays className="h-4 w-4 text-slate-400" />
               <span>Date</span>
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs text-[#000000] focus:border-[#0023BC] focus:outline-none"
+                className="min-h-[40px] sm:h-9 sm:min-h-[36px] rounded-lg border border-[#D4D8E8] bg-white px-2.5 font-mono text-xs text-[#000000] focus:border-[#0023BC] focus:outline-none"
               />
             </label>
 
@@ -785,7 +787,7 @@ export function EmployeeAttendancePage() {
               aria-label="Filter by role"
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as 'All' | StaffRoleTitle)}
-              className="h-10 sm:h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
+              className="min-h-[40px] sm:h-9 sm:min-h-[36px] rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
             >
               {roleFilterOptions.map((r) => (
                 <option key={r} value={r}>
@@ -798,7 +800,7 @@ export function EmployeeAttendancePage() {
               aria-label="Filter by department"
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
+              className="min-h-[40px] sm:h-9 sm:min-h-[36px] rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
             >
               {departments.map((d) => (
                 <option key={d} value={d}>

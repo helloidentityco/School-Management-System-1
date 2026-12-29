@@ -2,13 +2,7 @@ import { SubscriptionStatus } from '../../lib/types';
 import { IdentityLogo } from '../brand/IdentityLogo';
 
 export function BrandMark({ compact = false }: { compact?: boolean }) {
-  return (
-    <IdentityLogo
-      size={compact ? 'mark' : 'sm'}
-      showProductTag={!compact}
-      subtitle="School & HR"
-    />
-  );
+  return <IdentityLogo size={compact ? 'mark' : 'sm'} />;
 }
 
 export function SubscriptionBadge({ status }: { status: SubscriptionStatus }) {

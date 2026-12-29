@@ -201,7 +201,7 @@ export function buildStudentIdCardPdfBytes(
 
   // Page header note above the cuttable Official Student ID Card
   c.setFillRgb(0, 0.137, 0.737);
-  c.drawText('EDUCORE OFFICIAL STUDENT IDENTITY CARD', 54, 56, 'F2', 11);
+  c.drawText('IDENTITY OFFICIAL STUDENT IDENTITY CARD', 54, 56, 'F2', 11);
   c.setFillRgb(0.42, 0.48, 0.57);
   c.drawText(
     `${school.name}  |  Print-ready card sheet (cut along guide border to laminate)`,

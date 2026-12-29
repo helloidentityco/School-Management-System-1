@@ -5,6 +5,7 @@ import {
   GitBranch,
   Globe,
   Layers,
+  Lock,
   Plus,
   Save,
   ShieldCheck,
@@ -114,7 +115,9 @@ function createInitialForm(plan: SubscriptionPlan | null): {
       plan.maxBranches === null || plan.maxBranches === 0
         ? '5'
         : String(plan.maxBranches),
-    includedModules: [...plan.includedModules],
+    includedModules: isLockedZero
+      ? plan.includedModules.filter((id) => id !== 'branches')
+      : [...plan.includedModules],
     featuresText: plan.features.join('\n'),
   };
 }
@@ -199,11 +202,14 @@ export function PlanEditorModal({
 
   const handleToggleFullWebsite = (next: boolean) => {
     setForm((prev) => {
+      const allowBranches = !isBranchLockedForPlan && prev.multiBranchEnabled;
       const nextModules: PlatformModuleId[] = next
-        ? PLATFORM_MODULES.filter(
-            (m) => prev.multiBranchEnabled || m.id !== 'branches'
-          ).map((m) => m.id)
-        : prev.includedModules.filter((id) => id !== 'website');
+        ? PLATFORM_MODULES.filter((m) => allowBranches || m.id !== 'branches').map(
+            (m) => m.id
+          )
+        : prev.includedModules.filter(
+            (id) => id !== 'website' && (!isBranchLockedForPlan || id !== 'branches')
+          );
       return {
         ...prev,
         fullWebsiteAccess: next,
@@ -286,11 +292,20 @@ export function PlanEditorModal({
       fullWebsiteAccess: form.fullWebsiteAccess,
       isActive: form.isActive,
       recommended: form.recommended,
-      includedModules: form.includedModules,
+      includedModules: isBranchLockedForPlan
+        ? form.includedModules.filter((id) => id !== 'branches')
+        : form.includedModules,
       features:
         features.length > 0
           ? features
-          : [`${form.includedModules.length} Core & Academic Modules`],
+          : [
+              `${
+                (isBranchLockedForPlan
+                  ? form.includedModules.filter((id) => id !== 'branches')
+                  : form.includedModules
+                ).length
+              } Core & Academic Modules`,
+            ],
     };
 
     onSave(payload, plan?.id);
@@ -634,8 +649,10 @@ export function PlanEditorModal({
                   onClick={() =>
                     setForm((prev) => ({
                       ...prev,
-                      includedModules: PLATFORM_MODULES.map((m) => m.id),
-                      multiBranchEnabled: true,
+                      includedModules: PLATFORM_MODULES.filter(
+                        (m) => !isBranchLockedForPlan || m.id !== 'branches'
+                      ).map((m) => m.id),
+                      multiBranchEnabled: isBranchLockedForPlan ? false : true,
                       fullWebsiteAccess: true,
                     }))
                   }
@@ -656,19 +673,37 @@ export function PlanEditorModal({
                     </p>
                     <div className="space-y-1.5">
                       {items.map((mod) => {
-                        const checked = form.includedModules.includes(mod.id);
+                        const isLockedBranchModule =
+                          mod.id === 'branches' && isBranchLockedForPlan;
+                        const checked = isLockedBranchModule
+                          ? false
+                          : form.includedModules.includes(mod.id);
                         return (
                           <button
                             key={mod.id}
                             type="button"
-                            onClick={() => toggleModule(mod.id)}
+                            disabled={isLockedBranchModule}
+                            aria-disabled={isLockedBranchModule}
+                            onClick={() => {
+                              if (isLockedBranchModule) return;
+                              toggleModule(mod.id);
+                            }}
+                            title={
+                              isLockedBranchModule
+                                ? 'Exclusive to Premium Multi-Branch plans'
+                                : undefined
+                            }
                             className={`flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
-                              checked
+                              isLockedBranchModule
+                                ? 'cursor-not-allowed border-slate-200 bg-slate-100/80 text-slate-400 opacity-75'
+                                : checked
                                 ? 'border-[#0023BC]/40 bg-white text-[#000000] shadow-2xs'
                                 : 'border-transparent bg-transparent text-[#64748B] hover:bg-white/70'
                             }`}
                           >
-                            {checked ? (
+                            {isLockedBranchModule ? (
+                              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            ) : checked ? (
                               <CheckSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0023BC]" />
                             ) : (
                               <Square className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -680,6 +715,11 @@ export function PlanEditorModal({
                               <span className="mt-0.5 block text-[10px] leading-snug text-[#64748B]">
                                 {mod.description}
                               </span>
+                              {isLockedBranchModule && (
+                                <span className="mt-1 inline-block rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  Exclusive to Premium Multi-Branch
+                                </span>
+                              )}
                             </div>
                           </button>
                         );

@@ -31,7 +31,7 @@ export function IdentityLogo({
   size = 'md',
   surface = 'light',
   showProductTag = false,
-  subtitle = 'School & HR',
+  subtitle = '',
   className = '',
 }: IdentityLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -69,7 +69,7 @@ export function IdentityLogo({
         )}
       </span>
 
-      {showProductTag && size !== 'mark' && (
+      {showProductTag && size !== 'mark' && Boolean(subtitle.trim()) && (
         <>
           <span className={`h-4 w-px shrink-0 ${dividerColor}`} aria-hidden="true" />
           <span

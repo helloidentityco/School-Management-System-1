@@ -351,7 +351,7 @@ export function ClassesSectionsPage() {
                     : 'border border-[#D4D8E8] bg-white text-slate-700 hover:bg-[#F4F6FC]'
                 }`}
               >
-                {stage === 'ALL' ? 'All Stages (13)' : stage}
+                {stage === 'ALL' ? `All Stages (${ALL_CLASS_OPTIONS.length})` : stage}
               </button>
             )
           )}

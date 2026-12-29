@@ -92,7 +92,7 @@ function QuickShortcut({ to, label, description, icon: Icon }: QuickShortcutProp
 }
 
 export function DashboardOverviewPage() {
-  const { activeRole, hasPermission } = useTenant();
+  const { activeRole, hasPermission, isDriverSession } = useTenant();
 
   if (activeRole === 'SUPER_ADMIN' || hasPermission('overview')) {
     return <SuperAdminOverview />;
@@ -100,8 +100,156 @@ export function DashboardOverviewPage() {
   if (activeRole === 'SCHOOL_ADMIN' || activeRole === 'STAFF_ADMIN') {
     return <SchoolAdminOverview />;
   }
+  if (isDriverSession) return <DriverOverview />;
   if (activeRole === 'TEACHER') return <TeacherOverview />;
   return <StudentParentOverview />;
+}
+
+/* ============================================================================
+ * 2b. DRIVER OVERVIEW (STRICT NON-ACADEMIC + GPS-EXEMPT)
+ * ========================================================================== */
+function DriverOverview() {
+  const {
+    currentUser,
+    currentStaffMember,
+    activeDisplayRoleLabel,
+    activeSchool,
+    activeDrivers,
+    activeCalendarEvents,
+  } = useTenant();
+  const activeIsMain = isMainSchool(activeSchool);
+  const driverDisplayName = currentStaffMember?.name ?? currentUser?.name ?? 'Driver';
+  const driverSubtitle = currentStaffMember
+    ? [currentStaffMember.roleTitle, currentStaffMember.department, activeSchool.name]
+        .filter(Boolean)
+        .join(' · ')
+    : `${activeDisplayRoleLabel} · ${activeSchool.name}`;
+  const leaveTotalDays = currentStaffMember
+    ? currentStaffMember.leaveBalance.casual +
+      currentStaffMember.leaveBalance.sick +
+      currentStaffMember.leaveBalance.annual
+    : 0;
+  const upcomingCalendar = [...activeCalendarEvents].sort((a, b) =>
+    a.startDate.localeCompare(b.startDate)
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold text-[#0023BC]">
+              {activeDisplayRoleLabel} Workspace
+            </p>
+            <CampusLevelBadge isMain={activeIsMain} />
+            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-800 ring-1 ring-inset ring-emerald-200 whitespace-nowrap">
+              Driver · GPS Exempt
+            </span>
+          </div>
+          <h1 className="mt-1.5 font-display text-xl font-bold tracking-tight text-[#000000] break-words sm:text-2xl">
+            Welcome, {driverDisplayName}
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 break-words">{driverSubtitle}</p>
+        </div>
+
+        <Link
+          to="/dashboard/transport"
+          className="inline-flex min-h-[40px] items-center gap-1.5 self-start rounded-lg bg-[#0023BC] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#001B91] sm:min-h-[36px] sm:self-auto"
+        >
+          <Bus className="h-3.5 w-3.5 shrink-0" />
+          <span>Transport &amp; Drivers</span>
+        </Link>
+      </div>
+
+      {/* GPS-Exempt Self-Attendance Card */}
+      <MobileSelfAttendanceCard />
+
+      {/* Driver Operational KPI Strip (Zero Teacher / Academic KPIs) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <KpiCard
+          label="Campus Fleet"
+          value={formatNumber(activeDrivers.length)}
+          helper={`Active transport records at ${activeSchool.name}`}
+        />
+        <KpiCard
+          label="Attendance Policy"
+          value="GPS Exempt"
+          helper="Check in & out without campus geofence lock"
+        />
+        <KpiCard
+          label="My HR Leave Balance"
+          value={`${formatNumber(leaveTotalDays)} Days`}
+          helper="Casual, sick & annual quota remaining"
+        />
+      </div>
+
+      {/* Quick Operational Links + Calendar */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7 rounded-xl border border-[#D4D8E8] bg-white p-5">
+          <h2 className="font-display text-sm font-semibold text-[#000000]">
+            Driver Operations
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Scoped strictly to transport, attendance, leave requests, and campus schedule.
+          </p>
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <QuickShortcut
+              to="/dashboard/transport"
+              label="Transport & Drivers"
+              description="View campus vans, routes, and pick & drop directory"
+              icon={Bus}
+            />
+            <QuickShortcut
+              to="/dashboard/attendance/employees"
+              label="Employee Attendance"
+              description="Mark GPS-exempt check-in/out and review history"
+              icon={UserCheck}
+            />
+            <QuickShortcut
+              to="/dashboard/leaves"
+              label="Leave Requests"
+              description="Submit casual, sick, or annual leave applications"
+              icon={CheckSquare}
+            />
+            <QuickShortcut
+              to="/dashboard/calendar"
+              label="Yearly Calendar"
+              description="Check holidays, term dates, and campus schedules"
+              icon={CalendarDays}
+            />
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 rounded-xl border border-[#D4D8E8] bg-white p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-semibold text-[#000000]">
+              Upcoming Calendar Dates
+            </h2>
+            <Link
+              to="/dashboard/calendar"
+              className="text-xs font-semibold text-[#0023BC] hover:underline"
+            >
+              Full Year
+            </Link>
+          </div>
+          <ul className="mt-3 divide-y divide-slate-100 text-xs">
+            {upcomingCalendar.length === 0 ? (
+              <li className="py-3 text-slate-500">No upcoming events for this campus.</li>
+            ) : (
+              upcomingCalendar.slice(0, 4).map((ev) => (
+                <li key={ev.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="font-medium text-[#000000] truncate">{ev.title}</span>
+                  <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap tabular-nums">
+                    {formatIsoDateReadable(ev.startDate)}
+                  </span>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /* ============================================================================

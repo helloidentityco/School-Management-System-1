@@ -52,9 +52,57 @@ export interface ModulePlaceholderMeta {
 export function getNavigationForRole(
   role: UserRole,
   activeSchool: School | null,
-  associatePermissions?: AssociatePermissionKey[]
+  associatePermissions?: AssociatePermissionKey[],
+  options?: { isDriver?: boolean }
 ): NavItem[] {
   const allowBranchesNav = canCreateBranch(activeSchool);
+
+  if (
+    options?.isDriver &&
+    role !== 'SUPER_ADMIN' &&
+    role !== 'ASSOCIATE_ADMIN' &&
+    role !== 'SCHOOL_ADMIN' &&
+    role !== 'STAFF_ADMIN' &&
+    role !== 'STUDENT_PARENT'
+  ) {
+    return [
+      {
+        id: 'overview',
+        label: 'Overview',
+        href: '/dashboard',
+        icon: LayoutDashboard,
+        section: 'Workspace',
+      },
+      {
+        id: 'transport',
+        label: 'Transport & Drivers',
+        href: '/dashboard/transport',
+        icon: Bus,
+        section: 'Operations',
+      },
+      {
+        id: 'attendance-employees',
+        label: 'Employee Attendance',
+        href: '/dashboard/attendance/employees',
+        icon: UserCheck,
+        section: 'Operations',
+      },
+      {
+        id: 'leaves',
+        label: 'Leave Requests',
+        href: '/dashboard/leaves',
+        icon: CheckSquare,
+        section: 'Operations',
+      },
+      {
+        id: 'calendar',
+        label: 'Yearly Calendar',
+        href: '/dashboard/calendar',
+        icon: CalendarDays,
+        section: 'Operations',
+      },
+    ];
+  }
 
   switch (role) {
     case 'SUPER_ADMIN':

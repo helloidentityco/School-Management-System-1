@@ -444,7 +444,7 @@ export function EduCoreAiAssistant() {
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Open Campus AI Assistant"
-          className="print:hidden fixed bottom-5 right-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full bg-[#0023BC] px-4 text-sm font-semibold text-white shadow-lg shadow-[#0023BC]/30 transition-all duration-150 hover:bg-[#001B91] hover:shadow-xl hover:shadow-[#0023BC]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F] focus-visible:ring-offset-2"
+          className="print:hidden fixed bottom-4 right-4 z-30 inline-flex h-11 w-11 items-center justify-center gap-2.5 rounded-full bg-[#0023BC] p-0 text-sm font-semibold text-white shadow-lg shadow-[#0023BC]/30 transition-all duration-150 hover:bg-[#001B91] hover:shadow-xl hover:shadow-[#0023BC]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F] focus-visible:ring-offset-2 sm:bottom-5 sm:right-5 sm:h-12 sm:w-auto sm:px-4"
         >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#B8F00F] text-[#000000]">
             <Sparkles className="h-4 w-4" />

@@ -235,7 +235,7 @@ export function AssociateAdminModal({
                     setEmail(e.target.value);
                     setError('');
                   }}
-                  placeholder="e.g., usman.ops@educore.io"
+                  placeholder="e.g., usman.ops@identity.pk"
                   className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
                   required
                 />

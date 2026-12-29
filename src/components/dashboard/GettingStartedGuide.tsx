@@ -41,10 +41,9 @@ export function GettingStartedGuide() {
     readOnboardingPrefs()
   );
 
-  // Sync preferences when active school changes or preferences update
+  // Sync preferences when active school changes or external preferences update
   useEffect(() => {
     const sync = () => setPrefsBySchool(readOnboardingPrefs());
-    sync();
     window.addEventListener(ONBOARDING_PREFS_EVENT, sync);
     window.addEventListener('storage', sync);
     return () => {
@@ -62,13 +61,12 @@ export function GettingStartedGuide() {
     const next: OnboardingPrefsMap = {
       ...latest,
       [activeSchool.id]: {
-        ...prefsBySchool[activeSchool.id],
         ...latest[activeSchool.id],
         ...patch,
       },
     };
-    setPrefsBySchool(next);
     writeOnboardingPrefs(next);
+    setPrefsBySchool(next);
   };
 
   const { steps, totalSteps, completedCount, allComplete, progressPercent, nextStep } =

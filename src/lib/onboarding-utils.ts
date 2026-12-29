@@ -56,11 +56,19 @@ export function readOnboardingPrefs(): OnboardingPrefsMap {
   }
 }
 
+let pendingOnboardingEventTimer: number | null = null;
+
 export function writeOnboardingPrefs(prefs: OnboardingPrefsMap): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(ONBOARDING_PREFS_KEY, JSON.stringify(prefs));
-    window.dispatchEvent(new CustomEvent(ONBOARDING_PREFS_EVENT));
+    if (pendingOnboardingEventTimer !== null) {
+      window.clearTimeout(pendingOnboardingEventTimer);
+    }
+    pendingOnboardingEventTimer = window.setTimeout(() => {
+      pendingOnboardingEventTimer = null;
+      window.dispatchEvent(new CustomEvent(ONBOARDING_PREFS_EVENT));
+    }, 0);
   } catch {
     // Ignore storage quota errors in restricted iframe environments
   }

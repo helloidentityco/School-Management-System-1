@@ -48,7 +48,7 @@ export function canViewSubscriptionBanner(
   options?: { isPlatformContext?: boolean; allowStaffAdmin?: boolean }
 ): boolean {
   if (role === 'SCHOOL_ADMIN') return true;
-  if (role === 'SUPER_ADMIN') return options?.isPlatformContext ?? false;
+  if (role === 'SUPER_ADMIN') return true;
   if (role === 'STAFF_ADMIN') return Boolean(options?.allowStaffAdmin);
   return false;
 }
@@ -1102,6 +1102,44 @@ export function normalizeStaffRoleName(raw: string): string {
 export function isProtectedStaffRole(roleName: string): boolean {
   const lower = normalizeStaffRoleName(roleName).toLowerCase();
   return PROTECTED_SYSTEM_STAFF_ROLES.some((core) => core.toLowerCase() === lower);
+}
+
+/**
+ * Identifies any built-in or HR-created custom Driver role designation
+ * (e.g., "Driver", "School Van Driver", "Bus Driver", "Van Driver").
+ */
+export function isDriverRoleTitle(roleTitle?: string | null): boolean {
+  const normalized = normalizeStaffRoleName(roleTitle ?? '');
+  if (!normalized) return false;
+  return /\bdriver\b/i.test(normalized) || /driver/i.test(normalized);
+}
+
+/**
+ * Returns true when an HR staff record represents a Driver (and therefore must NOT
+ * inherit Teacher academic permissions and is strictly exempt from Campus GPS geofencing).
+ */
+export function isDriverStaffRecord(
+  staff?: Pick<StaffMember, 'roleTitle' | 'department'> | null
+): boolean {
+  if (!staff) return false;
+  return isDriverRoleTitle(staff.roleTitle);
+}
+
+/** Non-academic operational routes allowed for HR Driver accounts. */
+export const DRIVER_ALLOWED_ROUTE_PREFIXES = [
+  '/dashboard/transport',
+  '/dashboard/attendance/employees',
+  '/dashboard/leaves',
+  '/dashboard/calendar',
+] as const;
+
+/** Returns true strictly when a pathname is allowed for a logged-in Driver account. */
+export function isDriverAllowedPath(pathname: string): boolean {
+  const cleaned = (pathname || '').trim().replace(/\/+$/, '') || '/';
+  if (cleaned === '/dashboard') return true;
+  return DRIVER_ALLOWED_ROUTE_PREFIXES.some(
+    (prefix) => cleaned === prefix || cleaned.startsWith(`${prefix}/`)
+  );
 }
 
 /**

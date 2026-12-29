@@ -19,8 +19,10 @@ import { getNavigationForRole } from '../../lib/navigation';
 import {
   canViewSubscriptionBanner,
   getRoutePermissionRequirement,
+  getSchoolBranchAllowance,
   hasAnyAssociateBillingPermission,
   hasAssociatePermission,
+  isDriverAllowedPath,
   isMainSchool,
 } from '../../lib/types';
 import { CampusLevelBadge } from '../ui/BrandMark';
@@ -40,11 +42,14 @@ export function DashboardShell() {
   const {
     currentUser,
     currentStudent,
+    schools,
+    plans,
     activeSchool,
     parentSchool,
     activeRole,
     activeDisplayRoleLabel,
     isSuperAdminSession,
+    isDriverSession,
     isAssociateAccountDeactivated,
     isTenantLocked,
     tenantLockStatus,
@@ -70,7 +75,8 @@ export function DashboardShell() {
   const navItems = getNavigationForRole(
     activeRole,
     activeSchool,
-    currentUser?.associatePermissions
+    currentUser?.associatePermissions,
+    { isDriver: isDriverSession }
   );
   const activeIsMain = isMainSchool(activeSchool);
   const isSubscriptionRoute =
@@ -97,6 +103,7 @@ export function DashboardShell() {
     if (req === 'BILLING_ANY') return !hasAnyAssociateBillingPermission(currentUser);
     return !hasAssociatePermission(currentUser, req);
   })();
+  const isDriverRouteDenied = isDriverSession && !isDriverAllowedPath(location.pathname);
   const canAccessCurrentRoute =
     !isTenantLocked || (activeRole === 'SCHOOL_ADMIN' && isSubscriptionRoute);
   const isPlatformRole = activeRole === 'SUPER_ADMIN' || activeRole === 'ASSOCIATE_ADMIN';
@@ -200,7 +207,8 @@ export function DashboardShell() {
               </p>
             ) : (
               <p className="mt-1 text-[11px] text-slate-500">
-                Level 1 Main School · Branches allowed
+                Level 1 Main School ·{' '}
+                {getSchoolBranchAllowance(activeSchool, plans, schools).statusLabel}
               </p>
             )}
           </div>
@@ -401,7 +409,7 @@ export function DashboardShell() {
         <main className="flex-1 min-w-0">
           <div
             className={`mx-auto max-w-[1280px] px-3 pt-4 sm:px-6 sm:pt-6 lg:px-8 ${
-              activeRole !== 'STUDENT_PARENT' ? 'pb-24 sm:pb-16' : 'pb-8'
+              activeRole !== 'STUDENT_PARENT' ? 'pb-24 sm:pb-8' : 'pb-8'
             }`}
           >
             {/* Success / Info / Warning Toast Banner */}
@@ -478,6 +486,28 @@ export function DashboardShell() {
                 mode="ACCESS_DENIED"
                 blockedPath={location.pathname}
               />
+            ) : isDriverRouteDenied ? (
+              <div className="mx-auto max-w-xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center">
+                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700">
+                  <Lock className="h-6 w-6" />
+                </div>
+                <h1 className="font-display text-lg font-bold text-[#000000]">
+                  Access Denied
+                </h1>
+                <p className="mt-2 text-sm text-slate-600">
+                  Driver accounts only have access to Transport &amp; Drivers, Employee
+                  Attendance, Leave Requests, and the Yearly Calendar. Academic and
+                  administrative modules are restricted.
+                </p>
+                <div className="mt-5 flex justify-center">
+                  <Link
+                    to="/dashboard"
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91]"
+                  >
+                    Back to Driver Overview
+                  </Link>
+                </div>
+              </div>
             ) : canAccessCurrentRoute ? (
               <Outlet
                 key={`${location.pathname}-${activeRole}-${activeSchool.id}-${
@@ -500,8 +530,9 @@ export function DashboardShell() {
       {/* Non-blocking Guided Onboarding Next-Step Bar (SCHOOL_ADMIN only, hidden during lockout) */}
       {!isTenantLocked && activeRole === 'SCHOOL_ADMIN' && <OnboardingNextStepBar />}
 
-      {/* Role-Scoped EduCore AI Assistant (Hidden for Student/Parent, Associate Admin, and during lockout) */}
+      {/* Role-Scoped EduCore AI Assistant (Hidden for Student/Parent, Associate Admin, Driver, and during lockout) */}
       {!isTenantLocked &&
+        !isDriverSession &&
         activeRole !== 'STUDENT_PARENT' &&
         activeRole !== 'ASSOCIATE_ADMIN' && <EduCoreAiAssistant />}
     </div>

@@ -768,7 +768,7 @@ function PayrollAdminContent() {
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-[#000000]"
+                  className="absolute right-0.5 top-1/2 flex min-h-[40px] min-w-[40px] sm:right-1 sm:min-h-[28px] sm:min-w-[28px] -translate-y-1/2 items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-[#000000]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1039,7 +1039,7 @@ function PayrollAdminContent() {
                                   );
                                 }}
                                 placeholder="0"
-                                className="no-spinner h-7 w-full rounded-md border border-[#D4D8E8] bg-white pl-9 pr-2 font-mono text-[11px] font-bold text-rose-700 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
+                                className="no-spinner min-h-[40px] md:h-7 md:min-h-[28px] w-full rounded-md border border-[#D4D8E8] bg-white pl-9 pr-2 font-mono text-[11px] font-bold text-rose-700 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none"
                               />
                             </div>
 
@@ -1102,7 +1102,7 @@ function PayrollAdminContent() {
                         <button
                           type="button"
                           onClick={() => handleOpenRowPayslip(row)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-2.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+                          className="inline-flex min-h-[40px] md:h-8 md:min-h-[32px] items-center gap-1.5 rounded-lg bg-[#B8F00F] px-2.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           <span>View / Print Payslip</span>

@@ -3,13 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  Banknote,
   BarChart3,
   Building2,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
   CreditCard,
-  DollarSign,
   Eye,
   GitBranch,
   Lock,
@@ -75,7 +75,7 @@ export function SchoolsManagementPage() {
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Link
               to="/dashboard"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#000000] px-4 text-xs font-semibold text-white hover:bg-[#171717]"
+              className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#000000] px-4 text-xs font-semibold text-white hover:bg-[#171717]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to Overview</span>
@@ -312,7 +312,7 @@ function SuperAdminSchoolsConsole() {
               Total Collected
             </p>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-              <DollarSign className="h-4 w-4" />
+              <Banknote className="h-4 w-4" />
             </span>
           </div>
           <p className="mt-2.5 font-display text-xl font-extrabold text-[#000000] tabular-nums">
@@ -530,7 +530,7 @@ function SuperAdminSchoolsConsole() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search organization or branch name, code, or city..."
-              className="h-9 w-full rounded-xl border border-[#D4D8E8] bg-slate-50/70 pl-9 pr-3 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+              className="min-h-[40px] sm:h-9 sm:min-h-[36px] w-full rounded-xl border border-[#D4D8E8] bg-slate-50/70 pl-9 pr-3 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
             />
           </div>
 
@@ -569,7 +569,7 @@ function SuperAdminSchoolsConsole() {
               aria-label="Filter by subscription plan"
               value={planFilter}
               onChange={(e) => setPlanFilter(e.target.value)}
-              className="h-9 rounded-xl border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] outline-none focus:border-[#0023BC]"
+              className="min-h-[40px] sm:h-9 sm:min-h-[36px] rounded-xl border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] outline-none focus:border-[#0023BC]"
             >
               <option value="ALL">All Plans</option>
               <option value="__TRIAL">7-Day Trial Window</option>
@@ -710,7 +710,7 @@ function SuperAdminSchoolsConsole() {
                                 <button
                                   type="button"
                                   onClick={() => setBranchTargetSchool(main)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/80 px-2.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#E5EAFF] whitespace-nowrap"
+                                  className="inline-flex min-h-[40px] sm:h-8 sm:min-h-[32px] items-center gap-1 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/80 px-2.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#E5EAFF] whitespace-nowrap"
                                 >
                                   <Plus className="h-3.5 w-3.5" />
                                   <span>Add Branch</span>
@@ -723,7 +723,7 @@ function SuperAdminSchoolsConsole() {
                                     branchAllowance.errorMessage ||
                                     '0 Branches Included · Upgrade to Premium Multi-Branch'
                                   }
-                                  className="inline-flex h-8 cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 text-xs font-semibold text-slate-400 whitespace-nowrap"
+                                  className="inline-flex min-h-[40px] sm:h-8 sm:min-h-[32px] cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 text-xs font-semibold text-slate-400 whitespace-nowrap"
                                 >
                                   <Lock className="h-3 w-3 shrink-0" />
                                   <span>Add Branch</span>
@@ -734,7 +734,7 @@ function SuperAdminSchoolsConsole() {
                             <button
                               type="button"
                               onClick={() => setInspectSchool(main)}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#000000] transition-colors hover:border-[#A5B4FC] hover:text-[#0023BC] whitespace-nowrap"
+                              className="inline-flex min-h-[40px] sm:h-8 sm:min-h-[32px] items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#000000] transition-colors hover:border-[#A5B4FC] hover:text-[#0023BC] whitespace-nowrap"
                             >
                               <Eye className="h-3 w-3" />
                               <span>Inspect</span>
@@ -743,7 +743,7 @@ function SuperAdminSchoolsConsole() {
                             <button
                               type="button"
                               onClick={() => setManageTargetSchool(main)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001B91] whitespace-nowrap"
+                              className="inline-flex min-h-[40px] sm:h-8 sm:min-h-[32px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#001B91] whitespace-nowrap"
                             >
                               <SlidersHorizontal className="h-3 w-3" />
                               <span>Manage</span>
@@ -824,7 +824,7 @@ function SuperAdminSchoolsConsole() {
                                   <button
                                     type="button"
                                     onClick={() => setInspectSchool(branch)}
-                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#000000] transition-colors hover:border-[#A5B4FC] hover:text-[#0023BC] whitespace-nowrap"
+                                    className="inline-flex min-h-[40px] sm:h-8 sm:min-h-[32px] items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#000000] transition-colors hover:border-[#A5B4FC] hover:text-[#0023BC] whitespace-nowrap"
                                   >
                                     <Eye className="h-3 w-3" />
                                     <span>Inspect</span>
@@ -833,7 +833,7 @@ function SuperAdminSchoolsConsole() {
                                   <button
                                     type="button"
                                     onClick={() => setManageTargetSchool(branch)}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#000000] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#171717] whitespace-nowrap"
+                                    className="inline-flex min-h-[40px] sm:h-8 sm:min-h-[32px] items-center gap-1.5 rounded-lg bg-[#000000] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#171717] whitespace-nowrap"
                                   >
                                     <SlidersHorizontal className="h-3 w-3" />
                                     <span>Manage</span>
@@ -921,20 +921,38 @@ function SuperAdminSchoolsConsole() {
               </div>
               <div className="rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-3">
                 <dt className="text-slate-500">Subscription Plan</dt>
-                <dd className="mt-1 font-semibold text-[#000000]">{inspectSchool.planName}</dd>
-                {canCreateBranch(inspectSchool) && (
-                  <dd className="mt-1">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
-                        getSchoolBranchAllowance(inspectSchool, plans, schools).allowBranches
-                          ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
-                          : 'bg-white text-slate-600 ring-slate-200/80'
-                      }`}
-                    >
-                      {getSchoolBranchAllowance(inspectSchool, plans, schools).statusLabel}
-                    </span>
-                  </dd>
-                )}
+                {(() => {
+                  const inspectResolvedPlan = resolveSchoolPlan(inspectSchool, plans);
+                  const isTrialLabel = /trial/i.test(inspectSchool.planName);
+                  const planDisplay =
+                    inspectResolvedPlan?.name ??
+                    (isTrialLabel ? 'No Paid Plan Selected' : inspectSchool.planName);
+                  return (
+                    <>
+                      <dd className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-[#000000]">{planDisplay}</span>
+                        {inspectSchool.subscriptionStatus === 'trial' && (
+                          <span className="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200 whitespace-nowrap">
+                            7-Day Free Trial
+                          </span>
+                        )}
+                      </dd>
+                      {canCreateBranch(inspectSchool) && (
+                        <dd className="mt-1">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
+                              getSchoolBranchAllowance(inspectSchool, plans, schools).allowBranches
+                                ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+                                : 'bg-white text-slate-600 ring-slate-200/80'
+                            }`}
+                          >
+                            {getSchoolBranchAllowance(inspectSchool, plans, schools).statusLabel}
+                          </span>
+                        </dd>
+                      )}
+                    </>
+                  );
+                })()}
                 <dd className="mt-1 text-[11px] text-slate-500">
                   Trial window: {formatShortDate(inspectSchool.trialStartsAt)} →{' '}
                   {formatShortDate(inspectSchool.trialEndsAt)}
@@ -946,7 +964,7 @@ function SuperAdminSchoolsConsole() {
               <button
                 type="button"
                 onClick={() => setInspectSchool(null)}
-                className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:h-9 sm:min-h-[36px] rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Close
               </button>
@@ -957,7 +975,7 @@ function SuperAdminSchoolsConsole() {
                   setInspectSchool(null);
                   setManageTargetSchool(target);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91]"
+                className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white hover:bg-[#001B91]"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 <span>Open Manage Drawer</span>
@@ -969,7 +987,7 @@ function SuperAdminSchoolsConsole() {
                   setInspectSchool(null);
                   handleOpenBilling(targetId);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] hover:bg-slate-50"
+                className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-3 text-xs font-semibold text-[#000000] hover:bg-slate-50"
               >
                 <CreditCard className="h-3.5 w-3.5" />
                 <span>Plans Catalog</span>
@@ -1047,7 +1065,7 @@ function SchoolAdminBranchesView() {
                 <button
                   type="button"
                   onClick={() => setActiveSchoolId(parentSchool.id)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91]"
+                  className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91]"
                 >
                   <Building2 className="h-3.5 w-3.5" />
                   <span>Switch to {parentSchool.name} (Main School)</span>
@@ -1055,7 +1073,7 @@ function SchoolAdminBranchesView() {
               )}
               <Link
                 to="/dashboard"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-[#000000] hover:bg-slate-50"
+                className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-[#000000] hover:bg-slate-50"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Back to Overview</span>

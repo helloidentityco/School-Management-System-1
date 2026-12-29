@@ -254,8 +254,8 @@ export function buildPfStatementPdfBytes(
   p1.setFillRgb(0.722, 0.941, 0.059);
   p1.drawText(
     mode === 'SETTLEMENT'
-      ? 'EDUCORE FINAL SETTLEMENT & PF STATEMENT (A4)'
-      : 'EDUCORE CUMULATIVE PROVIDENT FUND STATEMENT (A4)',
+      ? 'IDENTITY FINAL SETTLEMENT & PF STATEMENT (A4)'
+      : 'IDENTITY CUMULATIVE PROVIDENT FUND STATEMENT (A4)',
     MARGIN_X + 16,
     44,
     'F2',
@@ -582,7 +582,7 @@ export function printPfStatement(payload: PfStatementPayload): void {
 <body>
   <div class="banner">
     <div>
-      <div class="eyebrow">${mode === 'SETTLEMENT' ? 'EDUCORE FINAL SETTLEMENT &amp; PF STATEMENT (A4)' : 'EDUCORE CUMULATIVE PROVIDENT FUND STATEMENT (A4)'}</div>
+      <div class="eyebrow">${mode === 'SETTLEMENT' ? 'IDENTITY FINAL SETTLEMENT &amp; PF STATEMENT (A4)' : 'IDENTITY CUMULATIVE PROVIDENT FUND STATEMENT (A4)'}</div>
       <div class="school">${escapeHtml(schoolName)}</div>
       <div class="muted-light">${escapeHtml(campusMeta)}</div>
       <div class="muted-light">Generated: ${escapeHtml(formatIsoDateReadable(generatedDate))} ${escapeHtml(generatedTime)} PKT</div>

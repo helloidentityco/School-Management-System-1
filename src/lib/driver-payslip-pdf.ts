@@ -224,7 +224,7 @@ export function buildDriverPayslipPdfBytes(payload: DriverPayslipPdfPayload): Ui
   c.fillRect(sheetLeft, sheetTop + headerH, CONTENT_WIDTH, 5);
 
   c.setFillRgb(0.722, 0.941, 0.059);
-  c.drawText('EDUCORE OFFICIAL DRIVER SALARY SLIP', sheetLeft + 20, sheetTop + 26, 'F2', 8.5);
+  c.drawText('IDENTITY OFFICIAL DRIVER SALARY SLIP', sheetLeft + 20, sheetTop + 26, 'F2', 8.5);
 
   c.setFillRgb(1, 1, 1);
   c.drawText(campusName, sheetLeft + 20, sheetTop + 50, 'F2', 17);

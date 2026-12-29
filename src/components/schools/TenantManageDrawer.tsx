@@ -326,12 +326,28 @@ export function TenantManageDrawer({ school, onClose }: TenantManageDrawerProps)
                     <p className="text-xs font-bold uppercase tracking-wider text-[#0023BC]">
                       Trial & Renewal Window
                     </p>
-                    <p className="mt-1 text-sm font-bold text-[#000000]">
-                      {liveSchool.subscriptionStatus === 'trial'
-                        ? `${daysRemaining} day${daysRemaining === 1 ? '' : 's'} left in free trial`
-                        : liveSchool.subscriptionStatus === 'active'
-                        ? `Active on ${liveSchool.planName}`
-                        : 'Trial / Billing Window Expired'}
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-bold text-[#000000]">
+                      <span>
+                        {resolvedPlan?.name ??
+                          (/trial/i.test(liveSchool.planName)
+                            ? 'No Paid Plan Selected'
+                            : liveSchool.planName)}
+                      </span>
+                      {liveSchool.subscriptionStatus === 'trial' && (
+                        <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                          7-Day Free Trial · {daysRemaining} day{daysRemaining === 1 ? '' : 's'} left
+                        </span>
+                      )}
+                      {liveSchool.subscriptionStatus === 'expired' && (
+                        <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+                          Trial / Billing Window Expired
+                        </span>
+                      )}
+                      {liveSchool.subscriptionStatus === 'active' && (
+                        <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                          Active Plan
+                        </span>
+                      )}
                     </p>
                     <p className="mt-0.5 text-xs text-[#64748B]">
                       Trial / Period Ends:{' '}
@@ -513,11 +529,19 @@ export function TenantManageDrawer({ school, onClose }: TenantManageDrawerProps)
                   <p className="text-xs font-bold uppercase tracking-wider text-[#0023BC]">
                     Per-Tenant Module Overrides
                   </p>
-                  <p className="mt-0.5 text-xs text-[#64748B]">
-                    Baseline Tier:{' '}
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
+                    <span>Baseline Plan:</span>
                     <strong className="font-semibold text-[#000000]">
-                      {resolvedPlan?.name ?? liveSchool.planName}
+                      {resolvedPlan?.name ??
+                        (/trial/i.test(liveSchool.planName)
+                          ? 'No Paid Plan Selected'
+                          : liveSchool.planName)}
                     </strong>
+                    {liveSchool.subscriptionStatus === 'trial' && (
+                      <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                        7-Day Free Trial
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-xs font-semibold tabular-nums">

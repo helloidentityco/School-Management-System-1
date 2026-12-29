@@ -495,7 +495,7 @@ export function buildEmployeeMonthlyReportPdfBytes(
   p1.fillRect(MARGIN_X, 26 + headerH, CONTENT_WIDTH, 4);
 
   p1.setFillRgb(0.722, 0.941, 0.059);
-  p1.drawText('EDUCORE COMPLETE MONTHLY EMPLOYEE REPORT (A4)', MARGIN_X + 16, 44, 'F2', 8);
+  p1.drawText('IDENTITY COMPLETE MONTHLY EMPLOYEE REPORT (A4)', MARGIN_X + 16, 44, 'F2', 8);
   p1.setFillRgb(1, 1, 1);
   p1.drawText(p1.truncateText(schoolName, 315, 'F2', 15), MARGIN_X + 16, 63, 'F2', 15);
   const campusMeta = [
@@ -959,7 +959,7 @@ export function printEmployeeMonthlyReport(payload: EmployeeMonthlyReportPayload
 <body>
   <div class="banner">
     <div>
-      <div class="eyebrow">EDUCORE COMPLETE MONTHLY EMPLOYEE REPORT (A4)</div>
+      <div class="eyebrow">IDENTITY COMPLETE MONTHLY EMPLOYEE REPORT (A4)</div>
       <div class="school">${escapeHtml(schoolName)}</div>
       <div class="muted-light">${escapeHtml(campusMeta)}</div>
       <div class="muted-light">Generated: ${escapeHtml(formatShortDateFromIso(dailyRef.asOfDateIso))} ${escapeHtml(formatShiftTimePKT(getCurrentKarachiHHMM()))} PKT</div>

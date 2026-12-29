@@ -172,7 +172,7 @@ export const INITIAL_AUTH_ACCOUNTS: AuthAccount[] = [
   {
     id: 'usr-super-admin',
     name: 'Salman Farooq',
-    email: 'superadmin@educore.io',
+    email: 'superadmin@identity.pk',
     password: DEFAULT_DEMO_PASSWORD,
     role: 'SUPER_ADMIN',
     schoolId: null,

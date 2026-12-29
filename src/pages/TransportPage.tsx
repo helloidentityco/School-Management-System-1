@@ -55,6 +55,7 @@ type TransportViewMode = 'DRIVERS' | 'STUDENTS';
 export function TransportPage() {
   const {
     activeRole,
+    isDriverSession,
     hasPermission,
     activeSchool,
     activeDrivers,
@@ -80,8 +81,8 @@ export function TransportPage() {
 
   const canManage = isAdminRole(activeRole);
   const showFinancials = canViewFinancials(activeRole);
-  const isTeacher = activeRole === 'TEACHER';
-  const canView = canManage || isTeacher || hasPermission('transport');
+  const isTeacher = activeRole === 'TEACHER' && !isDriverSession;
+  const canView = canManage || isTeacher || isDriverSession || hasPermission('transport');
 
   const teacherAssignedClasses = useMemo(
     () => (isTeacher ? normalizeAssignedClasses(currentStaffMember?.assignedClasses) : []),
@@ -549,7 +550,7 @@ export function TransportPage() {
               <div
                 role="group"
                 aria-label="Filter by transport type"
-                className="inline-flex items-center rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-1"
+                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] p-1"
               >
                 {(
                   [
@@ -565,7 +566,7 @@ export function TransportPage() {
                       type="button"
                       onClick={() => setVanFilter(tab.value)}
                       aria-pressed={isSelected}
-                      className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
+                      className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
                         isSelected
                           ? 'bg-[#0023BC] text-white'
                           : 'text-slate-600 hover:text-[#000000]'
@@ -635,25 +636,25 @@ export function TransportPage() {
           ) : (
             <>
               {/* Desktop Responsive Data Table */}
-              <div className="hidden overflow-x-auto overscroll-x-contain md:block">
-                <table className="w-full min-w-[920px] border-collapse text-left">
+              <div className="hidden w-full overflow-x-auto overscroll-x-contain md:block">
+                <table className="w-full min-w-[820px] border-collapse text-left">
                   <thead>
                     <tr className="border-b border-[#D4D8E8] bg-[#F4F6FC] text-[11px] font-bold tracking-wide text-slate-600">
-                      <th className="px-5 py-3">Driver Name &amp; Route</th>
-                      <th className="px-5 py-3">Contact No</th>
-                      <th className="px-5 py-3">Transport Type</th>
-                      <th className="px-5 py-3">Van &amp; Plate</th>
+                      <th className="py-3 pl-4 pr-3">Driver Name &amp; Route</th>
+                      <th className="px-3 py-3">Contact No</th>
+                      <th className="px-3 py-3">Type</th>
+                      <th className="px-3 py-3">Van &amp; Plate</th>
                       {showFinancials && (
-                        <th className="px-5 py-3">
+                        <th className="px-3 py-3 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1">
                             <Banknote className="h-3.5 w-3.5 text-[#0023BC]" />
-                            <span>Monthly Salary (PKR)</span>
+                            <span>Salary (PKR)</span>
                           </span>
                         </th>
                       )}
-                      <th className="px-5 py-3">Assigned Students</th>
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
+                      <th className="px-3 py-3">Students</th>
+                      <th className="px-3 py-3">Status</th>
+                      <th className="py-3 pl-3 pr-4 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E6EAF5] text-sm">
@@ -665,81 +666,95 @@ export function TransportPage() {
 
                       return (
                         <tr key={drv.id} className="transition-colors hover:bg-[#F4F6FC]/70">
-                          <td className="px-5 py-3.5">
+                          <td className="max-w-[200px] py-3 pl-4 pr-3">
                             <button
                               type="button"
                               onClick={() => setSelectedDriverId(drv.id)}
-                              className="text-left font-semibold text-[#000000] hover:text-[#0023BC]"
+                              title={drv.driverName}
+                              className="block max-w-full truncate text-left font-semibold text-[#000000] hover:text-[#0023BC]"
                             >
                               {drv.driverName}
                             </button>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
                               <MapPin className="h-3 w-3 shrink-0 text-[#0023BC]" />
-                              <span>{drv.routeArea || 'Campus Pick & Drop'}</span>
+                              <span
+                                title={drv.routeArea || 'Campus Pick & Drop'}
+                                className="truncate"
+                              >
+                                {drv.routeArea || 'Campus Pick & Drop'}
+                              </span>
                             </div>
                           </td>
 
-                          <td className="px-5 py-3.5">
+                          <td className="px-3 py-3 whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => handleCopyPhone(drv)}
                               title="Copy contact number"
-                              className="group -ml-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-xs font-semibold text-[#000000] tabular-nums transition-colors hover:bg-[#EEF2FF] hover:text-[#0023BC]"
+                              className="group -ml-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-mono text-xs font-semibold text-[#000000] tabular-nums transition-colors hover:bg-[#EEF2FF] hover:text-[#0023BC]"
                             >
-                              <Phone className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#0023BC]" />
+                              <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-[#0023BC]" />
                               <span>{drv.contactNo}</span>
                               {isCopied ? (
-                                <Check className="h-3 w-3 text-emerald-600" />
+                                <Check className="h-3 w-3 shrink-0 text-emerald-600" />
                               ) : (
-                                <Copy className="h-3 w-3 text-slate-300 group-hover:text-[#0023BC]" />
+                                <Copy className="h-3 w-3 shrink-0 text-slate-300 group-hover:text-[#0023BC]" />
                               )}
                             </button>
                           </td>
 
-                          <td className="px-5 py-3.5">{renderVanBadge(drv)}</td>
+                          <td className="px-3 py-3 whitespace-nowrap">{renderVanBadge(drv)}</td>
 
-                          <td className="px-5 py-3.5">
-                            <p className="text-xs font-bold text-[#000000]">{drv.vanName}</p>
-                            <div className="mt-0.5 flex items-center gap-1.5">
-                              <span className="inline-flex items-center rounded border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#000000] tabular-nums">
+                          <td className="max-w-[165px] px-3 py-3">
+                            <p
+                              title={drv.vanName}
+                              className="truncate text-xs font-bold text-[#000000]"
+                            >
+                              {drv.vanName}
+                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center rounded border border-[#D4D8E8] bg-[#F4F6FC] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#000000] tabular-nums whitespace-nowrap">
                                 {drv.vehicleNumber}
                               </span>
-                              <span className="text-[11px] text-slate-500">
-                                {tType === 'SCHOOL_VAN' ? 'School-Managed' : 'Parent-Managed'}
+                              <span className="text-[10px] text-slate-500 whitespace-nowrap">
+                                {tType === 'SCHOOL_VAN' ? 'School' : 'Parent'}
                               </span>
                             </div>
                           </td>
 
                           {showFinancials && (
-                            <td className="px-5 py-3.5">{renderSalaryCell(drv)}</td>
+                            <td className="px-3 py-3 whitespace-nowrap">{renderSalaryCell(drv)}</td>
                           )}
 
-                          <td className="px-5 py-3.5">
+                          <td className="max-w-[155px] px-3 py-3">
                             <button
                               type="button"
                               onClick={() => setSelectedDriverId(drv.id)}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#0023BC] tabular-nums transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-2 py-1 text-xs font-bold text-[#0023BC] tabular-nums transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
                             >
-                              <Users className="h-3.5 w-3.5" />
+                              <Users className="h-3 w-3 shrink-0" />
                               <span>
                                 {formatNumber(assignedCount)} student
                                 {assignedCount === 1 ? '' : 's'}
                               </span>
                             </button>
                             {driverEntryById.get(drv.id)?.breakdownLabel && (
-                              <p className="mt-1 max-w-[240px] text-[11px] font-medium text-slate-600">
+                              <p
+                                title={driverEntryById.get(drv.id)?.breakdownLabel}
+                                className="mt-1 truncate text-[10px] font-medium text-slate-600"
+                              >
                                 {driverEntryById.get(drv.id)?.breakdownLabel}
                               </p>
                             )}
                           </td>
 
-                          <td className="px-5 py-3.5">
+                          <td className="px-3 py-3 whitespace-nowrap">
                             {canManage ? (
                               <button
                                 type="button"
                                 onClick={() => handleToggleStatus(drv)}
                                 title="Click to toggle Active / Inactive"
-                                className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                                className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                                   drv.status === 'ACTIVE'
                                     ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100'
                                     : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-200'
@@ -749,7 +764,7 @@ export function TransportPage() {
                               </button>
                             ) : (
                               <span
-                                className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                                className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold whitespace-nowrap ${
                                   drv.status === 'ACTIVE'
                                     ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200'
                                     : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200'
@@ -760,10 +775,10 @@ export function TransportPage() {
                             )}
                           </td>
 
-                          <td className="px-5 py-3.5 text-right">
+                          <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
                             {canManage ? (
                               isConfirmingDelete ? (
-                                <div className="inline-flex items-center gap-1.5">
+                                <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -773,36 +788,36 @@ export function TransportPage() {
                                         setSelectedDriverId(null);
                                       }
                                     }}
-                                    className="inline-flex h-8 items-center rounded-md bg-rose-600 px-2.5 text-xs font-bold text-white hover:bg-rose-700 whitespace-nowrap"
+                                    className="inline-flex h-8 items-center rounded-md bg-rose-600 px-2 text-xs font-bold text-white hover:bg-rose-700 whitespace-nowrap"
                                   >
                                     Confirm
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="inline-flex h-8 items-center rounded-md border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                    className="inline-flex h-8 items-center rounded-md border border-[#D4D8E8] bg-white px-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                                   >
                                     Cancel
                                   </button>
                                 </div>
                               ) : (
-                                <div className="inline-flex items-center gap-1.5">
+                                <div className="inline-flex items-center gap-1">
                                   {showFinancials && isEligibleForDriverPayslip(drv) && (
                                     <button
                                       type="button"
                                       onClick={() => setPayslipDriverId(drv.id)}
-                                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#B8F00F] px-2.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+                                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#B8F00F] px-2 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
                                     >
-                                      <Receipt className="h-3.5 w-3.5" />
+                                      <Receipt className="h-3.5 w-3.5 shrink-0" />
                                       <span>Payslip</span>
                                     </button>
                                   )}
                                   <button
                                     type="button"
                                     onClick={() => handleOpenEdit(drv)}
-                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#000000] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF] hover:text-[#0023BC]"
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2 text-xs font-semibold text-[#000000] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF] hover:text-[#0023BC] whitespace-nowrap"
                                   >
-                                    <Edit3 className="h-3.5 w-3.5" />
+                                    <Edit3 className="h-3.5 w-3.5 shrink-0" />
                                     <span>Edit</span>
                                   </button>
                                   <button
@@ -815,7 +830,7 @@ export function TransportPage() {
                                       }
                                     }}
                                     aria-label={`Delete ${drv.driverName}`}
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4D8E8] bg-white text-slate-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4D8E8] bg-white text-slate-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -825,9 +840,9 @@ export function TransportPage() {
                               <button
                                 type="button"
                                 onClick={() => setSelectedDriverId(drv.id)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#0023BC] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF]"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-[#0023BC] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF] whitespace-nowrap"
                               >
-                                <Eye className="h-3.5 w-3.5" />
+                                <Eye className="h-3.5 w-3.5 shrink-0" />
                                 <span>Details</span>
                               </button>
                             )}
@@ -917,7 +932,7 @@ export function TransportPage() {
                           <button
                             type="button"
                             onClick={() => setSelectedDriverId(drv.id)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#0023BC] tabular-nums"
+                            className="inline-flex min-h-[40px] items-center gap-1 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-3 py-1.5 text-xs font-bold text-[#0023BC] tabular-nums"
                           >
                             <Users className="h-3 w-3" />
                             <span>
@@ -928,7 +943,7 @@ export function TransportPage() {
                         </div>
 
                         {canManage && (
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             {isConfirmingDelete ? (
                               <>
                                 <button
@@ -937,14 +952,14 @@ export function TransportPage() {
                                     deleteDriver(drv.id);
                                     setConfirmDeleteId(null);
                                   }}
-                                  className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-bold text-white"
+                                  className="min-h-[40px] rounded-md bg-rose-600 px-3 py-1.5 text-xs font-bold text-white"
                                 >
                                   Confirm Delete
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="rounded-md border border-[#D4D8E8] px-3 py-1.5 text-xs font-semibold text-slate-600"
+                                  className="min-h-[40px] rounded-md border border-[#D4D8E8] px-3 py-1.5 text-xs font-semibold text-slate-600"
                                 >
                                   Cancel
                                 </button>
@@ -955,7 +970,7 @@ export function TransportPage() {
                                   <button
                                     type="button"
                                     onClick={() => setPayslipDriverId(drv.id)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-[#B8F00F] px-3 py-1.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09]"
+                                    className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-[#B8F00F] px-3 py-1.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09]"
                                   >
                                     <Receipt className="h-3.5 w-3.5" />
                                     <span>Payslip</span>
@@ -964,7 +979,7 @@ export function TransportPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(drv)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-3 py-1.5 text-xs font-semibold text-[#000000]"
+                                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-3 py-1.5 text-xs font-semibold text-[#000000]"
                                 >
                                   <Edit3 className="h-3.5 w-3.5" />
                                   <span>Edit</span>
@@ -978,7 +993,7 @@ export function TransportPage() {
                                       setConfirmDeleteId(drv.id);
                                     }
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
+                                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   <span>Delete</span>

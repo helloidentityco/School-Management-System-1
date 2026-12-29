@@ -150,7 +150,7 @@ export function RegisterSchoolPage() {
       <header className="border-b border-[#D4D8E8] bg-white">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
           <Link to="/" className="shrink-0">
-            <IdentityLogo size="sm" showProductTag />
+            <IdentityLogo size="sm" />
           </Link>
 
           <div className="flex items-center gap-4 text-sm">
@@ -178,7 +178,7 @@ export function RegisterSchoolPage() {
           <div className="lg:col-span-7 rounded-xl border border-[#D4D8E8] bg-white p-6 sm:p-8">
             <div className="border-b border-slate-100 pb-5">
               <div className="mb-3">
-                <IdentityLogo size="md" showProductTag />
+                <IdentityLogo size="md" />
               </div>
               <p className="text-xs font-semibold text-[#0023BC]">Self-Service Onboarding</p>
               <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-[#000000]">
