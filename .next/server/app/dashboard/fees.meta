@@ -1,0 +1,38 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/dashboard/layout,_N_T_/dashboard/fees/layout,_N_T_/dashboard/fees/page,_N_T_/dashboard/fees"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/dashboard/fees/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 96,
+            "slots": {
+              "children": {
+                "hints": 160,
+                "slots": null
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/8903d55874ab8e5a004fe46c05ade6b43b67a7e06d8cff72037d99b5c9ad41bd/$/dashboard/fees",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/dashboard/fees/page"
+    },
+    "isFallback": false
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "version": 3,
+  "pages404": true,
+  "appType": "app",
+  "caseSensitive": false,
+  "basePath": "",
+  "redirects": [
+    {
+      "source": "/:path+/",
+      "destination": "/:path+",
+      "internal": true,
+      "priority": true,
+      "statusCode": 308,
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))/$"
+    }
+  ],
+  "headers": [],
+  "onMatchHeaders": [],
+  "rewrites": {
+    "beforeFiles": [],
+    "afterFiles": [],
+    "fallback": []
+  },
+  "dynamicRoutes": [],
+  "staticRoutes": [
+    {
+      "page": "/",
+      "regex": "^/(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/(?:/)?$"
+    },
+    {
+      "page": "/_global-error",
+      "regex": "^/_global\\-error(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_global\\-error(?:/)?$"
+    },
+    {
+      "page": "/_not-found",
+      "regex": "^/_not\\-found(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_not\\-found(?:/)?$"
+    },
+    {
+      "page": "/dashboard",
+      "regex": "^/dashboard(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard(?:/)?$"
+    },
+    {
+      "page": "/dashboard/associate-admins",
+      "regex": "^/dashboard/associate\\-admins(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/associate\\-admins(?:/)?$"
+    },
+    {
+      "page": "/dashboard/attendance/employees",
+      "regex": "^/dashboard/attendance/employees(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/attendance/employees(?:/)?$"
+    },
+    {
+      "page": "/dashboard/attendance/students",
+      "regex": "^/dashboard/attendance/students(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/attendance/students(?:/)?$"
+    },
+    {
+      "page": "/dashboard/billing",
+      "regex": "^/dashboard/billing(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/billing(?:/)?$"
+    },
+    {
+      "page": "/dashboard/calendar",
+      "regex": "^/dashboard/calendar(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/calendar(?:/)?$"
+    },
+    {
+      "page": "/dashboard/classes",
+      "regex": "^/dashboard/classes(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/classes(?:/)?$"
+    },
+    {
+      "page": "/dashboard/fee-slips",
+      "regex": "^/dashboard/fee\\-slips(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/fee\\-slips(?:/)?$"
+    },
+    {
+      "page": "/dashboard/fees",
+      "regex": "^/dashboard/fees(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/fees(?:/)?$"
+    },
+    {
+      "page": "/dashboard/homework",
+      "regex": "^/dashboard/homework(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/homework(?:/)?$"
+    },
+    {
+      "page": "/dashboard/hr",
+      "regex": "^/dashboard/hr(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/hr(?:/)?$"
+    },
+    {
+      "page": "/dashboard/leaves",
+      "regex": "^/dashboard/leaves(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/leaves(?:/)?$"
+    },
+    {
+      "page": "/dashboard/lesson-plans",
+      "regex": "^/dashboard/lesson\\-plans(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/lesson\\-plans(?:/)?$"
+    },
+    {
+      "page": "/dashboard/marks",
+      "regex": "^/dashboard/marks(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/marks(?:/)?$"
+    },
+    {
+      "page": "/dashboard/payroll",
+      "regex": "^/dashboard/payroll(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/payroll(?:/)?$"
+    },
+    {
+      "page": "/dashboard/salaries",
+      "regex": "^/dashboard/salaries(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/salaries(?:/)?$"
+    },
+    {
+      "page": "/dashboard/schools",
+      "regex": "^/dashboard/schools(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/schools(?:/)?$"
+    },
+    {
+      "page": "/dashboard/students",
+      "regex": "^/dashboard/students(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/students(?:/)?$"
+    },
+    {
+      "page": "/dashboard/subscription",
+      "regex": "^/dashboard/subscription(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/subscription(?:/)?$"
+    },
+    {
+      "page": "/dashboard/transport",
+      "regex": "^/dashboard/transport(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/dashboard/transport(?:/)?$"
+    },
+    {
+      "page": "/login",
+      "regex": "^/login(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/login(?:/)?$"
+    },
+    {
+      "page": "/register-school",
+      "regex": "^/register\\-school(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/register\\-school(?:/)?$"
+    }
+  ],
+  "dataRoutes": [],
+  "rsc": {
+    "header": "rsc",
+    "varyHeader": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "prefetchHeader": "next-router-prefetch",
+    "didPostponeHeader": "x-nextjs-postponed",
+    "contentTypeHeader": "text/x-component",
+    "suffix": ".rsc",
+    "prefetchSegmentHeader": "next-router-segment-prefetch",
+    "prefetchSegmentSuffix": ".segment.rsc",
+    "prefetchSegmentDirSuffix": ".segments",
+    "clientParamParsing": false,
+    "dynamicRSCPrerender": false
+  },
+  "rewriteHeaders": {
+    "pathHeader": "x-nextjs-rewritten-path",
+    "queryHeader": "x-nextjs-rewritten-query"
+  }
+}

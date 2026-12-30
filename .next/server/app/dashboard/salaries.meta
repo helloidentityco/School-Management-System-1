@@ -1,0 +1,38 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/dashboard/layout,_N_T_/dashboard/salaries/layout,_N_T_/dashboard/salaries/page,_N_T_/dashboard/salaries"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/dashboard/salaries/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 96,
+            "slots": {
+              "children": {
+                "hints": 160,
+                "slots": null
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/797bcf05a7178072c69518467460e920a086fd12ce7c5e80a8575964fce39bd7/$/dashboard/salaries",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/dashboard/salaries/page"
+    },
+    "isFallback": false
+  }
+}

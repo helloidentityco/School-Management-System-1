@@ -1,0 +1,43 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/dashboard/layout,_N_T_/dashboard/attendance/layout,_N_T_/dashboard/attendance/students/layout,_N_T_/dashboard/attendance/students/page,_N_T_/dashboard/attendance/students"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/dashboard/attendance/students/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 96,
+            "slots": {
+              "children": {
+                "hints": 96,
+                "slots": {
+                  "children": {
+                    "hints": 160,
+                    "slots": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/6d8dd6ab2b8f433838d2e7f73183920159a2a3a9bf7a31050220be1cb4011f19/$/dashboard/attendance/students",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/dashboard/attendance/students/page"
+    },
+    "isFallback": false
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/dashboard/layout,_N_T_/dashboard/students/layout,_N_T_/dashboard/students/page,_N_T_/dashboard/students"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/dashboard/students/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 64,
+    "slots": {
+      "children": {
+        "hints": 96,
+        "slots": {
+          "children": {
+            "hints": 96,
+            "slots": {
+              "children": {
+                "hints": 160,
+                "slots": null
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/5e52c2c3e12ecd16faabea68d68e9380863ede02d16654c88fa924722c8993a7/$/dashboard/students",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/dashboard/students/page"
+    },
+    "isFallback": false
+  }
+}
