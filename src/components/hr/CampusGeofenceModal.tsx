@@ -29,7 +29,8 @@ interface CampusGeofenceModalProps {
 }
 
 export function CampusGeofenceModal({ open, onClose }: CampusGeofenceModalProps) {
-  const { activeSchool, activeRole, updateSchoolAttendanceGeofence } = useTenant();
+  const { activeSchool, activeRole, updateSchoolAttendanceGeofence, hasCampusPermission } =
+    useTenant();
 
   const [enabled, setEnabled] = useState(false);
   const [label, setLabel] = useState('');
@@ -62,7 +63,7 @@ export function CampusGeofenceModal({ open, onClose }: CampusGeofenceModalProps)
     setStatusMessage(null);
   }, [open, activeSchool.id, activeSchool.attendanceGeofence]);
 
-  if (!open || !isAdminRole(activeRole)) return null;
+  if (!open || (!isAdminRole(activeRole) && !hasCampusPermission('attendance'))) return null;
 
   const savedCfg = activeSchool.attendanceGeofence;
   const savedConfigured = isGeofenceConfigured(savedCfg);

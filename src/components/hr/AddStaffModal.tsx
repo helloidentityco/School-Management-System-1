@@ -78,9 +78,10 @@ export function AddStaffModal({ open, onClose }: AddStaffModalProps) {
     getSectionsForClass,
     addSectionToClasses,
     addStaffMember,
+    hasCampusPermission,
   } = useTenant();
-  const showFinancials = canViewFinancials(activeRole);
-  const canCreateSection = canManageSections(activeRole);
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
+  const canCreateSection = canManageSections(activeRole) || hasCampusPermission('classes');
   const defaultSubject = availableSubjects[0] ?? DEFAULT_SUBJECTS[0];
   const defaultRoleTitle = campusStaffRoles.includes('Teacher')
     ? 'Teacher'

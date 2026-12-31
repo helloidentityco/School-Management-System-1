@@ -86,9 +86,10 @@ export function AddStudentModal({
     getSectionsForClass,
     addStudent,
     openBillingModal,
+    hasCampusPermission,
   } = useTenant();
 
-  const showFinancials = canViewFinancials(activeRole);
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('fees');
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState('');

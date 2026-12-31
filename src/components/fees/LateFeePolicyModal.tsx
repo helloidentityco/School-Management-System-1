@@ -15,7 +15,13 @@ interface LateFeePolicyModalProps {
 }
 
 export function LateFeePolicyModal({ open, onClose }: LateFeePolicyModalProps) {
-  const { activeRole, activeSchool, activeLateFeePolicy, updateLateFeePolicy } = useTenant();
+  const {
+    activeRole,
+    activeSchool,
+    activeLateFeePolicy,
+    updateLateFeePolicy,
+    hasCampusPermission,
+  } = useTenant();
 
   const [graceDayInput, setGraceDayInput] = useState(String(activeLateFeePolicy.graceDay));
   const [defaultAmountInput, setDefaultAmountInput] = useState(
@@ -41,7 +47,7 @@ export function LateFeePolicyModal({ open, onClose }: LateFeePolicyModalProps) {
     return () => document.removeEventListener('keydown', handleEsc);
   }, [open, onClose]);
 
-  if (!open || !canViewFinancials(activeRole)) return null;
+  if (!open || (!canViewFinancials(activeRole) && !hasCampusPermission('fees'))) return null;
 
   const previewPolicy: LateFeePolicy = normalizeLateFeePolicy({
     graceDay: Number(graceDayInput) || 10,

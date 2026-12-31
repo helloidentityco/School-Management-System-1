@@ -62,8 +62,8 @@ export function EmployeePfLedgerModal({
   selfServiceReadOnly = false,
   onClose,
 }: EmployeePfLedgerModalProps) {
-  const { activeRole, activeSchool, parentSchool, showToast } = useTenant();
-  const showFinancials = canViewFinancials(activeRole);
+  const { activeRole, activeSchool, parentSchool, showToast, hasCampusPermission } = useTenant();
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
 
   useEffect(() => {
     if (!open) return;

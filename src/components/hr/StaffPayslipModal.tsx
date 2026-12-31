@@ -65,9 +65,10 @@ export function StaffPayslipModal({
     getEmployeeLeaveDeduction,
     setEmployeeLeaveDeduction,
     showToast,
+    hasCampusPermission,
   } = useTenant();
 
-  const showFinancials = canViewFinancials(activeRole);
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
   const initialParts = parsePayMonthParts(initialPayMonth);
   const [selectedMonth, setSelectedMonth] = useState<string>(initialParts.month);
   const [selectedYear, setSelectedYear] = useState<string>(initialParts.year);
@@ -767,7 +768,7 @@ export function StaffPayslipModal({
         <div className="overflow-y-auto p-4 sm:p-6">
           <article
             id="staff-payslip-printable-sheet"
-            className="mx-auto overflow-hidden rounded-xl border border-[#D4D8E8] bg-white shadow-xs"
+            className="print-paper-surface mx-auto overflow-hidden rounded-xl border border-[#D4D8E8] bg-white shadow-xs"
           >
             <div className="bg-[#0023BC] px-6 py-5 text-white">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

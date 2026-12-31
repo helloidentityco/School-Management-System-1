@@ -44,10 +44,10 @@ import { LateFeePolicyModal } from '../components/fees/LateFeePolicyModal';
 type StatusFilter = 'ALL' | FeeSlipStatus;
 
 export function FeeSlipsPage() {
-  const { activeRole, hasPermission } = useTenant();
+  const { activeRole, hasPermission, hasCampusPermission } = useTenant();
 
   // Strict Principal / Super Admin / permitted Associate Admin financial RBAC guard
-  if (!canViewFinancials(activeRole) && !hasPermission('fee_slips')) {
+  if (!canViewFinancials(activeRole) && !hasPermission('fee_slips') && !hasCampusPermission('fees')) {
     return (
       <div className="mx-auto max-w-2xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -279,6 +279,7 @@ function FeeVouchersAdminContent() {
 
           <button
             type="button"
+            data-tour-target="tour-fees-generate"
             onClick={() => setGenerateOpen(true)}
             className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-4 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
           >

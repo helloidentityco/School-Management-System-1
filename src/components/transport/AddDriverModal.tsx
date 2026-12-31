@@ -36,9 +36,9 @@ interface AddDriverModalProps {
 }
 
 export function AddDriverModal({ open, onClose, editingDriver = null }: AddDriverModalProps) {
-  const { activeRole, activeSchool, addDriver, updateDriver } = useTenant();
+  const { activeRole, activeSchool, addDriver, updateDriver, hasCampusPermission } = useTenant();
 
-  const showFinancials = canViewFinancials(activeRole);
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
 
   const [driverName, setDriverName] = useState('');
   const [contactNo, setContactNo] = useState('');
@@ -364,7 +364,7 @@ export function AddDriverModal({ open, onClose, editingDriver = null }: AddDrive
             </div>
           </div>
 
-          {/* Principal-Only Monthly Salary (PKR) — strictly hidden from STAFF_ADMIN & TEACHER */}
+          {/* Monthly Salary (PKR) — strictly restricted to Principal, Super Admin, and Payroll-permitted Associate Admins */}
           {showFinancials && (
             transportType === 'SCHOOL_VAN' ? (
               <div className="rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] p-4">
@@ -413,7 +413,7 @@ export function AddDriverModal({ open, onClose, editingDriver = null }: AddDrive
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
                   Type the exact monthly salary in PKR. Strictly confidential to the School Principal
-                  &amp; Super Admin—hidden from Admin Staff and Teachers.
+                  &amp; Payroll-permitted Associate Admins—hidden from unauthorized staff and Teachers.
                 </p>
               </div>
             ) : (

@@ -54,6 +54,7 @@ export function StudentAttendancePage() {
     currentStaffMember,
     getSectionsForClass,
     saveStudentAttendance,
+    hasCampusPermission,
   } = useTenant();
 
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIsoDate());
@@ -68,8 +69,9 @@ export function StudentAttendancePage() {
 
   const lastScopeKeyRef = useRef<string>('');
 
+  const canManageAttendance = isAdminRole(activeRole) || hasCampusPermission('attendance');
   const canAccess =
-    isAdminRole(activeRole) ||
+    canManageAttendance ||
     hasPermission('attendance_students') ||
     activeRole === 'TEACHER' ||
     activeRole === 'STUDENT_PARENT';
@@ -555,7 +557,7 @@ export function StudentAttendancePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {isAdminRole(activeRole) && (
+          {canManageAttendance && (
             <>
               <button
                 type="button"
@@ -612,7 +614,7 @@ export function StudentAttendancePage() {
         }}
       />
 
-      {isAdminRole(activeRole) && (
+      {canManageAttendance && (
         <TeacherClassAssignModal
           open={assignClassesOpen}
           allowTeacherPicker

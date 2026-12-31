@@ -52,14 +52,13 @@ export function SubjectSelect({
     availableSubjects,
     addCustomSubject,
     removeCustomSubject,
+    hasCampusPermission,
   } = useTenant();
 
+  const canManageAcademics = isAdminRole(activeRole) || hasCampusPermission('academics');
   const canAdd =
-    allowAdd !== undefined
-      ? allowAdd
-      : isAdminRole(activeRole) || activeRole === 'TEACHER';
-  const canManage =
-    allowManageCustom && isAdminRole(activeRole) && activeCustomSubjects.length > 0;
+    allowAdd !== undefined ? allowAdd : canManageAcademics || activeRole === 'TEACHER';
+  const canManage = allowManageCustom && canManageAcademics && activeCustomSubjects.length > 0;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'manage'>('add');
@@ -281,7 +280,7 @@ export function SubjectSelect({
                 </div>
 
                 {/* Admin Custom Subject Manager */}
-                {isAdminRole(activeRole) && customOptions.length > 0 && (
+                {canManageAcademics && customOptions.length > 0 && (
                   <div className="rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold text-[#000000]">

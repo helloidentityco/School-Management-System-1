@@ -54,6 +54,7 @@ export function LeavesManagementPage() {
     leaveRequests,
     currentStudent,
     hasPermission,
+    hasCampusPermission,
     currentStaffMember,
     approvePaidLeave,
     approveUnpaidLeave,
@@ -61,7 +62,8 @@ export function LeavesManagementPage() {
     rejectLeaveRequest,
   } = useTenant();
 
-  const isAdmin = isAdminRole(activeRole) || hasPermission('leaves');
+  const isAdmin =
+    isAdminRole(activeRole) || hasPermission('leaves') || hasCampusPermission('leaves');
 
   const [statusTab, setStatusTab] = useState<StatusFilterTab>(
     isAdmin ? 'Pending' : 'All'
@@ -76,9 +78,12 @@ export function LeavesManagementPage() {
     note: string;
   } | null>(null);
 
+  const isSelfEmployeeLeaves =
+    activeRole === 'TEACHER' || (activeRole === 'SCHOOL_ASSOCIATE_ADMIN' && !isAdmin);
+
   const canAccess =
     isAdmin ||
-    activeRole === 'TEACHER' ||
+    isSelfEmployeeLeaves ||
     activeRole === 'STUDENT_PARENT';
 
   const teacherProfile = currentStaffMember;
@@ -88,7 +93,7 @@ export function LeavesManagementPage() {
     if (isAdmin) {
       return activeLeaveRequests;
     }
-    if (activeRole === 'TEACHER') {
+    if (isSelfEmployeeLeaves) {
       if (!teacherProfile) return [];
       return activeLeaveRequests.filter(
         (r) =>

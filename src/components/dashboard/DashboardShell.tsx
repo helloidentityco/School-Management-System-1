@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Compass,
   GitBranch,
   Info,
   Lock,
@@ -19,6 +20,7 @@ import { getNavigationForRole } from '../../lib/navigation';
 import {
   canViewSubscriptionBanner,
   getRoutePermissionRequirement,
+  getSchoolAssociateRouteRequirement,
   getSchoolBranchAllowance,
   hasAnyAssociateBillingPermission,
   hasAssociatePermission,
@@ -26,6 +28,7 @@ import {
   isMainSchool,
 } from '../../lib/types';
 import { CampusLevelBadge } from '../ui/BrandMark';
+import { ThemeToggleButton } from '../ui/ThemeToggleButton';
 import { IdentityLogo } from '../brand/IdentityLogo';
 import { CampusSwitcher } from './CampusSwitcher';
 import { KarachiClockBadge } from './KarachiClockBadge';
@@ -34,11 +37,21 @@ import { UserProfileMenu } from './UserProfileMenu';
 import { TrialStatusBanner } from './TrialStatusBanner';
 import { SubscriptionPlansModal } from '../billing/SubscriptionPlansModal';
 import { EduCoreAiAssistant } from '../ai/EduCoreAiAssistant';
-import { OnboardingNextStepBar } from './OnboardingNextStepBar';
+import { SpotlightGuidedTour } from '../tour/SpotlightGuidedTour';
+import { GuidedTourProvider, useGuidedTour } from '../../context/GuidedTourContext';
 import { TenantLockoutScreen } from './TenantLockoutScreen';
 import { AssociateAccessScreen } from './AssociateAccessScreen';
 
 export function DashboardShell() {
+  return (
+    <GuidedTourProvider>
+      <DashboardShellInner />
+    </GuidedTourProvider>
+  );
+}
+
+function DashboardShellInner() {
+  const { isOpen: isTourOpen, canLaunchTour, startTour } = useGuidedTour();
   const {
     currentUser,
     currentStudent,
@@ -51,6 +64,8 @@ export function DashboardShell() {
     isSuperAdminSession,
     isDriverSession,
     isAssociateAccountDeactivated,
+    isSchoolAssociateDeactivated,
+    hasCampusPermission,
     isTenantLocked,
     tenantLockStatus,
     tenantPayments,
@@ -76,7 +91,10 @@ export function DashboardShell() {
     activeRole,
     activeSchool,
     currentUser?.associatePermissions,
-    { isDriver: isDriverSession }
+    {
+      isDriver: isDriverSession,
+      campusPermissions: currentUser?.campusPermissions,
+    }
   );
   const activeIsMain = isMainSchool(activeSchool);
   const isSubscriptionRoute =
@@ -102,6 +120,15 @@ export function DashboardShell() {
     if (req === 'SUPER_ADMIN_ONLY') return true;
     if (req === 'BILLING_ANY') return !hasAnyAssociateBillingPermission(currentUser);
     return !hasAssociatePermission(currentUser, req);
+  })();
+  const isSchoolAssociateRouteDenied = (() => {
+    if (activeRole !== 'SCHOOL_ASSOCIATE_ADMIN') return false;
+    if (isSchoolAssociateDeactivated) return true;
+    const req = getSchoolAssociateRouteRequirement(location.pathname);
+    if (!req) return false;
+    if (req === 'SELF_ATTENDANCE_ALLOWED' || req === 'SELF_LEAVE_ALLOWED') return false;
+    if (req === 'SUPER_ADMIN_ONLY' || req === 'PRINCIPAL_ONLY') return true;
+    return !hasCampusPermission(req);
   })();
   const isDriverRouteDenied = isDriverSession && !isDriverAllowedPath(location.pathname);
   const canAccessCurrentRoute =
@@ -151,12 +178,12 @@ export function DashboardShell() {
                   onClick={onNavigate}
                   title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
-                    `group flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 ${
+                    `group flex min-h-[40px] items-center gap-3 rounded-xl px-3 py-2 text-sm transition-all duration-150 ${
                       collapsed ? 'justify-center px-2' : ''
                     } ${
                       isActive
-                        ? 'border-l-4 border-[#B8F00F] bg-[#EEF2FF] font-bold text-[#000000]'
-                        : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-[#000000]'
+                        ? 'border-l-[3px] border-[#2F5BFF] bg-[#EEF2FF] font-bold text-[#0B1E5B] dark:border-[#B4F73E] dark:bg-[#3366FF]/18 dark:text-[#F8FAFC] dark:shadow-[inset_0_0_0_1px_rgba(79,117,255,0.28)]'
+                        : 'font-medium text-[#475569] hover:bg-[#EEF2FF]/70 hover:text-[#060B23] dark:text-[#A3B3D3] dark:hover:bg-[#0D1740] dark:hover:text-[#F8FAFC]'
                     }`
                   }
                 >
@@ -164,7 +191,9 @@ export function DashboardShell() {
                     <>
                       <Icon
                         className={`h-[18px] w-[18px] shrink-0 transition-colors ${
-                          isActive ? 'text-[#0023BC]' : 'text-slate-400 group-hover:text-slate-600'
+                          isActive
+                            ? 'text-[#2F5BFF] dark:text-[#B4F73E]'
+                            : 'text-slate-400 group-hover:text-[#0B1E5B] dark:text-[#6F82A8] dark:group-hover:text-[#B4F73E]'
                         }`}
                       />
                       {!collapsed && <span className="truncate">{item.label}</span>}
@@ -185,13 +214,25 @@ export function DashboardShell() {
         activeRole === 'ASSOCIATE_ADMIN' ? (
           <div className="mb-2.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#000000] truncate">Associate Admin</span>
+              <span className="font-semibold text-[#000000] truncate">Platform Associate</span>
               <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
                 Modular
               </span>
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
               {currentUser?.associatePermissions?.length ?? 0} assigned module(s)
+            </p>
+          </div>
+        ) : activeRole === 'SCHOOL_ASSOCIATE_ADMIN' ? (
+          <div className="mb-2.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#000000] truncate">Campus Associate</span>
+              <span className="rounded bg-[#B8F00F]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#000000] dark:bg-[#B4F73E]/20 dark:text-[#B4F73E]">
+                {currentUser?.campusPermissions?.length ?? 0} Mod
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500 truncate">
+              {activeSchool.name} · {currentUser?.campusPermissions?.length ?? 0} assigned
             </p>
           </div>
         ) : (
@@ -251,9 +292,9 @@ export function DashboardShell() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#F4F6FC] text-[#000000] flex flex-col">
-      {/* Top Unified SaaS Header */}
-      <header className="print:hidden sticky top-0 z-30 flex h-14 sm:h-16 w-full max-w-full shrink-0 items-center justify-between gap-1 sm:gap-2 md:gap-3 border-b border-[#D4D8E8] bg-white px-2 sm:px-4 lg:px-5 2xl:px-6">
+    <div className="min-h-screen overflow-x-clip bg-[#F4F7FC] text-[#060B23] dark:bg-transparent dark:text-[#F8FAFC] flex flex-col">
+      {/* Top Unified Glassmorphic SaaS Header */}
+      <header className="print:hidden sticky top-0 z-30 flex h-14 sm:h-16 w-full max-w-full shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-[#DCE4F2] bg-white/90 px-2 backdrop-blur-xl sm:px-4 lg:px-5 2xl:px-6 dark:border-[#4F75FF]/22 dark:bg-[#070D26]/86">
         {/* Left: Mobile Trigger + Brand + Campus Switcher */}
         <div className="flex min-w-0 items-center gap-1 sm:gap-2 md:gap-3">
           <button
@@ -284,8 +325,8 @@ export function DashboardShell() {
           </div>
         </div>
 
-        {/* Right: Active Context Indicator + Optional Register Link + Clock + Notifications + User Profile Menu */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2 md:gap-2.5">
+        {/* Right: Active Context Indicator + Optional Register Link + Clock + Theme + Notifications + User Profile Menu */}
+        <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5 md:gap-2">
           {/* Active Context Indicator Pill on wide desktop */}
           <div
             title={
@@ -320,7 +361,21 @@ export function DashboardShell() {
             </Link>
           )}
 
+          {canLaunchTour && (
+            <button
+              type="button"
+              onClick={startTour}
+              aria-label="Take Guided Tour"
+              className="print:hidden inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 sm:px-3 text-xs font-semibold text-[#0023BC] transition hover:bg-[#E0E7FF] dark:border-[#B4F73E]/35 dark:bg-[#B4F73E]/12 dark:text-[#B4F73E] dark:hover:bg-[#B4F73E]/20 whitespace-nowrap cursor-pointer"
+            >
+              <Compass className="h-4 w-4 shrink-0" />
+              <span className="hidden md:inline">Take Guided Tour</span>
+            </button>
+          )}
+
           <KarachiClockBadge />
+
+          <ThemeToggleButton />
 
           <NotificationBell />
 
@@ -367,7 +422,7 @@ export function DashboardShell() {
       <div className="flex flex-1 min-h-0">
         {/* Desktop Collapsible Sidebar */}
         <aside
-          className={`print:hidden hidden lg:flex flex-col shrink-0 border-r border-[#D4D8E8] bg-white transition-[width] duration-200 ${
+          className={`print:hidden hidden lg:flex flex-col shrink-0 border-r border-[#DCE4F2] bg-white transition-[width] duration-200 dark:border-[#4F75FF]/22 dark:bg-[#070D26] ${
             sidebarCollapsed ? 'w-[72px]' : 'w-[256px]'
           }`}
         >
@@ -379,7 +434,7 @@ export function DashboardShell() {
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <div
-              className="fixed inset-0 bg-[#000000]/45 backdrop-blur-[1px] transition-opacity"
+              className="fixed inset-0 bg-[#04071A]/60 backdrop-blur-[2px] transition-opacity"
               onClick={() => setMobileMenuOpen(false)}
               aria-hidden="true"
             />
@@ -387,7 +442,7 @@ export function DashboardShell() {
               role="dialog"
               aria-modal="true"
               aria-label="Mobile navigation menu"
-              className="relative z-10 flex h-[100dvh] max-h-[100dvh] w-[280px] max-w-[85vw] flex-col bg-white shadow-xl"
+              className="relative z-10 flex h-[100dvh] max-h-[100dvh] w-[280px] max-w-[85vw] flex-col bg-white shadow-xl dark:border-r dark:border-[#4F75FF]/25 dark:bg-[#070D26]"
             >
               <div className="flex h-14 shrink-0 items-center justify-end border-b border-[#D4D8E8] px-4">
                 <button
@@ -409,7 +464,9 @@ export function DashboardShell() {
         <main className="flex-1 min-w-0">
           <div
             className={`mx-auto max-w-[1280px] px-3 pt-4 sm:px-6 sm:pt-6 lg:px-8 ${
-              activeRole !== 'STUDENT_PARENT' ? 'pb-24 sm:pb-8' : 'pb-8'
+              !isTenantLocked && !isDriverSession && activeRole !== 'ASSOCIATE_ADMIN'
+                ? 'pb-24 sm:pb-8'
+                : 'pb-8'
             }`}
           >
             {/* Success / Info / Warning Toast Banner */}
@@ -486,6 +543,14 @@ export function DashboardShell() {
                 mode="ACCESS_DENIED"
                 blockedPath={location.pathname}
               />
+            ) : activeRole === 'SCHOOL_ASSOCIATE_ADMIN' && isSchoolAssociateDeactivated ? (
+              <AssociateAccessScreen mode="ACCOUNT_DEACTIVATED" scope="CAMPUS" />
+            ) : activeRole === 'SCHOOL_ASSOCIATE_ADMIN' && isSchoolAssociateRouteDenied ? (
+              <AssociateAccessScreen
+                mode="ACCESS_DENIED"
+                scope="CAMPUS"
+                blockedPath={location.pathname}
+              />
             ) : isDriverRouteDenied ? (
               <div className="mx-auto max-w-xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center">
                 <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700">
@@ -527,14 +592,14 @@ export function DashboardShell() {
       {/* Accessible Global Modals */}
       <SubscriptionPlansModal />
 
-      {/* Non-blocking Guided Onboarding Next-Step Bar (SCHOOL_ADMIN only, hidden during lockout) */}
-      {!isTenantLocked && activeRole === 'SCHOOL_ADMIN' && <OnboardingNextStepBar />}
+      {/* Interactive Spotlight Guided Tour (SCHOOL_ADMIN only, hidden during lockout) */}
+      <SpotlightGuidedTour />
 
-      {/* Role-Scoped EduCore AI Assistant (Hidden for Student/Parent, Associate Admin, Driver, and during lockout) */}
+      {/* Role-Scoped Identity AI Assistant (Hidden for Platform Associate Admin, Driver, during lockout, and while tour dock is active) */}
       {!isTenantLocked &&
         !isDriverSession &&
-        activeRole !== 'STUDENT_PARENT' &&
-        activeRole !== 'ASSOCIATE_ADMIN' && <EduCoreAiAssistant />}
+        activeRole !== 'ASSOCIATE_ADMIN' &&
+        !isTourOpen && <EduCoreAiAssistant />}
     </div>
   );
 }

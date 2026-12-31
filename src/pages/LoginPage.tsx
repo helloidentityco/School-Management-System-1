@@ -21,6 +21,7 @@ import { INITIAL_AUTH_ACCOUNTS } from '../lib/mock-data';
 import { AuthAccount, ROLE_META, UserRole } from '../lib/types';
 import { EducationIllustration } from '../components/auth/EducationIllustration';
 import { IdentityLogo } from '../components/brand/IdentityLogo';
+import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 
 interface LocationState {
   from?: string;
@@ -32,9 +33,9 @@ type RoleFilterValue = 'ALL' | UserRole;
 const ROLE_SELECT_OPTIONS: { value: RoleFilterValue; label: string }[] = [
   { value: 'ALL', label: 'All Roles (Auto-Detect by Email)' },
   { value: 'SUPER_ADMIN', label: 'Super Admin' },
-  { value: 'ASSOCIATE_ADMIN', label: 'Associate Admin' },
+  { value: 'ASSOCIATE_ADMIN', label: 'Platform Associate Admin' },
   { value: 'SCHOOL_ADMIN', label: 'Principal / School Admin' },
-  { value: 'STAFF_ADMIN', label: 'Admin Staff' },
+  { value: 'SCHOOL_ASSOCIATE_ADMIN', label: 'School Associate Admin' },
   { value: 'TEACHER', label: 'Teacher' },
   { value: 'STUDENT_PARENT', label: 'Student' },
 ];
@@ -204,24 +205,24 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0023BC] text-[#000000] flex flex-col lg:grid lg:grid-cols-12">
-      {/* ==================== LEFT PANEL (5 COLS, STEEL-BLUE BRAND CANVAS) ==================== */}
-      <aside className="relative flex flex-col items-center justify-between overflow-hidden bg-[#0023BC] px-6 py-10 text-white sm:px-10 lg:col-span-5 lg:min-h-screen lg:px-12 lg:py-12">
-        {/* Subtle decorative background rings */}
+    <div className="min-h-screen bg-[#0B1E5B] text-[#060B23] dark:bg-[#04071A] dark:text-[#F8FAFC] flex flex-col lg:grid lg:grid-cols-12">
+      {/* ==================== LEFT PANEL (5 COLS, BRAND CANVAS) ==================== */}
+      <aside className="identity-grid-bg relative flex flex-col items-center justify-between overflow-hidden bg-[#0B1E5B] px-6 py-10 text-white sm:px-10 lg:col-span-5 lg:min-h-screen lg:px-12 lg:py-12 dark:bg-[#050B24]">
+        {/* Ambient Midnight Glows */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -left-24 h-72 w-72 rounded-full border border-[#B8F00F]/25 bg-[#B8F00F]/[0.06]"
+          className="pointer-events-none absolute -top-24 -left-24 h-72 w-72 rounded-full border border-[#B4F73E]/25 bg-[#3366FF]/20 blur-2xl"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-28 -right-24 h-80 w-80 rounded-full border border-white/15 bg-white/[0.04]"
+          className="pointer-events-none absolute -bottom-28 -right-24 h-80 w-80 rounded-full border border-[#26C6DA]/20 bg-[#B4F73E]/10 blur-2xl"
         />
 
         {/* Top-Center Brand Emblem & Title */}
         <div className="relative z-10 flex flex-col items-center text-center">
           <Link
             to="/"
-            className="group inline-flex flex-col items-center gap-3 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F]/70"
+            className="group inline-flex flex-col items-center gap-3 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E]/70"
           >
             <div className="transition-transform duration-200 group-hover:scale-[1.03]">
               <IdentityLogo size="lg" surface="blue" />
@@ -229,9 +230,8 @@ export function LoginPage() {
           </Link>
 
           {/* Centered Welcome Headline */}
-          <h1 className="mt-6 max-w-md font-display text-xl font-semibold leading-snug tracking-tight text-white sm:text-2xl [text-wrap:balance]">
-            Complete School &amp; HR Automation Platform Designed for Modern Educational
-            Institutions — Welcome!
+          <h1 className="mt-6 max-w-md font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl [text-wrap:balance]">
+            Complete Campus Automation Platform Designed for Modern Educational Institutions.
           </h1>
         </div>
 
@@ -241,13 +241,13 @@ export function LoginPage() {
         </div>
 
         {/* Quiet bottom caption */}
-        <p className="relative z-10 mt-6 hidden text-center text-xs text-white/75 lg:block">
-          Multi-tenant 2-level campus hierarchy · Attendance · HR · Marks · Student Portal
+        <p className="relative z-10 mt-6 hidden text-center font-mono text-[11px] uppercase tracking-wider text-white/70 lg:block">
+          2-Level Hierarchy · Attendance · HR · Payroll · Student Portal
         </p>
       </aside>
 
-      {/* ==================== RIGHT PANEL (7 COLS, OVERLAPPING WHITE SHEET) ==================== */}
-      <main className="relative flex flex-1 flex-col justify-between bg-white px-6 py-8 shadow-[-18px_0_48px_rgba(0,0,0,0.14)] rounded-t-[36px] sm:px-10 lg:col-span-7 lg:min-h-screen lg:rounded-t-none lg:rounded-l-[48px] lg:px-16 lg:py-10">
+      {/* ==================== RIGHT PANEL (7 COLS, GLASSMORPHIC AUTH SHEET) ==================== */}
+      <main className="relative flex flex-1 flex-col justify-between bg-white px-6 py-8 shadow-[-18px_0_48px_rgba(0,0,0,0.22)] rounded-t-[36px] sm:px-10 lg:col-span-7 lg:min-h-screen lg:rounded-t-none lg:rounded-l-[44px] lg:border-l lg:border-[#DCE4F2] lg:px-16 lg:py-10 dark:bg-[#080F2C] dark:lg:border-[#4F75FF]/25">
         {/* Top Navigation Row */}
         <div className="flex items-center justify-between gap-4">
           <Link
@@ -258,13 +258,16 @@ export function LoginPage() {
             <span>Back to Home</span>
           </Link>
 
-          <Link
-            to="/register-school"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0023BC] transition-colors hover:text-[#001B91] hover:underline whitespace-nowrap"
-          >
-            <span>Start 7-Day Free Trial</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <Link
+              to="/register-school"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0023BC] transition-colors hover:text-[#001B91] hover:underline whitespace-nowrap"
+            >
+              <span>Start 7-Day Free Trial</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+            <ThemeToggleButton />
+          </div>
         </div>
 
         {/* Centered Form Container */}
@@ -302,10 +305,10 @@ export function LoginPage() {
 
           {/* Heading */}
           <div className="text-center">
-            <h2 className="font-display text-3xl font-extrabold tracking-wide text-[#000000]">
-              SIGN IN
+            <h2 className="font-display text-3xl font-black uppercase tracking-[-0.02em] text-[#060B23] dark:text-[#F8FAFC]">
+              SIGN <span className="identity-gradient-text">IN</span>
             </h2>
-            <p className="mt-2 text-sm text-slate-500">
+            <p className="mt-2 text-sm text-[#64748B] dark:text-[#A3B3D3]">
               Select your role or pick a pre-seeded campus account to sign in.
             </p>
           </div>
@@ -428,10 +431,10 @@ export function LoginPage() {
             {/* Subtle Divider */}
             <div className="relative py-1">
               <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                <div className="w-full border-t border-[#D4D8E8]" />
+                <div className="w-full border-t border-[#DCE4F2] dark:border-[#4F75FF]/22" />
               </div>
               <div className="relative flex justify-center">
-                <span className="bg-white px-3 text-[11px] font-medium text-slate-400">
+                <span className="bg-white px-3 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#64748B] dark:bg-[#080F2C] dark:text-[#889BC2]">
                   Account Credentials
                 </span>
               </div>
@@ -510,20 +513,20 @@ export function LoginPage() {
             {/* Primary Sign In CTA */}
             <button
               type="submit"
-              className="mt-3 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B8F00F] px-5 text-sm font-bold tracking-wide text-[#000000] shadow-xs transition-colors hover:bg-[#A6DB09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/40"
+              className="identity-btn-primary mt-3 h-12 min-h-[48px] w-full text-sm uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E]/60"
             >
               <LogIn className="h-4 w-4" />
-              <span>SIGN IN</span>
+              <span>Sign In</span>
             </button>
           </form>
 
           {/* Self-Registration Footer Prompt */}
-          <div className="mt-7 border-t border-[#D4D8E8] pt-5 text-center">
-            <p className="text-xs text-slate-600">
+          <div className="mt-7 border-t border-[#DCE4F2] pt-5 text-center dark:border-[#4F75FF]/20">
+            <p className="text-xs text-[#475569] dark:text-[#A3B3D3]">
               New School?{' '}
               <Link
                 to="/register-school"
-                className="font-semibold text-[#0023BC] transition-colors hover:text-[#001B91] hover:underline"
+                className="font-semibold text-[#0B1E5B] transition-colors hover:underline dark:text-[#B4F73E]"
               >
                 Register Your School (7-Day Free Trial) →
               </Link>
@@ -532,8 +535,8 @@ export function LoginPage() {
         </div>
 
         {/* Quiet Footer */}
-        <p className="text-center text-[11px] text-slate-400">
-          © 2026 Identity · Role-Based Multi-Tenant School &amp; HR Management
+        <p className="text-center text-[11px] text-[#64748B] dark:text-[#6F82A8]">
+          © 2026 Identity · Role-Based Multi-Tenant Campus Platform
         </p>
       </main>
     </div>

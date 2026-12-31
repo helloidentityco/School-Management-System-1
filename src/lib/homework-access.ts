@@ -28,9 +28,11 @@ export interface HomeworkClassScopeInput {
   schoolId: string;
   staffMember?: StaffMember | null;
   staffMembers?: readonly StaffMember[];
-  currentUser?: Pick<AuthUser, 'staffId' | 'email' | 'name' | 'schoolId'> | null;
+  currentUser?: Pick<AuthUser, 'staffId' | 'email' | 'name' | 'schoolId' | 'campusPermissions'> | null;
   /** Optional active-campus class list; defaults to ALL_CLASS_OPTIONS. */
   campusClasses?: readonly string[];
+  /** True when a SCHOOL_ASSOCIATE_ADMIN has been granted the 'academics' campus permission. */
+  allowCampusAssociate?: boolean;
 }
 
 export interface HomeworkSubjectScopeInput {
@@ -114,7 +116,7 @@ export function resolveScopedTeacherRecord(input: {
  * Single source of truth for which classes a user can view/assign homework for
  * in the active campus (`schoolId`).
  *
- * - SUPER_ADMIN, SCHOOL_ADMIN / PRINCIPAL, STAFF_ADMIN: all active-campus classes
+ * - SUPER_ADMIN, SCHOOL_ADMIN / PRINCIPAL: all active-campus classes (SCHOOL_ASSOCIATE_ADMIN needs 'academics' permission)
  * - TEACHER: strictly deduplicated classes explicitly assigned to their campus staff record
  * - All other roles: []
  */
@@ -126,7 +128,12 @@ export function resolveAssignableClassesForHomework(
 
   const activeCampusClasses = getCampusCanonicalClasses(campusClasses);
 
-  if (isAdminRole(role)) {
+  if (
+    isAdminRole(role) ||
+    input.allowCampusAssociate ||
+    (role === 'SCHOOL_ASSOCIATE_ADMIN' &&
+      Boolean(input.currentUser?.campusPermissions?.includes('academics')))
+  ) {
     return activeCampusClasses;
   }
 
@@ -170,9 +177,12 @@ export function resolveTeacherAssignedSections(
 export function canAssignHomeworkToClass(
   role: UserRole,
   classId: string,
-  allowedClassIds: readonly string[]
+  allowedClassIds: readonly string[],
+  allowCampusAssociate = false
 ): boolean {
-  if (!isAdminRole(role) && role !== 'TEACHER') return false;
+  if (!isAdminRole(role) && role !== 'TEACHER' && !(role === 'SCHOOL_ASSOCIATE_ADMIN' && allowCampusAssociate)) {
+    return false;
+  }
   if (typeof classId !== 'string' || !classId.trim()) return false;
   if (!Array.isArray(allowedClassIds) || allowedClassIds.length === 0) return false;
 
@@ -193,10 +203,11 @@ export function isHomeworkInUserScope(
   role: UserRole,
   schoolId: string,
   allowedClassIds: readonly string[],
-  teacherAssignedSections: readonly string[]
+  teacherAssignedSections: readonly string[],
+  allowCampusAssociate = false
 ): boolean {
   if (hw.schoolId !== schoolId) return false;
-  if (isAdminRole(role)) return true;
+  if (isAdminRole(role) || (role === 'SCHOOL_ASSOCIATE_ADMIN' && allowCampusAssociate)) return true;
   if (role !== 'TEACHER') return false;
   if (!canAssignHomeworkToClass(role, hw.className, allowedClassIds)) return false;
 

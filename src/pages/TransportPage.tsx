@@ -57,6 +57,7 @@ export function TransportPage() {
     activeRole,
     isDriverSession,
     hasPermission,
+    hasCampusPermission,
     activeSchool,
     activeDrivers,
     activeStudents,
@@ -79,8 +80,8 @@ export function TransportPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const canManage = isAdminRole(activeRole);
-  const showFinancials = canViewFinancials(activeRole);
+  const canManage = isAdminRole(activeRole) || hasCampusPermission('transport');
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
   const isTeacher = activeRole === 'TEACHER' && !isDriverSession;
   const canView = canManage || isTeacher || isDriverSession || hasPermission('transport');
 
@@ -238,7 +239,7 @@ export function TransportPage() {
           Transport &amp; Drivers is Scoped to Campus Administration
         </h1>
         <p className="mt-2 text-sm text-slate-600">
-          Only School Principals, Admin Staff, and campus faculty can inspect the campus pick &amp;
+          Only School Principals, permitted Associate Admins, and campus faculty can inspect the campus pick &amp;
           drop transport directory.
         </p>
         <div className="mt-5 flex justify-center">
@@ -362,6 +363,7 @@ export function TransportPage() {
           {canManage && (
             <button
               type="button"
+              data-tour-target="tour-transport-add-driver"
               onClick={handleOpenAdd}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-4 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
             >

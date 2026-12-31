@@ -47,6 +47,7 @@ export function HrDirectoryPage() {
     activeSchool,
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeStaffMembers,
     activeEmployeeAttendance,
     activeStaffPayslips,
@@ -61,10 +62,11 @@ export function HrDirectoryPage() {
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
   const [assignModalStaffId, setAssignModalStaffId] = useState<string | null>(null);
 
-  const canAccess = isAdminRole(activeRole) || hasPermission('hr');
-  const canEdit = isAdminRole(activeRole);
-  const canManageRoles = canManageStaffRoles(activeRole);
-  const showFinancials = canViewFinancials(activeRole);
+  const canAccess =
+    isAdminRole(activeRole) || hasPermission('hr') || hasCampusPermission('hr');
+  const canEdit = isAdminRole(activeRole) || hasCampusPermission('hr');
+  const canManageRoles = canManageStaffRoles(activeRole) || hasCampusPermission('hr');
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
 
   const availableRoleFilterOptions = useMemo(
     () =>
@@ -217,6 +219,7 @@ export function HrDirectoryPage() {
           {canEdit && (
             <button
               type="button"
+              data-tour-target="tour-hr-add-staff"
               onClick={() => setAddOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-4 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
             >

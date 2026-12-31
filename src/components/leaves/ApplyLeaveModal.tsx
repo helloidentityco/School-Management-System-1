@@ -27,8 +27,13 @@ export function ApplyLeaveModal({ open, onClose }: ApplyLeaveModalProps) {
     currentStudent,
     currentStaffMember,
     applyLeaveRequest,
+    hasCampusPermission,
   } = useTenant();
 
+  const canManageAllLeaves = isAdminRole(activeRole) || hasCampusPermission('leaves');
+  const isSelfEmployee =
+    activeRole === 'TEACHER' ||
+    (activeRole === 'SCHOOL_ASSOCIATE_ADMIN' && !canManageAllLeaves);
   const teacherProfile = currentStaffMember;
 
   const [applicantType, setApplicantType] = useState<LeaveApplicantType>('EMPLOYEE');
@@ -47,7 +52,7 @@ export function ApplyLeaveModal({ open, onClose }: ApplyLeaveModalProps) {
     setFromDate(offsetIsoDate(1));
     setToDate(offsetIsoDate(1));
 
-    if (activeRole === 'TEACHER') {
+    if (isSelfEmployee) {
       setApplicantType('EMPLOYEE');
       setSelectedApplicantId(teacherProfile?.id ?? '');
     } else if (activeRole === 'STUDENT_PARENT') {
@@ -124,7 +129,7 @@ export function ApplyLeaveModal({ open, onClose }: ApplyLeaveModalProps) {
       return;
     }
 
-    if (activeRole === 'TEACHER') {
+    if (isSelfEmployee) {
       const staff = teacherProfile;
       applyLeaveRequest({
         schoolId: activeSchool.id,
@@ -228,7 +233,7 @@ export function ApplyLeaveModal({ open, onClose }: ApplyLeaveModalProps) {
 
         <form onSubmit={handleSubmit} noValidate className="flex-1 space-y-4 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
           {/* Role-Aware Applicant Controls */}
-          {isAdminRole(activeRole) && (
+          {canManageAllLeaves && (
             <>
               <div>
                 <span className="block text-xs font-semibold text-[#000000]">Applicant Type</span>

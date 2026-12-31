@@ -66,6 +66,7 @@ export function BulkFeeVoucherModal({
     activeLateFeePolicy,
     getSectionsForClass,
     bulkCreateFeeVouchers,
+    hasCampusPermission,
   } = useTenant();
 
   const defaultPeriod = getDefaultBulkBillingMonth(initialBillingMonth);
@@ -170,7 +171,7 @@ export function BulkFeeVoucherModal({
 
   const activeBanks = resolveActiveBankAccounts(activeBankSettings);
 
-  if (!open || !canViewFinancials(activeRole)) return null;
+  if (!open || (!canViewFinancials(activeRole) && !hasCampusPermission('fees'))) return null;
 
   const batchLabel = `${preview.className} · ${
     preview.section === 'ALL' ? 'All Sections' : preview.section

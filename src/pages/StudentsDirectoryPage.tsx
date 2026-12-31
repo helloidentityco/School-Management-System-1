@@ -46,6 +46,7 @@ export function StudentsDirectoryPage() {
   const {
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeSchool,
     plans,
     activeStudents,
@@ -70,9 +71,10 @@ export function StudentsDirectoryPage() {
     [activeStudents, idCardStudentId]
   );
 
-  const canManageStudents = isAdminRole(activeRole);
-  const canViewDirectory = isAdminRole(activeRole) || hasPermission('students');
-  const showFinancials = canViewFinancials(activeRole);
+  const canManageStudents = isAdminRole(activeRole) || hasCampusPermission('students');
+  const canViewDirectory =
+    canManageStudents || hasPermission('students');
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('fees');
 
   const planCap = useMemo(() => getPlanStudentCap(activeSchool, plans), [activeSchool, plans]);
   const totalEnrolled = Math.max(activeSchool.stats.studentsCount, activeStudents.length);
@@ -197,6 +199,7 @@ export function StudentsDirectoryPage() {
           {canManageStudents && (
             <button
               type="button"
+              data-tour-target="tour-students-add"
               onClick={() => setAddModalOpen(true)}
               className="inline-flex items-center gap-2 rounded-lg bg-[#B8F00F] px-4 py-2.5 text-xs font-bold text-[#000000] shadow-xs transition-colors hover:bg-[#A6DB09]"
             >

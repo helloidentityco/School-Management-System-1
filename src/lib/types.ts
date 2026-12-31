@@ -2,31 +2,36 @@ export type UserRole =
   | 'SUPER_ADMIN'
   | 'ASSOCIATE_ADMIN'
   | 'SCHOOL_ADMIN'
-  | 'STAFF_ADMIN'
+  | 'SCHOOL_ASSOCIATE_ADMIN'
   | 'TEACHER'
   | 'STUDENT_PARENT';
 
-/** Returns true ONLY for Principal / School Owner (SCHOOL_ADMIN) and Super Admin — strictly controls Salary, Student Fees, and Fee Slips. */
+/** Detects legacy persisted role literals from older builds for safe migration into SCHOOL_ASSOCIATE_ADMIN. */
+export function isLegacyStaffAdminRole(role: unknown): boolean {
+  return role === 'STAFF_ADMIN' || role === 'ADMIN_STAFF';
+}
+
+/** Returns true ONLY for Principal / School Owner (SCHOOL_ADMIN) and Super Admin — strictly controls Salary, Student Fees, and Fee Slips by default. Delegated fee/payroll access is checked explicitly via permission helpers. */
 export function canViewFinancials(role: UserRole): boolean {
   return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
 }
 
-/** Returns true for roles with campus operations/administrative privileges (Super Admin, Principal / School Admin, and Hired Admin Staff). */
+/** Returns true ONLY for full campus leadership roles (Super Admin and Principal / School Admin). School Associate Admins must pass explicit module permission checks via `canAccessCampusModule`. */
 export function isAdminRole(role: UserRole): boolean {
-  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'STAFF_ADMIN';
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
 }
 
-/** Returns true ONLY for roles permitted to add or manage campus class sections (SUPER_ADMIN, SCHOOL_ADMIN, STAFF_ADMIN). */
+/** Returns true ONLY for full roles permitted to add or manage campus class sections by default. School Associate Admins require `'classes'` permission. */
 export function canManageSections(role: UserRole): boolean {
-  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'STAFF_ADMIN';
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
 }
 
-/** Returns true ONLY for roles permitted to add or remove HR staff roles (SUPER_ADMIN, SCHOOL_ADMIN, STAFF_ADMIN). */
+/** Returns true ONLY for full roles permitted to add or remove HR staff roles by default. School Associate Admins require `'hr'` permission. */
 export function canManageStaffRoles(role: UserRole): boolean {
-  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'STAFF_ADMIN';
+  return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
 }
 
-/** Returns true ONLY for Principal / School Admin and Super Admin — excludes STAFF_ADMIN & STUDENT_PARENT. */
+/** Returns true ONLY for Principal / School Admin and Super Admin — excludes SCHOOL_ASSOCIATE_ADMIN & STUDENT_PARENT. */
 export function canManageLessonPlans(role: UserRole): boolean {
   return role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN';
 }
@@ -40,16 +45,14 @@ export function canCreateLessonPlans(role: UserRole): boolean {
  * Returns true ONLY for roles permitted to see the Active Plan / Subscription Status Banner.
  * - SCHOOL_ADMIN (Principal): visible across the campus dashboard
  * - SUPER_ADMIN: visible inside platform/billing management contexts
- * - STAFF_ADMIN: hidden by default unless explicitly enabled via `allowStaffAdmin`
- * - TEACHER & STUDENT_PARENT (Student / Parent): strictly hidden
+ * - SCHOOL_ASSOCIATE_ADMIN, TEACHER, ASSOCIATE_ADMIN & STUDENT_PARENT: strictly hidden
  */
 export function canViewSubscriptionBanner(
   role: UserRole,
-  options?: { isPlatformContext?: boolean; allowStaffAdmin?: boolean }
+  _options?: { isPlatformContext?: boolean; allowStaffAdmin?: boolean }
 ): boolean {
   if (role === 'SCHOOL_ADMIN') return true;
   if (role === 'SUPER_ADMIN') return true;
-  if (role === 'STAFF_ADMIN') return Boolean(options?.allowStaffAdmin);
   return false;
 }
 
@@ -62,12 +65,16 @@ export interface AuthUser {
   role: UserRole;
   /** `null` for platform-wide SUPER_ADMIN / ASSOCIATE_ADMIN; assigned campus ID for tenant roles */
   schoolId: string | null;
-  /** Linked HR staff record ID when user is a campus staff member / teacher */
+  /** Linked HR staff record ID when user is a campus staff member / teacher / school associate admin */
   staffId?: string;
   /** Linked student record ID when `role === 'STUDENT_PARENT'` */
   studentId?: string;
   /** Modular platform & module permissions when `role === 'ASSOCIATE_ADMIN'` */
   associatePermissions?: AssociatePermissionKey[];
+  /** Modular campus permissions when `role === 'SCHOOL_ASSOCIATE_ADMIN'` */
+  campusPermissions?: SchoolAssociateModuleKey[];
+  /** Designation shown for `SCHOOL_ASSOCIATE_ADMIN` (e.g., Vice Principal, Admin Coordinator) */
+  designation?: string;
   /** Explicit account active state (false blocks login and active dashboard access) */
   isActive?: boolean;
   isDemoMaster?: boolean;
@@ -990,12 +997,12 @@ export const ROLE_META: Record<
     personaName: 'Dr. Ayesha Siddiqui',
     personaTitle: 'Principal / School Owner',
   },
-  STAFF_ADMIN: {
-    label: 'Admin Staff',
-    shortLabel: 'Admin Staff',
-    description: 'Campus office operations — manages student admissions, HR directory, attendance, leaves, and transport without financial access.',
-    personaName: 'Faisal Nadeem',
-    personaTitle: 'Campus Office Admin',
+  SCHOOL_ASSOCIATE_ADMIN: {
+    label: 'School Associate Admin',
+    shortLabel: 'Associate Admin',
+    description: 'Principal-managed campus associate with checkbox-assigned module access and linked HR/payroll profile.',
+    personaName: 'Noman Siddiqui',
+    personaTitle: 'Campus Associate Admin',
   },
   TEACHER: {
     label: 'Teacher',
@@ -1017,8 +1024,8 @@ export function getSystemRoleDisplayLabel(role: UserRole): string {
   switch (role) {
     case 'SCHOOL_ADMIN':
       return 'Principal';
-    case 'STAFF_ADMIN':
-      return 'Admin Staff';
+    case 'SCHOOL_ASSOCIATE_ADMIN':
+      return 'Associate Admin';
     case 'TEACHER':
       return 'Teacher';
     case 'STUDENT_PARENT':
@@ -1051,14 +1058,14 @@ export type StaffRoleTitle = string;
 
 export const DEFAULT_STAFF_ROLES = [
   'Teacher',
-  'Admin Staff',
+  'Associate Admin',
   'Coordinator',
   'Accountant',
   'Support',
 ] as const;
 
 /** Core system roles whose portal authentication & teacher-class logic depend on exact role semantics. */
-export const PROTECTED_SYSTEM_STAFF_ROLES = ['Teacher', 'Admin Staff'] as const;
+export const PROTECTED_SYSTEM_STAFF_ROLES = ['Teacher', 'Associate Admin'] as const;
 
 export type StaffRolesBySchool = Record<string, string[]>;
 
@@ -1205,6 +1212,10 @@ export interface StaffMember {
   assignedSections?: string[];
   /** Legacy flag used during hydration cleanup to exclude auto-seeded Principal / School Owner records */
   isSchoolOwner?: boolean;
+  /** Optional PF enrollment flag synced from Principal's Associate Admin form */
+  pfEnabled?: boolean;
+  /** Optional PF contribution percentage (0-25%) synced from Principal's Associate Admin form */
+  pfRate?: number;
 }
 
 export interface AddStaffInput {
@@ -1223,6 +1234,8 @@ export interface AddStaffInput {
   password?: string;
   assignedClasses?: string[];
   assignedSections?: string[];
+  pfEnabled?: boolean;
+  pfRate?: number;
 }
 
 export interface UpdateStaffInput {
@@ -1236,6 +1249,8 @@ export interface UpdateStaffInput {
   shiftEndTime?: string;
   graceMinutes?: number;
   leaveBalance: StaffLeaveBalance;
+  pfEnabled?: boolean;
+  pfRate?: number;
 }
 
 /** Safe fallback default monthly salary (PKR) for legacy localStorage staff records or newly added custom roles. */
@@ -1248,6 +1263,7 @@ export function getDefaultStaffSalary(roleTitle: StaffRoleTitle): number {
       return 50000;
     case 'teacher':
       return 45000;
+    case 'associate admin':
     case 'admin staff':
       return 42000;
     case 'librarian':
@@ -2423,7 +2439,7 @@ export function canEditLessonPlan(
     return false;
   }
 
-  if (ctx.role === 'STAFF_ADMIN' || ctx.role === 'STUDENT_PARENT') {
+  if (ctx.role === 'SCHOOL_ASSOCIATE_ADMIN' || ctx.role === 'STUDENT_PARENT') {
     return false;
   }
 
@@ -3533,10 +3549,491 @@ export function getRoutePermissionRequirement(pathname: string): RoutePermission
   if (normalized.startsWith('/dashboard/attendance/employees')) return 'attendance_employees';
   if (normalized.startsWith('/dashboard/leaves')) return 'leaves';
   if (normalized.startsWith('/dashboard/transport')) return 'transport';
+  if (normalized.startsWith('/dashboard/expenses')) return 'SUPER_ADMIN_ONLY';
   return null;
 }
 
 export function getAssociatePermissionLabel(key: AssociatePermissionKey): string {
   return ASSOCIATE_PERMISSION_MODULES.find((m) => m.key === key)?.label ?? key;
 }
+
+/* ============================================================================
+ * SCHOOL ASSOCIATE ADMIN (PRINCIPAL-MANAGED, CAMPUS-SCOPED MODULAR ACCESS)
+ * Completely separate from Platform Super Admin's ASSOCIATE_ADMIN system.
+ * ========================================================================== */
+
+export type SchoolAssociateModuleKey =
+  | 'students'
+  | 'classes'
+  | 'attendance'
+  | 'leaves'
+  | 'hr'
+  | 'academics'
+  | 'transport'
+  | 'calendar'
+  | 'fees'
+  | 'payroll'
+  | 'expenses';
+
+export type SchoolAssociateModuleGroup = 'Academics' | 'Operations' | 'Financial';
+
+export interface SchoolAssociateModuleMeta {
+  key: SchoolAssociateModuleKey;
+  label: string;
+  description: string;
+  group: SchoolAssociateModuleGroup;
+  routes: string[];
+  isFinancial?: boolean;
+}
+
+export const SCHOOL_ASSOCIATE_MODULES: readonly SchoolAssociateModuleMeta[] = [
+  {
+    key: 'students',
+    label: 'Students',
+    description: 'Student admissions, directory, profiles, and enrollment records',
+    group: 'Academics',
+    routes: ['/dashboard/students'],
+  },
+  {
+    key: 'classes',
+    label: 'Classes & Sections',
+    description: 'Configure class levels and dynamic sections per campus',
+    group: 'Academics',
+    routes: ['/dashboard/classes'],
+  },
+  {
+    key: 'academics',
+    label: 'Marks, Homework & Lesson Plans',
+    description: 'Campus marks gradebook, homework oversight, and lesson plan reviews',
+    group: 'Academics',
+    routes: ['/dashboard/marks', '/dashboard/homework', '/dashboard/lesson-plans'],
+  },
+  {
+    key: 'calendar',
+    label: 'Yearly Calendar',
+    description: 'Academic year events, exams, holidays, and campus notices',
+    group: 'Academics',
+    routes: ['/dashboard/calendar'],
+  },
+  {
+    key: 'attendance',
+    label: 'Student & Employee Attendance',
+    description: 'Full campus student roll-call and employee attendance registers',
+    group: 'Operations',
+    routes: ['/dashboard/attendance/students', '/dashboard/attendance/employees'],
+  },
+  {
+    key: 'leaves',
+    label: 'Leave Approvals',
+    description: 'Review and approve campus staff and student leave requests',
+    group: 'Operations',
+    routes: ['/dashboard/leaves'],
+  },
+  {
+    key: 'hr',
+    label: 'HR & Staff Directory',
+    description: 'Manage teachers, support staff, departments, and roles',
+    group: 'Operations',
+    routes: ['/dashboard/hr'],
+  },
+  {
+    key: 'transport',
+    label: 'Transport & Drivers',
+    description: 'School vans, driver profiles, routes, and student transport assignments',
+    group: 'Operations',
+    routes: ['/dashboard/transport'],
+  },
+  {
+    key: 'fees',
+    label: 'Fee Vouchers',
+    description: 'Generate, print, and manage student PKR fee vouchers & bank settings',
+    group: 'Financial',
+    routes: ['/dashboard/fee-slips', '/dashboard/fees'],
+    isFinancial: true,
+  },
+  {
+    key: 'payroll',
+    label: 'Payroll & Salaries',
+    description: 'Staff & driver PKR payroll, deductions, PF, and A4 salary slips',
+    group: 'Financial',
+    routes: ['/dashboard/payroll', '/dashboard/salaries'],
+    isFinancial: true,
+  },
+  {
+    key: 'expenses',
+    label: 'Daily Expenses & Petty Cash',
+    description: 'Record Cash-in-Hand deposits, daily school expenses, running balance & statements',
+    group: 'Financial',
+    routes: ['/dashboard/expenses'],
+    isFinancial: true,
+  },
+] as const;
+
+export const SCHOOL_ASSOCIATE_MODULE_KEY_SET: ReadonlySet<SchoolAssociateModuleKey> = new Set(
+  SCHOOL_ASSOCIATE_MODULES.map((m) => m.key)
+);
+
+/** Non-financial default modules assigned when migrating legacy STAFF_ADMIN accounts. */
+export const DEFAULT_SCHOOL_ASSOCIATE_MODULES: readonly SchoolAssociateModuleKey[] = [
+  'students',
+  'classes',
+  'attendance',
+  'leaves',
+  'transport',
+  'calendar',
+] as const;
+
+export function normalizeSchoolAssociatePermissions(raw: unknown): SchoolAssociateModuleKey[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<SchoolAssociateModuleKey>();
+  const out: SchoolAssociateModuleKey[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      SCHOOL_ASSOCIATE_MODULE_KEY_SET.has(item as SchoolAssociateModuleKey)
+    ) {
+      const key = item as SchoolAssociateModuleKey;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(key);
+      }
+    }
+  }
+  return out;
+}
+
+export interface SchoolAssociateAdminRecord {
+  id: string;
+  schoolId: string;
+  staffId: string;
+  name: string;
+  email: string;
+  password: string;
+  phone: string;
+  designation: string;
+  department: string;
+  monthlySalary: number;
+  joiningDate: string; // YYYY-MM-DD
+  pfEnabled: boolean;
+  pfRate: number; // percentage, e.g., 5 for 5%
+  permissions: SchoolAssociateModuleKey[];
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdByUserId: string;
+}
+
+export interface CreateSchoolAssociateAdminInput {
+  schoolId: string;
+  name: string;
+  email: string;
+  password: string;
+  phone: string;
+  designation: string;
+  department?: string;
+  monthlySalary: number;
+  joiningDate: string;
+  pfEnabled?: boolean;
+  pfRate?: number;
+  permissions: SchoolAssociateModuleKey[];
+  isActive?: boolean;
+}
+
+export interface UpdateSchoolAssociateAdminInput {
+  name: string;
+  email: string;
+  password?: string;
+  phone: string;
+  designation: string;
+  department?: string;
+  monthlySalary: number;
+  joiningDate: string;
+  pfEnabled?: boolean;
+  pfRate?: number;
+  permissions: SchoolAssociateModuleKey[];
+  isActive?: boolean;
+}
+
+export interface SchoolAssociateAdminActionResult {
+  ok: boolean;
+  record?: SchoolAssociateAdminRecord;
+  error?: string;
+}
+
+/**
+ * Single source of truth for campus module access.
+ * - `SUPER_ADMIN` & `SCHOOL_ADMIN` always return `true`
+ * - `SCHOOL_ASSOCIATE_ADMIN` returns `true` ONLY when active AND `campusPermissions` includes `moduleKey`
+ * - All other roles return `false`
+ */
+export function canAccessCampusModule(
+  user: Pick<AuthUser, 'role' | 'campusPermissions' | 'isActive'> | null | undefined,
+  moduleKey: SchoolAssociateModuleKey
+): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN') return true;
+  if (user.role === 'SCHOOL_ASSOCIATE_ADMIN') {
+    if (user.isActive === false) return false;
+    return Array.isArray(user.campusPermissions) && user.campusPermissions.includes(moduleKey);
+  }
+  return false;
+}
+
+export type SchoolAssociateRouteRequirement =
+  | SchoolAssociateModuleKey
+  | 'SELF_ATTENDANCE_ALLOWED'
+  | 'SELF_LEAVE_ALLOWED'
+  | 'PRINCIPAL_ONLY'
+  | 'SUPER_ADMIN_ONLY';
+
+/**
+ * Maps any dashboard route to the required School Associate Admin permission.
+ * Billing, Campus Associate Admins, Branches, and Platform Super Admin routes are strictly non-assignable.
+ */
+export function getSchoolAssociateRouteRequirement(
+  pathname: string
+): SchoolAssociateRouteRequirement | null {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (normalized === '/dashboard') return null; // Overview is always allowed
+  if (normalized.startsWith('/dashboard/associate-admins')) return 'SUPER_ADMIN_ONLY';
+  if (normalized.startsWith('/dashboard/campus-associates')) return 'PRINCIPAL_ONLY';
+  if (
+    normalized.startsWith('/dashboard/billing') ||
+    normalized.startsWith('/dashboard/subscription')
+  ) {
+    return 'PRINCIPAL_ONLY';
+  }
+  if (normalized.startsWith('/dashboard/schools')) return 'PRINCIPAL_ONLY';
+  if (normalized.startsWith('/dashboard/students')) return 'students';
+  if (normalized.startsWith('/dashboard/classes')) return 'classes';
+  if (normalized.startsWith('/dashboard/attendance/students')) return 'attendance';
+  // Self-service attendance & leave pages stay accessible in personal mode when full module permission is unchecked
+  if (normalized.startsWith('/dashboard/attendance/employees')) return 'SELF_ATTENDANCE_ALLOWED';
+  if (normalized.startsWith('/dashboard/leaves')) return 'SELF_LEAVE_ALLOWED';
+  if (normalized.startsWith('/dashboard/hr')) return 'hr';
+  if (
+    normalized.startsWith('/dashboard/marks') ||
+    normalized.startsWith('/dashboard/homework') ||
+    normalized.startsWith('/dashboard/lesson-plans')
+  ) {
+    return 'academics';
+  }
+  if (normalized.startsWith('/dashboard/transport')) return 'transport';
+  if (normalized.startsWith('/dashboard/calendar')) return 'calendar';
+  if (normalized.startsWith('/dashboard/fee-slips') || normalized.startsWith('/dashboard/fees')) {
+    return 'fees';
+  }
+  if (normalized.startsWith('/dashboard/payroll') || normalized.startsWith('/dashboard/salaries')) {
+    return 'payroll';
+  }
+  if (normalized.startsWith('/dashboard/expenses')) {
+    return 'expenses';
+  }
+  return null;
+}
+
+export function getSchoolAssociateModuleLabel(key: SchoolAssociateModuleKey): string {
+  return SCHOOL_ASSOCIATE_MODULES.find((m) => m.key === key)?.label ?? key;
+}
+
+/* ============================================================================
+ * DAILY EXPENSES & PETTY CASH LEDGER (CASH-IN-HAND)
+ * ========================================================================== */
+
+export type CashLedgerEntryType = 'CASH_IN' | 'EXPENSE';
+
+export const CASH_IN_CATEGORIES = ['Cash in Hand', 'Cash Top-Up'] as const;
+
+export const EXPENSE_CATEGORIES = [
+  'Stationery',
+  'Tea & Refreshments',
+  'Utilities',
+  'Maintenance',
+  'Fuel & Generator',
+  'Cleaning',
+  'Photocopy & Printing',
+  'Misc',
+] as const;
+
+export const ALL_CASH_LEDGER_CATEGORIES = [
+  ...CASH_IN_CATEGORIES,
+  ...EXPENSE_CATEGORIES,
+] as const;
+
+export const LOW_CASH_THRESHOLD_PKR = 2000;
+
+export interface CashLedgerEntry {
+  id: string;
+  tenantId: string;
+  date: string; // YYYY-MM-DD (Asia/Karachi)
+  type: CashLedgerEntryType;
+  description: string;
+  category: string;
+  amountPkr: number; // strictly > 0
+  note?: string;
+  recordedByName: string;
+  recordedByRole: UserRole;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CreateCashLedgerEntryInput {
+  date: string;
+  type: CashLedgerEntryType;
+  description: string;
+  category: string;
+  amountPkr: number;
+  note?: string;
+}
+
+export interface UpdateCashLedgerEntryInput {
+  date: string;
+  type: CashLedgerEntryType;
+  description: string;
+  category: string;
+  amountPkr: number;
+  note?: string;
+}
+
+export interface CashLedgerActionResult {
+  ok: boolean;
+  entry?: CashLedgerEntry;
+  error?: string;
+}
+
+export interface CashLedgerComputedRow extends CashLedgerEntry {
+  runningBalancePkr: number;
+}
+
+export interface CashLedgerFilterOptions {
+  fromDate?: string;
+  toDate?: string;
+  type?: 'ALL' | CashLedgerEntryType;
+  category?: string;
+  search?: string;
+}
+
+export interface CashLedgerStatementSummary {
+  /** All entries for the campus sorted chronologically with exact running balances. */
+  allRows: CashLedgerComputedRow[];
+  /** Filtered rows sorted chronologically (date asc, createdAt asc) with exact running balances. */
+  rows: CashLedgerComputedRow[];
+  /** Opening / Brought Forward Balance strictly before `fromDate` (0 if no `fromDate`). */
+  openingBalancePkr: number;
+  /** Total Cash In across `rows`. */
+  totalCashInPkr: number;
+  /** Total Expenses across `rows`. */
+  totalExpensesPkr: number;
+  /** Closing Cash in Hand for the filtered period (exact running balance at period end). */
+  closingBalancePkr: number;
+  /** Unfiltered all-time totals for the campus. */
+  allTimeCashInPkr: number;
+  allTimeExpensesPkr: number;
+  allTimeBalancePkr: number;
+  /** True when type, category, or search narrows within the date range. */
+  hasAttributeFilters: boolean;
+}
+
+export function sortCashLedgerChronologically(
+  entries: readonly CashLedgerEntry[]
+): CashLedgerEntry[] {
+  return [...entries].sort((a, b) => {
+    const dateDiff = a.date.localeCompare(b.date);
+    if (dateDiff !== 0) return dateDiff;
+    const createdDiff = a.createdAt.localeCompare(b.createdAt);
+    if (createdDiff !== 0) return createdDiff;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function computeCashLedgerStatement(
+  entries: readonly CashLedgerEntry[],
+  filters: CashLedgerFilterOptions = {}
+): CashLedgerStatementSummary {
+  const sorted = sortCashLedgerChronologically(entries);
+  const fromDate = (filters.fromDate || '').trim();
+  const toDate = (filters.toDate || '').trim();
+  const typeFilter = filters.type || 'ALL';
+  const categoryFilter = (filters.category || 'ALL').trim();
+  const searchQuery = (filters.search || '').trim().toLowerCase();
+
+  let running = 0;
+  let allTimeCashInPkr = 0;
+  let allTimeExpensesPkr = 0;
+  let openingBalancePkr = 0;
+
+  const allRows: CashLedgerComputedRow[] = sorted.map((entry) => {
+    const amt = Number.isFinite(entry.amountPkr) ? Math.max(0, Math.round(entry.amountPkr)) : 0;
+    if (entry.type === 'CASH_IN') {
+      running += amt;
+      allTimeCashInPkr += amt;
+    } else {
+      running -= amt;
+      allTimeExpensesPkr += amt;
+    }
+    if (fromDate && entry.date < fromDate) {
+      openingBalancePkr += entry.type === 'CASH_IN' ? amt : -amt;
+    }
+    return {
+      ...entry,
+      amountPkr: amt,
+      runningBalancePkr: running,
+    };
+  });
+
+  const dateScopedRows = allRows.filter((row) => {
+    if (fromDate && row.date < fromDate) return false;
+    if (toDate && row.date > toDate) return false;
+    return true;
+  });
+
+  const hasAttributeFilters =
+    typeFilter !== 'ALL' ||
+    (categoryFilter !== '' && categoryFilter !== 'ALL') ||
+    searchQuery.length > 0;
+
+  const rows = dateScopedRows.filter((row) => {
+    if (typeFilter !== 'ALL' && row.type !== typeFilter) return false;
+    if (categoryFilter && categoryFilter !== 'ALL' && row.category !== categoryFilter) {
+      return false;
+    }
+    if (searchQuery) {
+      const hay = `${row.description} ${row.category} ${row.note ?? ''} ${row.recordedByName}`.toLowerCase();
+      if (!hay.includes(searchQuery)) return false;
+    }
+    return true;
+  });
+
+  let totalCashInPkr = 0;
+  let totalExpensesPkr = 0;
+  for (const row of rows) {
+    if (row.type === 'CASH_IN') totalCashInPkr += row.amountPkr;
+    else totalExpensesPkr += row.amountPkr;
+  }
+
+  let periodCashIn = 0;
+  let periodExpenses = 0;
+  for (const row of dateScopedRows) {
+    if (row.type === 'CASH_IN') periodCashIn += row.amountPkr;
+    else periodExpenses += row.amountPkr;
+  }
+
+  const closingBalancePkr = hasAttributeFilters
+    ? openingBalancePkr + periodCashIn - periodExpenses
+    : openingBalancePkr + totalCashInPkr - totalExpensesPkr;
+
+  return {
+    allRows,
+    rows,
+    openingBalancePkr,
+    totalCashInPkr,
+    totalExpensesPkr,
+    closingBalancePkr,
+    allTimeCashInPkr,
+    allTimeExpensesPkr,
+    allTimeBalancePkr: allTimeCashInPkr - allTimeExpensesPkr,
+    hasAttributeFilters,
+  };
+}
+
 

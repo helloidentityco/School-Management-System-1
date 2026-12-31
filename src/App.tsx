@@ -1,5 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { ThemeProvider } from './context/ThemeContext';
 import { TenantProvider, useTenant } from './context/TenantContext';
 import { DashboardShell } from './components/dashboard/DashboardShell';
 import { LandingPage } from './pages/LandingPage';
@@ -22,9 +23,12 @@ import { FeeSlipsPage } from './pages/FeeSlipsPage';
 import { PayrollPage } from './pages/PayrollPage';
 import { ClassesSectionsPage } from './pages/ClassesSectionsPage';
 import { AssociateAdminsPage } from './pages/AssociateAdminsPage';
+import { SchoolAssociateAdminsPage } from './pages/SchoolAssociateAdminsPage';
+import { DailyExpensesPage } from './pages/DailyExpensesPage';
 
 import {
   AssociatePermissionKey,
+  SchoolAssociateModuleKey,
   canViewFinancials,
   hasAnyAssociateBillingPermission,
 } from './lib/types';
@@ -49,13 +53,15 @@ function ProtectedDashboardRoute() {
 function PrincipalFinancialRoute({
   children,
   associatePermission,
+  campusPermission,
   allowAnyBilling,
 }: {
   children: React.ReactNode;
   associatePermission?: AssociatePermissionKey;
+  campusPermission?: SchoolAssociateModuleKey;
   allowAnyBilling?: boolean;
 }) {
-  const { activeRole, currentUser, hasPermission } = useTenant();
+  const { activeRole, currentUser, hasPermission, hasCampusPermission } = useTenant();
 
   if (canViewFinancials(activeRole)) {
     return <>{children}</>;
@@ -70,14 +76,22 @@ function PrincipalFinancialRoute({
     // Let DashboardShell render the clean Access Denied screen instead of silently redirecting.
     return <>{children}</>;
   }
+  if (activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+    if (!allowAnyBilling && campusPermission && hasCampusPermission(campusPermission)) {
+      return <>{children}</>;
+    }
+    // Let DashboardShell render the clean themed Access Denied screen on direct URL access.
+    return <>{children}</>;
+  }
 
   return <Navigate to="/dashboard" replace />;
 }
 
 export default function App() {
   return (
-    <TenantProvider>
-      <BrowserRouter>
+    <ThemeProvider>
+      <TenantProvider>
+        <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -87,6 +101,7 @@ export default function App() {
             <Route index element={<DashboardOverviewPage />} />
             <Route path="schools" element={<SchoolsManagementPage />} />
             <Route path="associate-admins" element={<AssociateAdminsPage />} />
+            <Route path="campus-associates" element={<SchoolAssociateAdminsPage />} />
             <Route
               path="billing"
               element={
@@ -117,7 +132,7 @@ export default function App() {
             <Route
               path="fee-slips"
               element={
-                <PrincipalFinancialRoute associatePermission="fee_slips">
+                <PrincipalFinancialRoute associatePermission="fee_slips" campusPermission="fees">
                   <FeeSlipsPage />
                 </PrincipalFinancialRoute>
               }
@@ -125,7 +140,7 @@ export default function App() {
             <Route
               path="fees"
               element={
-                <PrincipalFinancialRoute associatePermission="fee_slips">
+                <PrincipalFinancialRoute associatePermission="fee_slips" campusPermission="fees">
                   <FeeSlipsPage />
                 </PrincipalFinancialRoute>
               }
@@ -133,7 +148,7 @@ export default function App() {
             <Route
               path="payroll"
               element={
-                <PrincipalFinancialRoute associatePermission="payroll">
+                <PrincipalFinancialRoute associatePermission="payroll" campusPermission="payroll">
                   <PayrollPage />
                 </PrincipalFinancialRoute>
               }
@@ -141,8 +156,16 @@ export default function App() {
             <Route
               path="salaries"
               element={
-                <PrincipalFinancialRoute associatePermission="payroll">
+                <PrincipalFinancialRoute associatePermission="payroll" campusPermission="payroll">
                   <PayrollPage />
+                </PrincipalFinancialRoute>
+              }
+            />
+            <Route
+              path="expenses"
+              element={
+                <PrincipalFinancialRoute campusPermission="expenses">
+                  <DailyExpensesPage />
                 </PrincipalFinancialRoute>
               }
             />
@@ -152,5 +175,6 @@ export default function App() {
         </Routes>
       </BrowserRouter>
     </TenantProvider>
+  </ThemeProvider>
   );
 }

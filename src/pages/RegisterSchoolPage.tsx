@@ -15,6 +15,8 @@ import {
 import { useTenant } from '../context/TenantContext';
 import { DEFAULT_DEMO_PASSWORD, formatShortDate, slugifySchoolCode } from '../lib/types';
 import { IdentityLogo } from '../components/brand/IdentityLogo';
+import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
+import { markGuidedTourPending } from '../context/GuidedTourContext';
 
 interface FormState {
   name: string;
@@ -131,7 +133,7 @@ export function RegisterSchoolPage() {
       return;
     }
 
-    registerMainSchool({
+    const createdSchool = registerMainSchool({
       name: form.name.trim(),
       code: slugifySchoolCode(form.code),
       city: form.city.trim(),
@@ -141,29 +143,31 @@ export function RegisterSchoolPage() {
       password: form.password.trim(),
     });
 
+    markGuidedTourPending(createdSchool.id);
     navigate('/dashboard');
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6FC] text-[#000000] flex flex-col">
-      {/* Top Bar */}
-      <header className="border-b border-[#D4D8E8] bg-white">
-        <div className="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+    <div className="identity-grid-bg min-h-screen bg-[#F4F7FC] text-[#060B23] dark:bg-transparent dark:text-[#F8FAFC] flex flex-col">
+      {/* Top Floating Pill Bar */}
+      <header className="sticky top-0 z-20 px-3 pt-3 sm:px-6 sm:pt-4">
+        <div className="identity-pill-nav mx-auto flex h-14 sm:h-16 max-w-[1120px] items-center justify-between gap-4 px-3 sm:px-5">
           <Link to="/" className="shrink-0">
             <IdentityLogo size="sm" />
           </Link>
 
-          <div className="flex items-center gap-4 text-sm">
+          <div className="flex items-center gap-2 sm:gap-2.5 text-sm shrink-0">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#000000] transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0B1E5B] dark:text-[#A3B3D3] dark:hover:text-[#B4F73E] transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to Home</span>
             </Link>
+            <ThemeToggleButton />
             <Link
               to="/login"
-              className="rounded-lg border border-[#D4D8E8] bg-white px-3.5 py-2 text-xs font-semibold text-[#000000] transition-colors hover:bg-slate-50 whitespace-nowrap"
+              className="identity-btn-secondary min-h-[40px] px-4 text-xs whitespace-nowrap"
             >
               Sign In
             </Link>
@@ -172,19 +176,21 @@ export function RegisterSchoolPage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
           {/* Registration Form */}
-          <div className="lg:col-span-7 rounded-xl border border-[#D4D8E8] bg-white p-6 sm:p-8">
-            <div className="border-b border-slate-100 pb-5">
+          <div className="identity-card lg:col-span-7 rounded-3xl p-6 sm:p-8">
+            <div className="border-b border-[#DCE4F2] pb-5 dark:border-[#4F75FF]/20">
               <div className="mb-3">
                 <IdentityLogo size="md" />
               </div>
-              <p className="text-xs font-semibold text-[#0023BC]">Self-Service Onboarding</p>
-              <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-[#000000]">
-                Register Your School
+              <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#2F5BFF] dark:text-[#B4F73E]">
+                Self-Service Onboarding
+              </p>
+              <h1 className="mt-1.5 font-display text-2xl font-extrabold uppercase tracking-[-0.02em] text-[#060B23] dark:text-[#F8FAFC] sm:text-3xl">
+                Register Your <span className="identity-gradient-text">School</span>
               </h1>
-              <p className="mt-1.5 text-sm text-slate-600">
+              <p className="mt-1.5 text-sm text-[#475569] dark:text-[#A3B3D3]">
                 Launch a dedicated Main School tenant with a 7-day free trial and full School Admin access.
               </p>
             </div>
@@ -419,7 +425,7 @@ export function RegisterSchoolPage() {
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#B8F00F] px-5 text-sm font-bold text-[#000000] shadow-xs transition-colors hover:bg-[#A6DB09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35"
+                  className="identity-btn-primary h-12 min-h-[46px] w-full text-sm uppercase tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E]/60"
                 >
                   <span>Start 7-Day Free Trial &amp; Sign In</span>
                   <ArrowRight className="h-4 w-4" />
@@ -430,54 +436,58 @@ export function RegisterSchoolPage() {
 
           {/* Right Provisioning Summary Panel */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="rounded-xl border border-[#D4D8E8] bg-white p-6">
-              <h2 className="font-display text-sm font-semibold text-[#000000]">
+            <div className="identity-card rounded-3xl p-6">
+              <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[#060B23] dark:text-[#F8FAFC]">
                 What gets provisioned instantly
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-[#64748B] dark:text-[#889BC2]">
                 Your new school is stored in local state and activated immediately.
               </p>
 
-              <dl className="mt-5 divide-y divide-slate-100 text-xs">
+              <dl className="mt-5 divide-y divide-[#E6EAF5] text-xs dark:divide-[#4F75FF]/15">
                 <div className="flex items-center justify-between py-3">
-                  <dt className="flex items-center gap-2 text-slate-500">
-                    <Building2 className="h-4 w-4 text-slate-400" />
+                  <dt className="flex items-center gap-2 text-[#64748B] dark:text-[#889BC2]">
+                    <Building2 className="h-4 w-4 text-[#2F5BFF] dark:text-[#B4F73E]" />
                     <span>Tenant Hierarchy Level</span>
                   </dt>
-                  <dd className="font-semibold text-[#000000]">Level 1 · Main School</dd>
+                  <dd className="font-semibold text-[#060B23] dark:text-[#F8FAFC]">
+                    Level 1 · Main School
+                  </dd>
                 </div>
 
                 <div className="flex items-center justify-between py-3">
-                  <dt className="flex items-center gap-2 text-slate-500">
-                    <GitBranch className="h-4 w-4 text-slate-400" />
+                  <dt className="flex items-center gap-2 text-[#64748B] dark:text-[#889BC2]">
+                    <GitBranch className="h-4 w-4 text-[#2F5BFF] dark:text-[#B4F73E]" />
                     <span>Branch Creation Policy</span>
                   </dt>
                   <dd className="font-semibold text-emerald-700">Allowed (parentSchoolId: null)</dd>
                 </div>
 
                 <div className="flex items-center justify-between py-3">
-                  <dt className="flex items-center gap-2 text-slate-500">
-                    <CalendarClock className="h-4 w-4 text-slate-400" />
+                  <dt className="flex items-center gap-2 text-[#64748B] dark:text-[#889BC2]">
+                    <CalendarClock className="h-4 w-4 text-[#2F5BFF] dark:text-[#B4F73E]" />
                     <span>7-Day Trial Window</span>
                   </dt>
-                  <dd className="font-mono text-[11px] font-medium text-[#000000] tabular-nums">
+                  <dd className="font-mono text-[11px] font-medium text-[#060B23] dark:text-[#F8FAFC] tabular-nums">
                     {trialDates.startLabel} → {trialDates.endLabel}
                   </dd>
                 </div>
 
                 <div className="flex items-center justify-between py-3">
-                  <dt className="flex items-center gap-2 text-slate-500">
-                    <ShieldCheck className="h-4 w-4 text-slate-400" />
+                  <dt className="flex items-center gap-2 text-[#64748B] dark:text-[#889BC2]">
+                    <ShieldCheck className="h-4 w-4 text-[#2F5BFF] dark:text-[#B4F73E]" />
                     <span>Assigned Initial Role</span>
                   </dt>
-                  <dd className="font-semibold text-[#0023BC]">School / Branch Admin</dd>
+                  <dd className="font-semibold text-[#0B1E5B] dark:text-[#B4F73E]">
+                    School / Branch Admin
+                  </dd>
                 </div>
               </dl>
             </div>
 
-            <div className="rounded-xl border border-[#D4D8E8] bg-white p-6">
-              <h3 className="font-display text-sm font-semibold text-[#000000]">
-                Included in Phase 1 Workspace
+            <div className="identity-card rounded-3xl p-6">
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-[#060B23] dark:text-[#F8FAFC]">
+                Included in Campus Workspace
               </h3>
               <ul className="mt-3.5 space-y-2.5 text-xs text-slate-600">
                 <li className="flex items-start gap-2">

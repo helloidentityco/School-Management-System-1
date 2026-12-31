@@ -56,6 +56,7 @@ export function MarksPage() {
     activeSchool,
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeStudents,
     activeExamMarks,
     examMarks,
@@ -85,6 +86,7 @@ export function MarksPage() {
   const canAccess =
     isAdminRole(activeRole) ||
     hasPermission('marks') ||
+    hasCampusPermission('academics') ||
     activeRole === 'TEACHER' ||
     activeRole === 'STUDENT_PARENT';
 
@@ -619,6 +621,7 @@ export function MarksPage() {
           </button>
           <button
             type="button"
+            data-tour-target="tour-academics-marks"
             onClick={handlePublish}
             disabled={hasValidationErrors}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"

@@ -32,12 +32,14 @@ function getRoleModeBadgeLabel(role: UserRole): string {
     case 'SUPER_ADMIN':
     case 'SCHOOL_ADMIN':
       return 'Full Advisor';
-    case 'STAFF_ADMIN':
+    case 'SCHOOL_ASSOCIATE_ADMIN':
       return 'Operational Helper';
     case 'ASSOCIATE_ADMIN':
-      return 'Associate Admin';
+      return 'Platform Associate';
     case 'TEACHER':
       return 'Classroom Co-Pilot';
+    case 'STUDENT_PARENT':
+      return 'Student Academic Guide';
     default:
       return 'Restricted';
   }
@@ -49,12 +51,15 @@ function getRoleGreetingDescription(
   displayRoleLabel: string
 ): string {
   if (role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN') {
-    return `Hi! I'm your AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me for live enrollment, today's attendance, pending leaves, transport vans, PKR payroll or fee dues, or ask me to draft parent notices and letters.`;
+    return `Hi! I'm your Identity AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me for live enrollment, today's attendance, pending leaves, transport vans, PKR payroll or fee dues, or ask me to draft parent notices and letters.`;
   }
-  if (role === 'STAFF_ADMIN') {
-    return `Hi! I'm your AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me about student counts, dynamic classes & sections, HR roles, today's attendance, pending leaves, transport drivers, or routine office drafts.`;
+  if (role === 'SCHOOL_ASSOCIATE_ADMIN') {
+    return `Hi! I'm your Identity AI Assistant for ${schoolName} (${displayRoleLabel}). Ask me about your authorized campus modules, attendance, leaves, transport, or routine office drafts.`;
   }
-  return `Hi! I'm your AI Assistant for ${schoolName} (${displayRoleLabel}). I'm scoped to your assigned classes for today's attendance, homework, lesson plans, marks status, and classroom drafts.`;
+  if (role === 'STUDENT_PARENT') {
+    return `Hi! I'm your Identity AI Assistant for ${schoolName}. Ask me about your Attendance Summary, Pending Homework, Published Exam Marks, or Upcoming School Events. Fee and financial details are handled by the school office.`;
+  }
+  return `Hi! I'm your Identity AI Assistant for ${schoolName} (${displayRoleLabel}). I'm scoped to your assigned classes for today's attendance, homework, lesson plans, marks status, and classroom drafts.`;
 }
 
 function formatMessageTime(iso: string): string {
@@ -163,6 +168,10 @@ export function EduCoreAiAssistant() {
     activeSchool,
     currentUser,
     currentStaffMember,
+    currentStudent,
+    isDriverSession,
+    isTenantLocked,
+    hasCampusPermission,
     activeStudents,
     activeStaffMembers,
     classSectionsByCampus,
@@ -176,6 +185,7 @@ export function EduCoreAiAssistant() {
     activeHomeworkItems,
     activeLessonPlans,
     activeExamMarks,
+    calendarEvents,
     activeCalendarEvents,
     activeDriverPayslips,
     activeStaffPayslips,
@@ -183,22 +193,26 @@ export function EduCoreAiAssistant() {
   } = useTenant();
 
   const isStudentParent = activeRole === 'STUDENT_PARENT';
+  const isCampusAssociate = activeRole === 'SCHOOL_ASSOCIATE_ADMIN';
+  const isHiddenSession =
+    isTenantLocked || isDriverSession || activeRole === 'ASSOCIATE_ADMIN';
   const canFinancial = canViewFinancials(activeRole);
 
-  // Scoped composite key: campus + activeRole + user identity ensures complete isolation
+  // Scoped composite key: campus + activeRole + user/student identity ensures complete isolation
   const userIdentityKey = useMemo(() => {
-    const raw =
-      currentUser?.id ||
-      currentUser?.email ||
-      currentStaffMember?.id ||
-      'session';
+    const raw = isStudentParent
+      ? currentStudent?.id || currentUser?.id || currentUser?.email || 'student'
+      : currentUser?.id || currentUser?.email || currentStaffMember?.id || 'session';
     return raw.trim().toLowerCase().replace(/[^a-z0-9@._-]/g, '_');
-  }, [currentUser?.id, currentUser?.email, currentStaffMember?.id]);
+  }, [isStudentParent, currentStudent?.id, currentUser?.id, currentUser?.email, currentStaffMember?.id]);
+
+  const studentCampusId = currentStudent?.schoolId || activeSchool.id;
 
   const storageKey = useMemo(() => {
-    if (isStudentParent) return '';
-    return `educore_ai_chat_${activeSchool.id}_${activeRole}_${userIdentityKey}`;
-  }, [isStudentParent, activeSchool.id, activeRole, userIdentityKey]);
+    if (isHiddenSession) return '';
+    const scopeCampus = isStudentParent ? studentCampusId : activeSchool.id;
+    return `educore_ai_chat_${scopeCampus}_${activeRole}_${userIdentityKey}`;
+  }, [isHiddenSession, isStudentParent, studentCampusId, activeSchool.id, activeRole, userIdentityKey]);
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
@@ -276,9 +290,79 @@ export function EduCoreAiAssistant() {
     };
   }, []);
 
-  // Build live campus snapshot defensively; strip financial arrays if !canFinancial
-  const snapshot = useMemo<AiAssistantContextSnapshot>(
-    () => ({
+  // Build live snapshot defensively; hard-allowlist for STUDENT_PARENT and respect campusPermissions for SCHOOL_ASSOCIATE_ADMIN
+  const snapshot = useMemo<AiAssistantContextSnapshot>(() => {
+    if (isStudentParent) {
+      const stu = currentStudent ?? null;
+      const stuSchoolId = stu?.schoolId || activeSchool.id;
+      const stuClassLower = (stu?.className ?? '').trim().toLowerCase();
+      const stuSecLower = (stu?.section ?? '').trim().toLowerCase();
+
+      const onlyMyAttendance = stu
+        ? activeStudentAttendance.filter(
+            (r) => r.schoolId === stuSchoolId && r.studentId === stu.id
+          )
+        : [];
+
+      const onlyMyHomework = stu
+        ? activeHomeworkItems.filter((hw) => {
+            if (hw.schoolId !== stuSchoolId) return false;
+            if (hw.className.trim().toLowerCase() !== stuClassLower) return false;
+            const hwSec = (hw.section ?? '').trim().toLowerCase();
+            return !hwSec || hwSec === 'all' || hwSec === stuSecLower;
+          })
+        : [];
+
+      const onlyMyPublishedMarks = stu
+        ? activeExamMarks.filter(
+            (m) =>
+              m.schoolId === stuSchoolId &&
+              m.studentId === stu.id &&
+              m.status === 'Published'
+          )
+        : [];
+
+      const myCampusCalendar = calendarEvents.filter((ev) => ev.schoolId === stuSchoolId);
+
+      return {
+        activeRole,
+        activeDisplayRoleLabel,
+        canViewFinancials: false,
+        schoolId: stuSchoolId,
+        schoolName: activeSchool.name,
+        schoolCity: activeSchool.city,
+        activeUser: currentUser,
+        currentStaffMember: null,
+        currentStudent: stu,
+        students: stu ? [stu] : [],
+        staffMembers: [],
+        campusStaffRoles: [],
+        drivers: [],
+        studentAttendance: onlyMyAttendance,
+        employeeAttendance: [],
+        leaves: [],
+        homework: onlyMyHomework,
+        lessonPlans: [],
+        marks: onlyMyPublishedMarks,
+        calendarEvents: myCampusCalendar,
+        staffPayslips: [],
+        driverPayslips: [],
+        feeSlips: [],
+        payroll: [],
+        payslips: [],
+      };
+    }
+
+    const allowStudents = !isCampusAssociate || hasCampusPermission('students');
+    const allowHr = !isCampusAssociate || hasCampusPermission('hr');
+    const allowClasses = !isCampusAssociate || hasCampusPermission('classes');
+    const allowAttendance = !isCampusAssociate || hasCampusPermission('attendance');
+    const allowLeaves = !isCampusAssociate || hasCampusPermission('leaves');
+    const allowTransport = !isCampusAssociate || hasCampusPermission('transport');
+    const allowAcademics = !isCampusAssociate || hasCampusPermission('academics');
+    const allowCalendar = !isCampusAssociate || hasCampusPermission('calendar');
+
+    return {
       activeRole,
       activeDisplayRoleLabel,
       canViewFinancials: canFinancial,
@@ -287,56 +371,60 @@ export function EduCoreAiAssistant() {
       schoolCity: activeSchool.city,
       activeUser: currentUser,
       currentStaffMember,
-      students: activeStudents,
-      staffMembers: activeStaffMembers,
-      classSectionsByCampus,
-      classSectionsBySchool,
-      campusStaffRoles,
-      staffRolesBySchool,
-      drivers: activeDrivers,
+      students: allowStudents ? activeStudents : [],
+      staffMembers: allowHr ? activeStaffMembers : [],
+      classSectionsByCampus: allowClasses ? classSectionsByCampus : undefined,
+      classSectionsBySchool: allowClasses ? classSectionsBySchool : undefined,
+      campusStaffRoles: allowHr ? campusStaffRoles : [],
+      staffRolesBySchool: allowHr ? staffRolesBySchool : undefined,
+      drivers: allowTransport ? activeDrivers : [],
       attendance: {
-        studentAttendance: activeStudentAttendance,
-        employeeAttendance: activeEmployeeAttendance,
+        studentAttendance: allowAttendance ? activeStudentAttendance : [],
+        employeeAttendance: allowAttendance ? activeEmployeeAttendance : [],
       },
-      studentAttendance: activeStudentAttendance,
-      employeeAttendance: activeEmployeeAttendance,
-      leaves: activeLeaveRequests,
-      homework: activeHomeworkItems,
-      lessonPlans: activeLessonPlans,
-      marks: activeExamMarks,
-      calendarEvents: activeCalendarEvents,
+      studentAttendance: allowAttendance ? activeStudentAttendance : [],
+      employeeAttendance: allowAttendance ? activeEmployeeAttendance : [],
+      leaves: allowLeaves ? activeLeaveRequests : [],
+      homework: allowAcademics ? activeHomeworkItems : [],
+      lessonPlans: allowAcademics ? activeLessonPlans : [],
+      marks: allowAcademics ? activeExamMarks : [],
+      calendarEvents: allowCalendar ? activeCalendarEvents : [],
       staffPayslips: canFinancial ? activeStaffPayslips : [],
       driverPayslips: canFinancial ? activeDriverPayslips : [],
       feeSlips: canFinancial ? activeFeeSlips : [],
-    }),
-    [
-      activeRole,
-      activeDisplayRoleLabel,
-      canFinancial,
-      activeSchool.id,
-      activeSchool.name,
-      activeSchool.city,
-      currentUser,
-      currentStaffMember,
-      activeStudents,
-      activeStaffMembers,
-      classSectionsByCampus,
-      classSectionsBySchool,
-      campusStaffRoles,
-      staffRolesBySchool,
-      activeDrivers,
-      activeStudentAttendance,
-      activeEmployeeAttendance,
-      activeLeaveRequests,
-      activeHomeworkItems,
-      activeLessonPlans,
-      activeExamMarks,
-      activeCalendarEvents,
-      activeStaffPayslips,
-      activeDriverPayslips,
-      activeFeeSlips,
-    ]
-  );
+    };
+  }, [
+    isStudentParent,
+    isCampusAssociate,
+    hasCampusPermission,
+    activeRole,
+    activeDisplayRoleLabel,
+    canFinancial,
+    activeSchool.id,
+    activeSchool.name,
+    activeSchool.city,
+    currentUser,
+    currentStaffMember,
+    currentStudent,
+    activeStudents,
+    activeStaffMembers,
+    classSectionsByCampus,
+    classSectionsBySchool,
+    campusStaffRoles,
+    staffRolesBySchool,
+    activeDrivers,
+    activeStudentAttendance,
+    activeEmployeeAttendance,
+    activeLeaveRequests,
+    activeHomeworkItems,
+    activeLessonPlans,
+    activeExamMarks,
+    calendarEvents,
+    activeCalendarEvents,
+    activeStaffPayslips,
+    activeDriverPayslips,
+    activeFeeSlips,
+  ]);
 
   const suggestedPrompts = useMemo(
     () => getSuggestedPromptsForRole(activeRole, canFinancial),
@@ -346,7 +434,7 @@ export function EduCoreAiAssistant() {
   const sendPrompt = useCallback(
     (rawPrompt: string) => {
       const trimmed = rawPrompt.trim();
-      if (!trimmed || isThinking || isStudentParent) return;
+      if (!trimmed || isThinking || isHiddenSession) return;
 
       const userMessage: ChatMessage = {
         id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -387,7 +475,7 @@ export function EduCoreAiAssistant() {
         setIsThinking(false);
       }, 180);
     },
-    [isThinking, isStudentParent, snapshot, storageKey]
+    [isThinking, isHiddenSession, snapshot, storageKey]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -426,8 +514,8 @@ export function EduCoreAiAssistant() {
     }, 2000);
   };
 
-  // Strict Role Gate: STUDENT_PARENT renders nothing at all
-  if (isStudentParent) {
+  // Strict Session Gate: Hidden for Driver, Platform Associate Admin, and locked-out tenants
+  if (isHiddenSession) {
     return null;
   }
 
@@ -443,10 +531,10 @@ export function EduCoreAiAssistant() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Open Campus AI Assistant"
-          className="print:hidden fixed bottom-4 right-4 z-30 inline-flex h-11 w-11 items-center justify-center gap-2.5 rounded-full bg-[#0023BC] p-0 text-sm font-semibold text-white shadow-lg shadow-[#0023BC]/30 transition-all duration-150 hover:bg-[#001B91] hover:shadow-xl hover:shadow-[#0023BC]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F] focus-visible:ring-offset-2 sm:bottom-5 sm:right-5 sm:h-12 sm:w-auto sm:px-4"
+          aria-label="Open Identity AI Assistant"
+          className="print:hidden fixed bottom-4 right-4 z-30 inline-flex h-11 w-11 items-center justify-center gap-2.5 rounded-full border border-[#4F75FF]/35 bg-[#0B1E5B] p-0 text-sm font-semibold text-white shadow-lg shadow-[#0B1E5B]/35 transition-all duration-200 hover:bg-[#0023BC] hover:shadow-[0_0_22px_rgba(47,91,255,0.42)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E] focus-visible:ring-offset-2 sm:bottom-5 sm:right-5 sm:h-12 sm:w-auto sm:px-4 dark:border-[#4F75FF]/40 dark:bg-[#0B1437] dark:hover:border-[#B4F73E]/60 dark:hover:bg-[#101C4C] dark:hover:shadow-[0_0_24px_rgba(180,247,62,0.3)]"
         >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#B8F00F] text-[#000000]">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#B4F73E] text-[#04071A]">
             <Sparkles className="h-4 w-4" />
           </span>
           <span className="hidden sm:inline whitespace-nowrap">AI Assistant</span>
@@ -459,37 +547,40 @@ export function EduCoreAiAssistant() {
           className="print:hidden fixed inset-0 z-50 flex justify-end"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="educore-ai-drawer-title"
+          aria-labelledby="identity-ai-drawer-title"
         >
           {/* Backdrop */}
           <div
             onClick={() => setIsOpen(false)}
             aria-hidden="true"
-            className="fixed inset-0 bg-[#000000]/40 backdrop-blur-[1px] transition-opacity"
+            className="fixed inset-0 bg-[#000000]/45 backdrop-blur-[1px] transition-opacity"
           />
 
           {/* Drawer Sheet */}
-          <section className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[#D4D8E8] bg-white shadow-2xl">
+          <section className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[#D4D8E8] bg-white shadow-2xl dark:border-[#4F75FF]/25 dark:bg-[#070B22]">
             {/* Header */}
-            <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[#D4D8E8] bg-[#0023BC] px-4 py-3.5 text-white">
+            <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[#D4D8E8]/30 bg-[#0B1E5B] px-4 py-3.5 text-white dark:border-[#4F75FF]/25 dark:bg-[#0B1437]">
               <div className="flex min-w-0 items-start gap-2.5">
-                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#B8F00F] text-[#000000]">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#B4F73E] text-[#04071A]">
                   <Bot className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2
-                      id="educore-ai-drawer-title"
+                      id="identity-ai-drawer-title"
                       className="font-display text-sm font-bold tracking-tight text-white"
                     >
-                      Campus AI Assistant
+                      Identity AI Assistant
                     </h2>
-                    <span className="inline-flex items-center rounded-md bg-[#B8F00F] px-2 py-0.5 text-[10px] font-bold text-[#000000] whitespace-nowrap">
+                    <span className="inline-flex items-center rounded-md bg-[#B4F73E] px-2 py-0.5 text-[10px] font-bold text-[#04071A] whitespace-nowrap">
                       {roleModeBadge}
                     </span>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-white/80">
-                    {activeSchool.name} · {activeDisplayRoleLabel}
+                    {activeSchool.name} ·{' '}
+                    {isStudentParent && currentStudent
+                      ? `${currentStudent.name} (${currentStudent.className})`
+                      : activeDisplayRoleLabel}
                   </p>
                 </div>
               </div>
@@ -518,21 +609,21 @@ export function EduCoreAiAssistant() {
             </header>
 
             {/* Chat Messages Body */}
-            <div className="flex-1 overflow-y-auto bg-[#F8FAFF] px-4 py-4 space-y-4">
+            <div className="flex-1 overflow-y-auto bg-[#F8FAFF] px-4 py-4 space-y-4 dark:bg-[#05081A]">
               {messages.length === 0 ? (
-                <div className="rounded-xl border border-[#D4D8E8] bg-white p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0023BC]">
+                <div className="rounded-xl border border-[#D4D8E8] bg-white p-4 dark:border-[#4F75FF]/25 dark:bg-[#0B1437]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0023BC] dark:text-[#B4F73E]">
                     <Sparkles className="h-4 w-4 shrink-0" />
                     <span>{activeDisplayRoleLabel} · {roleModeBadge}</span>
                   </div>
-                  <p className="mt-2 text-sm leading-relaxed text-[#000000]">
+                  <p className="mt-2 text-sm leading-relaxed text-[#000000] dark:text-[#E2E8F0]">
                     {getRoleGreetingDescription(
                       activeRole,
                       activeSchool.name,
                       activeDisplayRoleLabel
                     )}
                   </p>
-                  <p className="mt-2 text-xs text-slate-500">
+                  <p className="mt-2 text-xs text-slate-500 dark:text-[#889BC2]">
                     Try a quick prompt below or type a question in English or Roman Urdu.
                   </p>
                 </div>
@@ -549,8 +640,8 @@ export function EduCoreAiAssistant() {
                       <div
                         className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                           isUser
-                            ? 'bg-[#0023BC] text-white'
-                            : 'border border-[#D4D8E8] bg-white text-[#000000]'
+                            ? 'bg-[#0B1E5B] text-white dark:bg-[#2F5BFF]'
+                            : 'border border-[#D4D8E8] bg-white text-[#000000] dark:border-[#4F75FF]/25 dark:bg-[#0B1437] dark:text-[#F8FAFC]'
                         }`}
                       >
                         <div className="break-words tabular-nums">
@@ -559,9 +650,9 @@ export function EduCoreAiAssistant() {
 
                         {/* Copyable Draft Card */}
                         {!isUser && msg.copyableDraft && (
-                          <div className="mt-3 rounded-xl border border-[#C7D2FE] bg-[#F8FAFF] p-3">
-                            <div className="flex items-center justify-between gap-2 border-b border-[#D4D8E8] pb-2">
-                              <div className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-[#0023BC]">
+                          <div className="mt-3 rounded-xl border border-[#C7D2FE] bg-[#F8FAFF] p-3 dark:border-[#4F75FF]/30 dark:bg-[#070B22]">
+                            <div className="flex items-center justify-between gap-2 border-b border-[#D4D8E8] pb-2 dark:border-[#4F75FF]/20">
+                              <div className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-[#0023BC] dark:text-[#B4F73E]">
                                 <FileText className="h-3.5 w-3.5 shrink-0" />
                                 <span className="truncate">
                                   {msg.draftTitle || 'Ready-to-Copy Draft'}
@@ -572,7 +663,7 @@ export function EduCoreAiAssistant() {
                                 onClick={() =>
                                   handleCopyDraft(msg.id, msg.copyableDraft as string)
                                 }
-                                className="inline-flex h-7 items-center gap-1 rounded-md bg-[#B8F00F] px-2.5 text-[11px] font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]"
+                                className="inline-flex h-7 items-center gap-1 rounded-md bg-[#B4F73E] px-2.5 text-[11px] font-bold text-[#04071A] transition-colors hover:bg-[#a6ea30] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]"
                               >
                                 {copiedMessageId === msg.id ? (
                                   <>
@@ -587,14 +678,14 @@ export function EduCoreAiAssistant() {
                                 )}
                               </button>
                             </div>
-                            <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-[#000000]">
+                            <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-[#000000] dark:text-[#E2E8F0]">
                               {msg.copyableDraft}
                             </pre>
                           </div>
                         )}
                       </div>
 
-                      <span className="mt-1 px-1 text-[10px] text-slate-400 tabular-nums">
+                      <span className="mt-1 px-1 text-[10px] text-slate-400 tabular-nums dark:text-[#6F82A8]">
                         {isUser ? 'You' : 'Identity AI'}
                         {msg.timestamp ? ` · ${formatMessageTime(msg.timestamp)}` : ''}
                       </span>
@@ -610,7 +701,7 @@ export function EduCoreAiAssistant() {
                                 key={followUp}
                                 type="button"
                                 onClick={() => sendPrompt(followUp)}
-                                className="rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-1 text-left text-xs font-medium text-[#0023BC] transition-colors hover:border-[#0023BC] hover:bg-[#E0E7FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/40"
+                                className="rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-1 text-left text-xs font-medium text-[#0023BC] transition-colors hover:border-[#0023BC] hover:bg-[#E0E7FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/40 dark:border-[#4F75FF]/35 dark:bg-[#0B1437] dark:text-[#B4F73E] dark:hover:border-[#B4F73E]/60"
                               >
                                 {followUp}
                               </button>
@@ -625,13 +716,17 @@ export function EduCoreAiAssistant() {
               {/* Brief Thinking Micro-Indicator */}
               {isThinking && (
                 <div className="flex items-start">
-                  <div className="inline-flex items-center gap-2 rounded-2xl border border-[#D4D8E8] bg-white px-3.5 py-2.5 text-xs font-medium text-slate-600">
+                  <div className="inline-flex items-center gap-2 rounded-2xl border border-[#D4D8E8] bg-white px-3.5 py-2.5 text-xs font-medium text-slate-600 dark:border-[#4F75FF]/25 dark:bg-[#0B1437] dark:text-[#A3B3D3]">
                     <span className="inline-flex gap-1" aria-hidden="true">
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0023BC]" />
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0023BC] [animation-delay:120ms]" />
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0023BC] [animation-delay:240ms]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0023BC] dark:bg-[#B4F73E]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0023BC] dark:bg-[#B4F73E] [animation-delay:120ms]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0023BC] dark:bg-[#B4F73E] [animation-delay:240ms]" />
                     </span>
-                    <span>Checking live campus data...</span>
+                    <span>
+                      {isStudentParent
+                        ? 'Checking your academic records...'
+                        : 'Checking live campus data...'}
+                    </span>
                   </div>
                 </div>
               )}
@@ -640,7 +735,7 @@ export function EduCoreAiAssistant() {
             </div>
 
             {/* Quick Action Chips & Input Footer */}
-            <footer className="shrink-0 border-t border-[#D4D8E8] bg-white p-3 space-y-2.5">
+            <footer className="shrink-0 border-t border-[#D4D8E8] bg-white p-3 space-y-2.5 dark:border-[#4F75FF]/25 dark:bg-[#0B1437]">
               {suggestedPrompts.length > 0 && (
                 <div
                   aria-label="Quick prompts"
@@ -652,7 +747,7 @@ export function EduCoreAiAssistant() {
                       type="button"
                       disabled={isThinking}
                       onClick={() => sendPrompt(prompt)}
-                      className="shrink-0 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] px-2.5 py-1.5 text-xs font-medium text-[#000000] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF] hover:text-[#0023BC] disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35"
+                      className="shrink-0 rounded-lg border border-[#D4D8E8] bg-[#F4F6FC] px-2.5 py-1.5 text-xs font-medium text-[#000000] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF] hover:text-[#0023BC] disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/35 dark:border-[#4F75FF]/30 dark:bg-[#070B22] dark:text-[#E2E8F0] dark:hover:border-[#B4F73E]/60 dark:hover:text-[#B4F73E]"
                     >
                       {prompt}
                     </button>
@@ -666,15 +761,19 @@ export function EduCoreAiAssistant() {
                   type="text"
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  placeholder="Ask about campus data or request a draft..."
-                  aria-label="Ask Campus AI Assistant"
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-[#D4D8E8] bg-[#F8FAFF] px-3.5 text-sm text-[#000000] placeholder:text-slate-400 transition-colors focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+                  placeholder={
+                    isStudentParent
+                      ? 'Ask about attendance, homework, marks, or events...'
+                      : 'Ask about campus data or request a draft...'
+                  }
+                  aria-label="Ask Identity AI Assistant"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-[#D4D8E8] bg-[#F8FAFF] px-3.5 text-sm text-[#000000] placeholder:text-slate-400 transition-colors focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20 dark:border-[#4F75FF]/30 dark:bg-[#05081A] dark:text-[#F8FAFC] dark:placeholder:text-[#6F82A8] dark:focus:border-[#B4F73E]/60 dark:focus:bg-[#070B22]"
                 />
                 <button
                   type="submit"
                   disabled={!inputValue.trim() || isThinking}
                   aria-label="Send message"
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0023BC] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#001B91] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F]"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B1E5B] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0023BC] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E] dark:bg-[#B4F73E] dark:text-[#04071A] dark:hover:bg-[#a6ea30]"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>Send</span>

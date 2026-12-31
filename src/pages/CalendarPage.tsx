@@ -97,6 +97,7 @@ export function CalendarPage() {
     calendarEvents,
     activeCalendarEvents,
     deleteCalendarEvent,
+    hasCampusPermission,
   } = useTenant();
 
   const displayCampus =
@@ -121,7 +122,7 @@ export function CalendarPage() {
   const [agendaScope, setAgendaScope] = useState<'month' | 'year'>('month');
   const [modalOpen, setModalOpen] = useState(false);
 
-  const canManage = isAdminRole(activeRole);
+  const canManage = isAdminRole(activeRole) || hasCampusPermission('calendar');
 
   const yearOptions = useMemo(() => {
     const base = todayObj.getFullYear();

@@ -118,7 +118,8 @@ export function ThreeCopyVoucherSheet({
                       <img
                         src={IDENTITY_LOGO_SRC}
                         alt="Identity"
-                        className="h-6 w-11 rounded bg-[#0328AD] object-contain shrink-0 ring-1 ring-white/25"
+                        data-on-dark="true"
+                        className="h-5 w-auto max-w-[76px] object-contain shrink-0"
                       />
                       <div className="min-w-0">
                         <p className="truncate font-display text-[11px] font-bold leading-tight text-white">

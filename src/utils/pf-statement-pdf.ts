@@ -541,10 +541,11 @@ export function printPfStatement(payload: PfStatementPayload): void {
 <head>
 <meta charset="utf-8" />
 <title>PF Statement - ${escapeHtml(employeeName)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <style>
   @page { size: A4 portrait; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000000; background: #ffffff; font-size: 11px; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Poppins", system-ui, sans-serif; color: #000000; background: #ffffff; font-size: 11px; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .banner { background: #0023BC; color: #ffffff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   .accent { height: 4px; background: #B8F00F; }
   .eyebrow { color: #B8F00F; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; }
@@ -557,7 +558,7 @@ export function printPfStatement(payload: PfStatementPayload): void {
   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; break-inside: avoid; }
   .kpi { border: 1px solid #d4d8e8; background: #f4f6fc; padding: 8px 10px; }
   .kpi.accent-card { border: 1.5px solid #0023BC; background: #eef2ff; }
-  .kpi .num { font-size: 13px; font-weight: 800; margin-top: 3px; font-family: "Courier New", Courier, monospace; }
+  .kpi .num { font-size: 13px; font-weight: 800; margin-top: 3px; font-family: "Poppins", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   .kpi.accent-card .num { color: #0023BC; }
   .kpi .sub { font-size: 8px; color: #475569; margin-top: 2px; }
   .note { border: 1px solid #f59e0b; background: #fffbeb; color: #92400e; padding: 7px 10px; margin-top: 10px; font-size: 9px; break-inside: avoid; }
@@ -569,7 +570,7 @@ export function printPfStatement(payload: PfStatementPayload): void {
   td { border: 1px solid #e2e8f0; padding: 5px 6px; font-size: 9px; }
   tbody tr:nth-child(even) { background: #f8fafc; }
   tfoot td { background: #eef2ff; border: 1px solid #0023BC; font-weight: 700; color: #0023BC; }
-  .mono { font-family: "Courier New", Courier, monospace; }
+  .mono { font-family: "Poppins", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   .right { text-align: right; }
   .pf { color: #0023BC; font-weight: 700; }
   .paid { color: #047857; }

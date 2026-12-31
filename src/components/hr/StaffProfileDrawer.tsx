@@ -50,6 +50,7 @@ export function StaffProfileDrawer({
     activeLeaveRequests,
     activeStaffPayslips,
     updateStaffMember,
+    hasCampusPermission,
   } = useTenant();
 
   const [pfModalMode, setPfModalMode] = useState<'LEDGER' | 'SETTLEMENT' | null>(null);
@@ -114,8 +115,8 @@ export function StaffProfileDrawer({
 
   if (!staff) return null;
 
-  const canManage = isAdminRole(activeRole);
-  const showFinancials = canViewFinancials(activeRole);
+  const canManage = isAdminRole(activeRole) || hasCampusPermission('hr');
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
 
   const handleSaveDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -626,7 +627,7 @@ export function StaffProfileDrawer({
                   </span>
                 </p>
 
-                {isAdminRole(activeRole) && onAssignClasses && (
+                {canManage && onAssignClasses && (
                   <button
                     type="button"
                     onClick={() => onAssignClasses(staff)}

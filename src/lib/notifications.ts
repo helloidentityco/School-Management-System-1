@@ -36,6 +36,7 @@ export interface DeriveNotificationsParams {
   tenantPayments: TenantPaymentRecord[];
   leaveRequests: LeaveRequest[];
   activeLeaveRequests: LeaveRequest[];
+  currentUser?: { campusPermissions?: string[] } | null;
   currentStaffMember: StaffMember | null;
   currentStudent: StudentRecord | null;
   nowMs?: number;
@@ -147,6 +148,7 @@ export function deriveNotifications({
   tenantPayments,
   leaveRequests,
   activeLeaveRequests,
+  currentUser,
   currentStaffMember,
   currentStudent,
   nowMs = Date.now(),
@@ -310,22 +312,49 @@ export function deriveNotifications({
         href: '/dashboard/billing',
       });
     }
-  } else if (activeRole === 'STAFF_ADMIN') {
-    // Operational leave requests for active campus ONLY (zero billing/subscription/payroll/fee alerts)
-    for (const req of activeLeaveRequests) {
-      if (req.schoolId !== activeSchool.id || req.status !== 'Pending') continue;
-      const applicantLabel = req.applicantType === 'EMPLOYEE' ? 'Staff' : 'Student';
-      const ts = parseTimestampMs(req.fromDate, 0);
-      items.push({
-        id: `staff-leave-pending-${req.id}`,
-        category: 'leave',
-        severity: 'info',
-        title: `${applicantLabel} Leave Pending · ${req.applicantName}`,
-        subtitle: `${req.applicantMeta} · ${req.leaveType} (${formatLeaveDays(req.daysCount)})`,
-        dateLabel: formatIsoDateReadable(req.fromDate),
-        timestampMs: ts,
-        href: '/dashboard/leaves',
-      });
+  } else if (activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+    const canManageLeaves = Boolean(currentUser?.campusPermissions?.includes('leaves'));
+    if (canManageLeaves) {
+      for (const req of activeLeaveRequests) {
+        if (req.schoolId !== activeSchool.id || req.status !== 'Pending') continue;
+        const applicantLabel = req.applicantType === 'EMPLOYEE' ? 'Staff' : 'Student';
+        const ts = parseTimestampMs(req.fromDate, 0);
+        items.push({
+          id: `staff-leave-pending-${req.id}`,
+          category: 'leave',
+          severity: 'info',
+          title: `${applicantLabel} Leave Pending · ${req.applicantName}`,
+          subtitle: `${req.applicantMeta} · ${req.leaveType} (${formatLeaveDays(req.daysCount)})`,
+          dateLabel: formatIsoDateReadable(req.fromDate),
+          timestampMs: ts,
+          href: '/dashboard/leaves',
+        });
+      }
+    } else if (currentStaffMember) {
+      for (const req of activeLeaveRequests) {
+        if (req.schoolId !== activeSchool.id || req.applicantType !== 'EMPLOYEE') continue;
+        const isOwn =
+          req.applicantId === currentStaffMember.id ||
+          req.applicantName.toLowerCase() === currentStaffMember.name.toLowerCase();
+        if (!isOwn) continue;
+        const isDecided = isLeaveApproved(req.status) || req.status === 'Rejected';
+        if (!isDecided) continue;
+        const badge = getLeaveDisplayBadge(req);
+        const rawDate = req.reviewedAt || req.fromDate;
+        const ts = parseTimestampMs(rawDate, 0);
+        items.push({
+          id: `associate-leave-${req.status.toLowerCase()}-${req.id}-${req.reviewedAt || req.fromDate}`,
+          category: 'leave',
+          severity: isLeaveApproved(req.status) ? 'success' : 'danger',
+          title: `Leave ${badge} · ${req.leaveType}`,
+          subtitle: req.reviewNote
+            ? `${formatLeaveRange(req)} · ${req.reviewNote}`
+            : `${formatLeaveRange(req)} (${formatLeaveDays(req.daysCount)})`,
+          dateLabel: formatRelativeDate(ts, rawDate, nowMs),
+          timestampMs: ts,
+          href: '/dashboard/leaves',
+        });
+      }
     }
   } else if (activeRole === 'TEACHER') {
     // Own decided leave requests ONLY (zero other staff leaves, billing, subscription, or payroll alerts)

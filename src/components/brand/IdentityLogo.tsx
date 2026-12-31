@@ -1,23 +1,26 @@
 import { useState } from 'react';
 
-export const IDENTITY_LOGO_SRC = '/assets/aistudio/Identity_Logo_on_Blue_c69bd41f.png';
+export const IDENTITY_LOGO_SRC = '/assets/identity-logo-transparent.png';
+export const IDENTITY_LOGO_LIGHT_SRC = '/assets/identity-logo-light.png';
 
 export type IdentityLogoSize = 'sm' | 'md' | 'lg' | 'mark';
-export type IdentityLogoSurface = 'light' | 'blue';
+export type IdentityLogoSurface = 'light' | 'white' | 'blue' | 'dark';
 
 interface IdentityLogoProps {
   size?: IdentityLogoSize;
   surface?: IdentityLogoSurface;
+  /** Force native white wordmark + bright yellow-lime icon when placed on a fixed dark surface. */
+  onDark?: boolean;
   showProductTag?: boolean;
   subtitle?: string;
   className?: string;
 }
 
-const CONTAINER_SIZE_CLASSES: Record<IdentityLogoSize, string> = {
-  sm: 'h-9 w-[92px] rounded-lg',
-  md: 'h-11 w-[116px] rounded-xl',
-  lg: 'h-16 w-[168px] rounded-2xl',
-  mark: 'h-10 w-10 rounded-xl',
+const IMAGE_SIZE_CLASSES: Record<IdentityLogoSize, string> = {
+  mark: 'h-6 w-auto max-w-[84px]',
+  sm: 'h-7 sm:h-8 w-auto max-w-[116px]',
+  md: 'h-9 sm:h-10 w-auto max-w-[144px]',
+  lg: 'h-12 sm:h-14 w-auto max-w-[196px]',
 };
 
 const TEXT_SIZE_CLASSES: Record<IdentityLogoSize, string> = {
@@ -30,44 +33,70 @@ const TEXT_SIZE_CLASSES: Record<IdentityLogoSize, string> = {
 export function IdentityLogo({
   size = 'md',
   surface = 'light',
+  onDark,
   showProductTag = false,
   subtitle = '',
   className = '',
 }: IdentityLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  const surfaceRingClass =
-    surface === 'blue'
-      ? 'ring-1 ring-white/25 shadow-md'
-      : 'ring-1 ring-[#0023BC]/15 shadow-xs';
+  const isForcedDarkSurface = onDark ?? (surface === 'blue' || surface === 'dark');
+  const isForcedWhiteSurface = !isForcedDarkSurface && surface === 'white';
 
-  const productTextColor = surface === 'blue' ? 'text-white' : 'text-[#000000]';
-  const dividerColor = surface === 'blue' ? 'bg-white/25' : 'bg-slate-200';
+  const productTextColor = isForcedDarkSurface
+    ? 'text-white'
+    : isForcedWhiteSurface
+    ? 'text-[#0F172A]'
+    : 'text-[#060B23] dark:text-[#F8FAFC]';
+  const dividerColor = isForcedDarkSurface
+    ? 'bg-white/25'
+    : isForcedWhiteSurface
+    ? 'bg-slate-300'
+    : 'bg-[#DCE4F2] dark:bg-[#4F75FF]/30';
 
   return (
     <span
       className={`inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none ${className}`}
     >
-      <span
-        className={`inline-flex items-center justify-center overflow-hidden bg-[#0328AD] shrink-0 ${CONTAINER_SIZE_CLASSES[size]} ${surfaceRingClass}`}
-      >
-        {!imgFailed ? (
+      {!imgFailed ? (
+        isForcedDarkSurface ? (
           <img
             src={IDENTITY_LOGO_SRC}
-            alt="Identity Logo"
+            alt="Identity"
             onError={() => setImgFailed(true)}
-            className={
-              size === 'mark'
-                ? 'h-full w-full object-contain shrink-0'
-                : 'w-full aspect-square object-contain shrink-0'
-            }
+            data-on-dark="true"
+            className={`block object-contain shrink-0 ${IMAGE_SIZE_CLASSES[size]}`}
+          />
+        ) : isForcedWhiteSurface ? (
+          <img
+            src={IDENTITY_LOGO_LIGHT_SRC}
+            alt="Identity"
+            onError={() => setImgFailed(true)}
+            className={`block object-contain shrink-0 ${IMAGE_SIZE_CLASSES[size]}`}
           />
         ) : (
-          <span className="font-display text-sm font-bold tracking-tight text-white">
-            Identity
-          </span>
-        )}
-      </span>
+          <>
+            <img
+              src={IDENTITY_LOGO_SRC}
+              alt="Identity"
+              onError={() => setImgFailed(true)}
+              className={`identity-logo-for-dark object-contain shrink-0 ${IMAGE_SIZE_CLASSES[size]}`}
+            />
+            <img
+              src={IDENTITY_LOGO_LIGHT_SRC}
+              alt="Identity"
+              onError={() => setImgFailed(true)}
+              className={`identity-logo-for-light object-contain shrink-0 ${IMAGE_SIZE_CLASSES[size]}`}
+            />
+          </>
+        )
+      ) : (
+        <span
+          className={`font-display text-base font-extrabold tracking-tight ${productTextColor}`}
+        >
+          Identity
+        </span>
+      )}
 
       {showProductTag && size !== 'mark' && Boolean(subtitle.trim()) && (
         <>

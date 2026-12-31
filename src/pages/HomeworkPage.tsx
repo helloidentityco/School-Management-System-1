@@ -70,6 +70,7 @@ export function HomeworkPage() {
     activeSchool,
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeStudents,
     activeHomeworkItems,
     homeworkItems,
@@ -92,6 +93,7 @@ export function HomeworkPage() {
     return campusMap ? Object.keys(campusMap) : undefined;
   }, [classSectionsBySchool, activeSchool.id]);
 
+  const hasAcademicsAssociateAccess = hasCampusPermission('academics');
   const allowedClasses = useMemo(
     () =>
       resolveAssignableClassesForHomework({
@@ -101,8 +103,17 @@ export function HomeworkPage() {
         staffMembers,
         currentUser,
         campusClasses,
+        allowCampusAssociate: hasAcademicsAssociateAccess,
       }),
-    [activeRole, activeSchool.id, currentStaffMember, staffMembers, currentUser, campusClasses]
+    [
+      activeRole,
+      activeSchool.id,
+      currentStaffMember,
+      staffMembers,
+      currentUser,
+      campusClasses,
+      hasAcademicsAssociateAccess,
+    ]
   );
 
   const teacherAssignedSections = useMemo(
@@ -120,10 +131,18 @@ export function HomeworkPage() {
           activeRole,
           activeSchool.id,
           allowedClasses,
-          teacherAssignedSections
+          teacherAssignedSections,
+          hasAcademicsAssociateAccess
         )
       ),
-    [activeHomeworkItems, activeRole, activeSchool.id, allowedClasses, teacherAssignedSections]
+    [
+      activeHomeworkItems,
+      activeRole,
+      activeSchool.id,
+      allowedClasses,
+      teacherAssignedSections,
+      hasAcademicsAssociateAccess,
+    ]
   );
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -147,6 +166,7 @@ export function HomeworkPage() {
   const canAccess =
     isAdminRole(activeRole) ||
     hasPermission('homework') ||
+    hasAcademicsAssociateAccess ||
     activeRole === 'TEACHER' ||
     activeRole === 'STUDENT_PARENT';
 

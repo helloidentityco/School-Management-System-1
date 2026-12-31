@@ -56,6 +56,7 @@ export function FeeSlipPreviewModal({
     updateFeeSlipExtraCharges,
     updateFeeSlipLateFee,
     showToast,
+    hasCampusPermission,
   } = useTenant();
 
   const [editingPartial, setEditingPartial] = useState(false);
@@ -68,7 +69,7 @@ export function FeeSlipPreviewModal({
   const [draftLateFeeInput, setDraftLateFeeInput] = useState('0');
   const [draftLateFeeManual, setDraftLateFeeManual] = useState(false);
 
-  const canManage = canViewFinancials(activeRole);
+  const canManage = canViewFinancials(activeRole) || hasCampusPermission('fees');
   const activeIsMain = isMainSchool(activeSchool);
 
   useEffect(() => {

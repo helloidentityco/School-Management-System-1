@@ -57,6 +57,7 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
     availableSubjects,
     getSectionsForClass,
     createHomework,
+    hasCampusPermission,
   } = useTenant();
 
   const isTeacher = activeRole === 'TEACHER';
@@ -458,7 +459,11 @@ export function AssignHomeworkModal({ open, onClose }: AssignHomeworkModalProps)
                 allowedSubjects={
                   subjectScope.isRestrictedToTeacherSubjects ? subjectScope.subjects : undefined
                 }
-                allowAdd={isAdminRole(activeRole) || !subjectScope.isRestrictedToTeacherSubjects}
+                allowAdd={
+                  isAdminRole(activeRole) ||
+                  hasCampusPermission('academics') ||
+                  !subjectScope.isRestrictedToTeacherSubjects
+                }
                 className="mt-1"
               />
             </div>

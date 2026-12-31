@@ -914,10 +914,11 @@ export function printEmployeeMonthlyReport(payload: EmployeeMonthlyReportPayload
 <head>
 <meta charset="utf-8" />
 <title>Monthly Employee Report - ${escapeHtml(employeeName)} (${escapeHtml(monthKey)})</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <style>
   @page { size: A4 portrait; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000000; background: #ffffff; font-size: 11px; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Poppins", system-ui, sans-serif; color: #000000; background: #ffffff; font-size: 11px; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .banner { background: #0023BC; color: #ffffff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   .accent { height: 4px; background: #B8F00F; }
   .eyebrow { color: #B8F00F; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; }
@@ -938,14 +939,14 @@ export function printEmployeeMonthlyReport(payload: EmployeeMonthlyReportPayload
   .sal-table td { border: 1px solid #d4d8e8; padding: 5px 8px; font-size: 9.5px; }
   .sal-head { background: #000000; color: #ffffff; font-size: 8.5px; font-weight: 700; padding: 6px 8px; display: flex; justify-content: space-between; margin-top: 12px; }
   .net-bar { border: 1.5px solid #0023BC; background: #eef2ff; padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; break-inside: avoid; }
-  .net-amt { color: #0023BC; font-size: 16px; font-weight: 800; font-family: monospace; }
+  .net-amt { color: #0023BC; font-size: 16px; font-weight: 800; font-family: "Poppins", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   .log-table { break-inside: auto; }
   .log-table thead { display: table-header-group; }
   .log-table tr { break-inside: avoid; }
   .log-table th { background: #0023BC; color: #ffffff; text-align: left; padding: 5px 6px; font-size: 8px; font-weight: 700; }
   .log-table td { border: 1px solid #e2e8f0; padding: 4px 6px; font-size: 8.8px; }
   .log-table tbody tr:nth-child(even) { background: #f8fafc; }
-  .mono { font-family: "Courier New", Courier, monospace; }
+  .mono { font-family: "Poppins", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   .right { text-align: right; }
   .green { color: #047857; font-weight: 700; }
   .red { color: #9f1239; font-weight: 700; }

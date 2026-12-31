@@ -71,6 +71,7 @@ export interface AiAssistantContextSnapshot {
   schoolCity?: string;
   activeUser?: AuthUser | null;
   currentStaffMember?: StaffMember | null;
+  currentStudent?: StudentRecord | null;
   students?: StudentRecord[];
   staffMembers?: StaffMember[];
   classSectionsBySchool?: ClassSectionsBySchool | ClassSectionsMap;
@@ -288,8 +289,8 @@ function getFallbackRoleLabel(role: UserRole): string {
       return 'Associate Admin';
     case 'SCHOOL_ADMIN':
       return 'Principal';
-    case 'STAFF_ADMIN':
-      return 'Admin Staff';
+    case 'SCHOOL_ASSOCIATE_ADMIN':
+      return 'School Associate Admin';
     case 'TEACHER':
       return 'Teacher';
     case 'STUDENT_PARENT':
@@ -310,7 +311,12 @@ export function getSuggestedPromptsForRole(
   const effectiveFinancial = roleCanViewFinancials(activeRole) && canViewFinancials;
 
   if (activeRole === 'STUDENT_PARENT') {
-    return [];
+    return [
+      'My Attendance Summary',
+      'My Pending Homework',
+      'My Exam Marks',
+      'Upcoming School Events',
+    ];
   }
 
   if (activeRole === 'TEACHER') {
@@ -324,7 +330,7 @@ export function getSuggestedPromptsForRole(
     ];
   }
 
-  if (activeRole === 'STAFF_ADMIN' || !effectiveFinancial) {
+  if (activeRole === 'SCHOOL_ASSOCIATE_ADMIN' || !effectiveFinancial) {
     return [
       "Give me today's campus summary",
       'Who is absent today?',
@@ -981,7 +987,7 @@ function buildAdminDraftResponse(
     .filter((ev) => ev.startDate >= getTodayIsoDate())
     .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
 
-  // 1. Principal-only Fee Reminder Notice (never reached by STAFF_ADMIN due to Financial Gate)
+  // 1. Principal-only Fee Reminder Notice (never reached by unpermitted SCHOOL_ASSOCIATE_ADMIN due to Financial Gate)
   if (
     data.canFinancial &&
     matchesAny(q, [/\bfee\b/, /\bdues\b/, /\bchallan\b/, /\bvoucher\b/, /\bcollection\b/])
@@ -1106,7 +1112,7 @@ function buildAdminDraftResponse(
     };
   }
 
-  // 4. Admission / Document Reminder (ideal for STAFF_ADMIN & Principals)
+  // 4. Admission / Document Reminder (ideal for School Associate Admins & Principals)
   if (matchesAny(q, [/\badmission\b/, /\bdocument\b/, /\benroll/, /\bdakhla\b/])) {
     const draft = [
       `Assalam-o-Alaikum Respected Parents / Guardians,`,
@@ -1953,6 +1959,400 @@ function handleAdminOrStaffQuery(
 }
 
 /* ============================================================================
+ * STRICT STUDENT / PARENT ACADEMIC-ONLY HANDLER (HARD 4-MODULE ALLOWLIST)
+ * ========================================================================== */
+
+const STUDENT_FEE_BLOCK_MESSAGE =
+  'Fee status and financial records are not available in the Student Portal AI Assistant. Please contact your school administration office for fee inquiries.';
+
+const STUDENT_NON_ACADEMIC_BLOCK_MESSAGE =
+  'I can only assist with your own **Attendance**, **Homework**, **Published Exam Marks**, and **Academic Calendar / Events** inside the Student Portal. For staff, transport, leave, billing, or other school inquiries, please contact your school administration office.';
+
+function isStudentParentFinancialQuery(q: string): boolean {
+  if (isFinancialQuery(q)) return true;
+  return matchesAny(q, [
+    /\bpayment\b/,
+    /\bpayments\b/,
+    /\bbalance\b/,
+    /\bpaid\b/,
+    /\bunpaid\b/,
+    /\boverdue\b/,
+    /\bamount\b/,
+    /\binstallment\b/,
+    /\bdiscount\b/,
+    /\bscholars?hip\b/,
+    /\bfine\b/,
+    /\breceipt\b/,
+    /\binvoice\b/,
+    /\bbill\b/,
+    /\bkitni\s*fee\b/,
+    /\bfee\s*status\b/,
+    /\baccount\b/,
+    /\bexpenses?\b/,
+    /\bdaily\s*expenses?\b/,
+    /\bpetty\s*cash\b/,
+    /\bcash\s*in\s*hand\b/,
+    /\bhard\s*cash\b/,
+  ]);
+}
+
+function isStudentParentBlockedTopicQuery(q: string): boolean {
+  return matchesAny(q, [
+    /\bstaff\b/,
+    /\bemployee\b/,
+    /\bhr\b/,
+    /\bteacher\s*(?:salary|salaries|attendance|phone|contact|list)\b/,
+    /\bdrivers?\b/,
+    /\btransport\b/,
+    /\bvans?\b/,
+    /\bbus(?:es)?\b/,
+    /\broute\b/,
+    /\bleaves?\b/,
+    /\bchutti\s*(?:apply|request)\b/,
+    /\bbilling\b/,
+    /\bsubscription\b/,
+    /\bplan\b/,
+    /\bbranch(?:es)?\b/,
+    /\ball\s*students\b/,
+    /\bother\s*students?\b/,
+    /\bclassmates?\b/,
+    /\bpeers?\b/,
+    /\bfriends?\b/,
+    /\btoppers?\b/,
+    /\brank(?:ing|s)?\b/,
+    /\bhighest\s*marks\b/,
+    /\bclass\s*average\b/,
+    /\bcompare\b/,
+    /\btotal\s*students\b/,
+    /\bhow\s*many\s*students\b/,
+    /\bschool\s*total\b/,
+    /\bprincipal\s*(?:number|phone|email|salary)\b/,
+    /\bassociate\s*admin\b/,
+  ]);
+}
+
+function computeLetterGrade(pct: number): string {
+  if (pct >= 90) return 'A+';
+  if (pct >= 80) return 'A';
+  if (pct >= 70) return 'B';
+  if (pct >= 60) return 'C';
+  if (pct >= 50) return 'D';
+  return 'F';
+}
+
+function resolveSingleLinkedStudent(
+  rawSnapshot: AiAssistantContextSnapshot,
+  data: NormalizedSnapshot
+): StudentRecord | null {
+  const targetSchoolId = data.schoolId;
+
+  if (
+    rawSnapshot.currentStudent &&
+    (!targetSchoolId || rawSnapshot.currentStudent.schoolId === targetSchoolId)
+  ) {
+    return rawSnapshot.currentStudent;
+  }
+
+  const user = data.activeUser;
+  if (!user) return null;
+
+  const userId = (user.id ?? '').trim();
+  const userStudentId = (user as { studentId?: string }).studentId?.trim() ?? '';
+  const userRoll = (user as { rollNumber?: string }).rollNumber?.trim().toLowerCase() ?? '';
+  const userEmail = (user.email ?? '').trim().toLowerCase();
+
+  return (
+    data.students.find((stu) => {
+      if (targetSchoolId && stu.schoolId !== targetSchoolId) return false;
+      if (userStudentId && stu.id === userStudentId) return true;
+      if (userId && stu.id === userId) return true;
+      if (userRoll && stu.admissionNo.trim().toLowerCase() === userRoll) return true;
+      if (userEmail && stu.guardianEmail && stu.guardianEmail.trim().toLowerCase() === userEmail) {
+        return true;
+      }
+      return false;
+    }) ?? null
+  );
+}
+
+function handleStudentParentQuery(
+  q: string,
+  rawSnapshot: AiAssistantContextSnapshot,
+  data: NormalizedSnapshot
+): AiAssistantResponse {
+  const studentPrompts = getSuggestedPromptsForRole('STUDENT_PARENT', false);
+
+  // 1. HARD FINANCIAL & FEE BLOCK (never reads feeSlips, payroll, or PKR figures)
+  if (isStudentParentFinancialQuery(q)) {
+    return {
+      replyText: STUDENT_FEE_BLOCK_MESSAGE,
+      suggestedFollowUps: studentPrompts,
+    };
+  }
+
+  // 2. HARD NON-ACADEMIC / ADMIN / PEER DATA BLOCK
+  if (isStudentParentBlockedTopicQuery(q)) {
+    return {
+      replyText: STUDENT_NON_ACADEMIC_BLOCK_MESSAGE,
+      suggestedFollowUps: studentPrompts,
+    };
+  }
+
+  // 3. Resolve strictly the single logged-in student record
+  const student = resolveSingleLinkedStudent(rawSnapshot, data);
+  if (!student) {
+    return {
+      replyText:
+        'Your student profile could not be linked right now. Please refresh your Student Portal or contact your school administration office.',
+      suggestedFollowUps: ['Upcoming School Events'],
+    };
+  }
+
+  const targetSchoolId = student.schoolId || data.schoolId;
+  const studentClassNorm = normalizeClassLabel(student.className);
+  const studentSectionNorm = normalizeSectionName(student.section).toLowerCase();
+
+  // Strictly scoped 4 allowed datasets for this student ONLY
+  const myAttendance = data.studentAttendance
+    .filter((r) => (!targetSchoolId || r.schoolId === targetSchoolId) && r.studentId === student.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const myHomework = data.homework
+    .filter((hw) => {
+      if (targetSchoolId && hw.schoolId !== targetSchoolId) return false;
+      if (normalizeClassLabel(hw.className) !== studentClassNorm) return false;
+      const hwSecNorm = normalizeSectionName(hw.section).toLowerCase();
+      return !hwSecNorm || hwSecNorm === 'all' || hwSecNorm === studentSectionNorm;
+    })
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  const myPublishedMarks = data.marks
+    .filter(
+      (m) =>
+        (!targetSchoolId || m.schoolId === targetSchoolId) &&
+        m.studentId === student.id &&
+        m.status === 'Published'
+    )
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  const today = getTodayIsoDate();
+  const upcomingEvents = data.calendarEvents
+    .filter((ev) => (!targetSchoolId || ev.schoolId === targetSchoolId) && ev.endDate >= today)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  // Source 1: My Attendance
+  if (
+    matchesAny(q, [
+      /\battendance\b/,
+      /\bpresent\b/,
+      /\babsent\b/,
+      /\blate\b/,
+      /\bhazri\b/,
+      /\bghair\s*hazir\b/,
+    ])
+  ) {
+    if (myAttendance.length === 0) {
+      return {
+        replyText: `**My Attendance — ${student.name}** (${student.className} · ${student.section})\nNo attendance records have been marked for your profile yet.`,
+        suggestedFollowUps: ['My Pending Homework', 'My Exam Marks', 'Upcoming School Events'],
+      };
+    }
+    const present = myAttendance.filter((r) => r.status === 'Present').length;
+    const late = myAttendance.filter((r) => r.status === 'Late').length;
+    const absent = myAttendance.filter((r) => r.status === 'Absent').length;
+    const leave = myAttendance.filter((r) => r.status === 'Leave').length;
+    const pct = Math.round(((present + late) / myAttendance.length) * 100);
+    const recentLines = myAttendance
+      .slice(0, 5)
+      .map(
+        (r) =>
+          `  - ${formatIsoDateReadable(r.date)}: **${r.status}**${
+            r.remarks ? ` (${r.remarks})` : ''
+          }`
+      )
+      .join('\n');
+
+    return {
+      replyText: [
+        `**My Attendance Summary — ${student.name}** (${student.className} · ${student.section})`,
+        `• Overall Attendance Rate: **${pct}%** (${formatNumber(myAttendance.length)} recorded days)`,
+        `• Present: **${formatNumber(present)}** · Late: **${formatNumber(late)}** · Absent: **${formatNumber(absent)}** · Leave: **${formatNumber(leave)}**`,
+        `• Recent Dates:\n${recentLines}`,
+      ].join('\n'),
+      suggestedFollowUps: ['My Pending Homework', 'My Exam Marks', 'Upcoming School Events'],
+    };
+  }
+
+  // Source 2: My Homework
+  if (
+    matchesAny(q, [
+      /\bhomework\b/,
+      /\bassignment\b/,
+      /\bhw\b/,
+      /\bdiary\b/,
+      /\btasks?\b/,
+      /\bpending\b/,
+    ])
+  ) {
+    const pendingHw = myHomework.filter(
+      (hw) => !Array.isArray(hw.completedStudentIds) || !hw.completedStudentIds.includes(student.id)
+    );
+    const completedCount = myHomework.length - pendingHw.length;
+
+    if (myHomework.length === 0) {
+      return {
+        replyText: `**My Homework — ${student.className} · ${student.section}**\nNo homework assignments have been posted for your class & section yet.`,
+        suggestedFollowUps: ['My Attendance Summary', 'My Exam Marks', 'Upcoming School Events'],
+      };
+    }
+
+    const displayList = (pendingHw.length > 0 ? pendingHw : myHomework).slice(0, 6);
+    const hwLines = displayList
+      .map((hw) => {
+        const isDone =
+          Array.isArray(hw.completedStudentIds) && hw.completedStudentIds.includes(student.id);
+        const statusTag = isDone ? 'Completed' : hw.dueDate < today ? 'Past Due' : 'Pending';
+        const snippet = hw.instructions?.trim()
+          ? ` — ${hw.instructions.trim().slice(0, 80)}${hw.instructions.trim().length > 80 ? '…' : ''}`
+          : '';
+        return `  - **${hw.subject}**: ${hw.title} (Due ${formatIsoDateReadable(hw.dueDate)} · **${statusTag}**)${snippet}`;
+      })
+      .join('\n');
+
+    return {
+      replyText: [
+        `**My Homework — ${student.className} · ${student.section}**`,
+        `• Pending: **${formatNumber(pendingHw.length)}** · Completed: **${formatNumber(completedCount)}** · Total: **${formatNumber(myHomework.length)}**`,
+        pendingHw.length > 0
+          ? `• Pending Assignments:\n${hwLines}`
+          : `• Great work! All assignments are completed:\n${hwLines}`,
+      ].join('\n'),
+      suggestedFollowUps: ['My Attendance Summary', 'My Exam Marks', 'Upcoming School Events'],
+    };
+  }
+
+  // Source 3: My Exam Marks / Results
+  if (
+    matchesAny(q, [
+      /\bmarks?\b/,
+      /\bresults?\b/,
+      /\bexams?\b/,
+      /\bgrades?\b/,
+      /\bscores?\b/,
+      /\btests?\b/,
+      /\breport\s*card\b/,
+      /\bpercentages?\b/,
+    ])
+  ) {
+    if (myPublishedMarks.length === 0) {
+      return {
+        replyText: `**My Exam Marks — ${student.name}** (${student.className} · ${student.section})\nNo published exam results are available yet. Results appear here once your teachers publish them.`,
+        suggestedFollowUps: ['My Attendance Summary', 'My Pending Homework', 'Upcoming School Events'],
+      };
+    }
+
+    const byExam = new Map<string, ExamMarkRecord[]>();
+    for (const m of myPublishedMarks) {
+      const list = byExam.get(m.examName) ?? [];
+      list.push(m);
+      byExam.set(m.examName, list);
+    }
+
+    const sections: string[] = [
+      `**My Published Exam Marks — ${student.name}** (${student.className} · ${student.section})`,
+    ];
+
+    for (const [examName, records] of byExam.entries()) {
+      let totalObt = 0;
+      let totalMax = 0;
+      const lines = records.map((m) => {
+        totalObt += m.obtainedMarks;
+        totalMax += m.totalMarks;
+        const pct = m.totalMarks > 0 ? Math.round((m.obtainedMarks / m.totalMarks) * 100) : 0;
+        return `  - **${m.subject}**: ${m.obtainedMarks}/${m.totalMarks} (**${pct}% · ${computeLetterGrade(pct)}**)`;
+      });
+      const examPct = totalMax > 0 ? Math.round((totalObt / totalMax) * 100) : 0;
+      sections.push(
+        `\n**${examName}** — Overall: **${totalObt}/${totalMax} (${examPct}% · Grade ${computeLetterGrade(examPct)})**\n${lines.join('\n')}`
+      );
+    }
+
+    return {
+      replyText: sections.join('\n'),
+      suggestedFollowUps: ['My Attendance Summary', 'My Pending Homework', 'Upcoming School Events'],
+    };
+  }
+
+  // Source 4: Academic Calendar / Upcoming Events
+  if (
+    matchesAny(q, [
+      /\bevents?\b/,
+      /\bcalendar\b/,
+      /\bholidays?\b/,
+      /\bupcoming\b/,
+      /\bschedule\b/,
+      /\bvacations?\b/,
+      /\bptm\b/,
+      /\bdates?\b/,
+    ])
+  ) {
+    if (upcomingEvents.length === 0) {
+      return {
+        replyText: `**Academic Calendar — ${data.schoolName}**\nThere are no upcoming school events scheduled from today onward.`,
+        suggestedFollowUps: ['My Attendance Summary', 'My Pending Homework', 'My Exam Marks'],
+      };
+    }
+
+    const eventLines = upcomingEvents
+      .slice(0, 6)
+      .map((ev) => {
+        const range =
+          ev.endDate && ev.endDate !== ev.startDate
+            ? `${formatIsoDateReadable(ev.startDate)} – ${formatIsoDateReadable(ev.endDate)}`
+            : formatIsoDateReadable(ev.startDate);
+        return `  - **${ev.title}** (${ev.category}) · ${range}`;
+      })
+      .join('\n');
+
+    return {
+      replyText: [
+        `**Upcoming School Events — ${data.schoolName}**`,
+        eventLines,
+      ].join('\n'),
+      suggestedFollowUps: ['My Attendance Summary', 'My Pending Homework', 'My Exam Marks'],
+    };
+  }
+
+  // Default greeting / academic overview for STUDENT_PARENT (strictly 4 allowed modules only)
+  const isGreeting = matchesAny(q, [/\bhi\b/, /\bhello\b/, /\bsalam\b/, /\bassalam\b/, /\bhelp\b/, /\bsummary\b/, /\boverview\b/]);
+  if (!isGreeting) {
+    return {
+      replyText: STUDENT_NON_ACADEMIC_BLOCK_MESSAGE,
+      suggestedFollowUps: studentPrompts,
+    };
+  }
+
+  const presentCnt = myAttendance.filter((r) => r.status === 'Present' || r.status === 'Late').length;
+  const attPct = myAttendance.length > 0 ? Math.round((presentCnt / myAttendance.length) * 100) : null;
+  const pendingHwCnt = myHomework.filter(
+    (hw) => !Array.isArray(hw.completedStudentIds) || !hw.completedStudentIds.includes(student.id)
+  ).length;
+  const nextEvent = upcomingEvents[0];
+
+  return {
+    replyText: [
+      `**My Academic Overview — ${student.name}** (${student.className} · ${student.section})`,
+      `• Attendance: ${attPct !== null ? `**${attPct}%** across ${formatNumber(myAttendance.length)} days` : 'Not marked yet'}`,
+      `• Homework: **${formatNumber(pendingHwCnt)}** pending assignment(s)`,
+      `• Published Results: **${formatNumber(myPublishedMarks.length)}** subject result(s) posted`,
+      `• Next School Event: ${nextEvent ? `**${nextEvent.title}** (${formatIsoDateReadable(nextEvent.startDate)})` : 'No upcoming events'}`,
+      `\nAsk me about any of these 4 academic areas anytime.`,
+    ].join('\n'),
+    suggestedFollowUps: studentPrompts,
+  };
+}
+
+/* ============================================================================
  * MAIN ENTRY POINT
  * ========================================================================== */
 
@@ -1963,13 +2363,9 @@ export function generateEduCoreAiResponse(
   const data = normalizeSnapshot(snapshot);
   const q = normalizeQuery(query);
 
-  // 1. Strict Block for STUDENT_PARENT
+  // 1. Strict 4-Module Academic Allowlist for STUDENT_PARENT (ZERO fee/financial/admin/peer access)
   if (data.activeRole === 'STUDENT_PARENT') {
-    return {
-      replyText:
-        'AI Assistant is not enabled for Student / Parent accounts. Please use your Student Portal pages to check attendance, marks, homework, and leave status.',
-      suggestedFollowUps: [],
-    };
+    return handleStudentParentQuery(q || 'summary', snapshot, data);
   }
 
   // 2. Strict Financial Privacy Gate for non-Principal / non-Super-Admin roles

@@ -54,6 +54,7 @@ export function DriverDetailsDrawer({
     activeDrivers,
     currentStaffMember,
     assignStudentToDriver,
+    hasCampusPermission,
   } = useTenant();
 
   const [selectedStudentId, setSelectedStudentId] = useState('');
@@ -75,8 +76,8 @@ export function DriverDetailsDrawer({
     return () => window.removeEventListener('keydown', handleEsc);
   }, [driver, onClose]);
 
-  const canManage = isAdminRole(activeRole);
-  const showFinancials = canViewFinancials(activeRole);
+  const canManage = isAdminRole(activeRole) || hasCampusPermission('transport');
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
   const isTeacher = activeRole === 'TEACHER';
 
   const driverVehicleMap = useMemo(() => {
@@ -293,7 +294,7 @@ export function DriverDetailsDrawer({
               </div>
             </div>
 
-            {/* Principal-Only Monthly Salary Card — strictly hidden from STAFF_ADMIN & TEACHER */}
+            {/* Monthly Salary Card — strictly restricted to Principal, Super Admin & Payroll-permitted Associate Admins */}
             {showFinancials && (
               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#0023BC]/20 bg-white px-3.5 py-2.5">
                 {isSchoolVan ? (
@@ -366,7 +367,7 @@ export function DriverDetailsDrawer({
             </div>
           )}
 
-          {/* Assign Student Control (SCHOOL_ADMIN & STAFF_ADMIN) */}
+          {/* Assign Student Control (SCHOOL_ADMIN & Transport-permitted SCHOOL_ASSOCIATE_ADMIN) */}
           {canManage && (
             <section className="rounded-xl border border-[#D4D8E8] bg-white p-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#000000]">

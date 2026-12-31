@@ -13,7 +13,7 @@ import { canViewSubscriptionBanner, getCountdownParts } from '../../lib/types';
 export interface TrialStatusBannerProps {
   /** True when rendered on Super Admin platform/billing routes (/dashboard/billing, /dashboard/subscription, /dashboard/schools). */
   isPlatformContext?: boolean;
-  /** Optional explicit opt-in to display the banner to STAFF_ADMIN (defaults to false). */
+  /** Optional explicit opt-in to display the banner to SCHOOL_ASSOCIATE_ADMIN (defaults to false). */
   allowStaffAdmin?: boolean;
 }
 

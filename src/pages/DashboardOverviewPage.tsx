@@ -42,7 +42,6 @@ import { AddStudentModal } from '../components/students/AddStudentModal';
 import { AddDriverModal } from '../components/transport/AddDriverModal';
 import { EmployeePfLedgerModal } from '../components/hr/EmployeePfLedgerModal';
 import { MobileSelfAttendanceCard } from '../components/hr/MobileSelfAttendanceCard';
-import { GettingStartedGuide } from '../components/dashboard/GettingStartedGuide';
 
 interface KpiCardProps {
   label: string;
@@ -52,12 +51,14 @@ interface KpiCardProps {
 
 function KpiCard({ label, value, helper }: KpiCardProps) {
   return (
-    <div className="rounded-xl border border-[#D4D8E8] bg-white p-5">
-      <p className="text-xs font-medium text-slate-500">{label}</p>
-      <p className="mt-2 font-display text-2xl font-bold tracking-tight text-[#000000] tabular-nums">
+    <div className="identity-card rounded-2xl p-5 transition-colors hover:border-[#2F5BFF]/45 dark:hover:border-[#B4F73E]/35">
+      <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#889BC2]">
+        {label}
+      </p>
+      <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-[#060B23] dark:text-[#F8FAFC] tabular-nums">
         {value}
       </p>
-      <p className="mt-1 text-xs text-slate-500">{helper}</p>
+      <p className="mt-1 text-xs text-[#64748B] dark:text-[#889BC2]">{helper}</p>
     </div>
   );
 }
@@ -73,20 +74,22 @@ function QuickShortcut({ to, label, description, icon: Icon }: QuickShortcutProp
   return (
     <Link
       to={to}
-      className="group flex items-start justify-between gap-3 rounded-lg border border-[#D4D8E8] bg-white p-3.5 transition-colors hover:border-[#A5B4FC] hover:bg-[#EEF2FF]"
+      className="identity-card group flex items-start justify-between gap-3 rounded-xl p-3.5 transition-all duration-150 hover:border-[#2F5BFF]/55 hover:bg-[#EEF2FF]/70 dark:hover:border-[#B4F73E]/45 dark:hover:bg-[#0D1740]"
     >
       <div className="flex items-start gap-3 min-w-0">
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 group-hover:bg-[#E5EAFF] group-hover:text-[#0023BC] transition-colors">
+        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#DCE4F2] bg-[#EEF2FF] text-[#2F5BFF] transition-colors group-hover:bg-[#2F5BFF] group-hover:text-white dark:border-[#4F75FF]/30 dark:bg-[#0C153A] dark:text-[#B4F73E] dark:group-hover:bg-[#B4F73E] dark:group-hover:text-[#04071A]">
           <Icon className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-[#000000] group-hover:text-[#0023BC] transition-colors truncate">
+          <p className="text-sm font-semibold text-[#060B23] group-hover:text-[#0B1E5B] dark:text-[#F8FAFC] dark:group-hover:text-[#B4F73E] transition-colors truncate">
             {label}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500 line-clamp-1">{description}</p>
+          <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#889BC2] line-clamp-1">
+            {description}
+          </p>
         </div>
       </div>
-      <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0023BC]" />
+      <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#2F5BFF] dark:text-[#6F82A8] dark:group-hover:text-[#B4F73E]" />
     </Link>
   );
 }
@@ -97,7 +100,7 @@ export function DashboardOverviewPage() {
   if (activeRole === 'SUPER_ADMIN' || hasPermission('overview')) {
     return <SuperAdminOverview />;
   }
-  if (activeRole === 'SCHOOL_ADMIN' || activeRole === 'STAFF_ADMIN') {
+  if (activeRole === 'SCHOOL_ADMIN' || activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
     return <SchoolAdminOverview />;
   }
   if (isDriverSession) return <DriverOverview />;
@@ -650,12 +653,24 @@ function SchoolAdminOverview() {
     activeDrivers,
     canActiveSchoolCreateBranch,
     setActiveSchoolId,
+    hasCampusPermission,
   } = useTenant();
 
   const [addStudentOpen, setAddStudentOpen] = useState(false);
   const [addDriverOpen, setAddDriverOpen] = useState(false);
 
   const isPrincipal = canViewFinancials(activeRole);
+  const isCampusAssociate = activeRole === 'SCHOOL_ASSOCIATE_ADMIN';
+  const canStudents = isPrincipal || hasCampusPermission('students');
+  const canClasses = isPrincipal || hasCampusPermission('classes');
+  const canHr = isPrincipal || hasCampusPermission('hr');
+  const canAttendance = isPrincipal || hasCampusPermission('attendance');
+  const canLeaves = isPrincipal || hasCampusPermission('leaves');
+  const canTransport = isPrincipal || hasCampusPermission('transport');
+  const canFees = isPrincipal || hasCampusPermission('fees');
+  const canPayroll = isPrincipal || hasCampusPermission('payroll');
+  const canAcademics = isPrincipal || hasCampusPermission('academics');
+  const canCalendar = isPrincipal || hasCampusPermission('calendar');
   const activeIsMain = isMainSchool(activeSchool);
   const trialDaysLeft = getTrialDaysRemaining(activeSchool.trialEndsAt);
   const pendingLeavesCount = activeLeaveRequests.filter((l) => l.status === 'Pending').length;
@@ -690,22 +705,26 @@ function SchoolAdminOverview() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 sm:shrink-0">
-          <button
-            type="button"
-            onClick={() => setAddDriverOpen(true)}
-            className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
-          >
-            <Bus className="h-3.5 w-3.5 shrink-0" />
-            <span>+ Add Driver</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setAddStudentOpen(true)}
-            className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#e1eff9] whitespace-nowrap"
-          >
-            <UserPlus className="h-3.5 w-3.5 shrink-0" />
-            <span>Enroll Student</span>
-          </button>
+          {canTransport && (
+            <button
+              type="button"
+              onClick={() => setAddDriverOpen(true)}
+              className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-[#B8F00F] px-3.5 text-xs font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+            >
+              <Bus className="h-3.5 w-3.5 shrink-0" />
+              <span>+ Add Driver</span>
+            </button>
+          )}
+          {canStudents && (
+            <button
+              type="button"
+              onClick={() => setAddStudentOpen(true)}
+              className="inline-flex min-h-[40px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3.5 text-xs font-semibold text-[#0023BC] transition-colors hover:bg-[#e1eff9] whitespace-nowrap"
+            >
+              <UserPlus className="h-3.5 w-3.5 shrink-0" />
+              <span>Enroll Student</span>
+            </button>
+          )}
           {isPrincipal &&
             (canActiveSchoolCreateBranch ? (
               <Link
@@ -730,37 +749,40 @@ function SchoolAdminOverview() {
         </div>
       </div>
 
-      {/* Guided Onboarding Checklist — strictly School Admin / Principal */}
-      {activeRole === 'SCHOOL_ADMIN' && <GettingStartedGuide />}
-
-      {/* Mobile GPS Self-Attendance for linked STAFF_ADMIN employees (Drivers exempt) */}
-      {activeRole === 'STAFF_ADMIN' && <MobileSelfAttendanceCard />}
+      {/* Mobile GPS Self-Attendance for linked SCHOOL_ASSOCIATE_ADMIN employees (Drivers exempt) */}
+      {isCampusAssociate && <MobileSelfAttendanceCard />}
 
       {/* Campus KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard
-          label="Enrolled Students"
-          value={formatNumber(activeSchool.stats.studentsCount)}
-          helper={
-            activeSchool.stats.studentsCount === 0
-              ? 'New tenant · click Enroll Student to add learners'
-              : `Across ${formatNumber(activeSchool.stats.classesCount)} active classes`
-          }
-        />
-        <KpiCard
-          label="HR & Faculty Staff"
-          value={formatNumber(activeStaffMembers.length)}
-          helper={
-            activeStaffMembers.length === 0
-              ? '0 employees added yet · add staff in HR Directory'
-              : `${formatNumber(teachingStaffCount)} teachers · ${formatNumber(pendingLeavesCount)} pending leaves`
-          }
-        />
-        <KpiCard
-          label="Classes & Sections"
-          value={formatNumber(activeSchool.stats.classesCount)}
-          helper={activeIsMain ? 'Main campus academic rooms' : 'Branch campus sections'}
-        />
+        {canStudents && (
+          <KpiCard
+            label="Enrolled Students"
+            value={formatNumber(activeSchool.stats.studentsCount)}
+            helper={
+              activeSchool.stats.studentsCount === 0
+                ? 'New tenant · click Enroll Student to add learners'
+                : `Across ${formatNumber(activeSchool.stats.classesCount)} active classes`
+            }
+          />
+        )}
+        {canHr && (
+          <KpiCard
+            label="HR & Faculty Staff"
+            value={formatNumber(activeStaffMembers.length)}
+            helper={
+              activeStaffMembers.length === 0
+                ? '0 employees added yet · add staff in HR Directory'
+                : `${formatNumber(teachingStaffCount)} teachers · ${formatNumber(pendingLeavesCount)} pending leaves`
+            }
+          />
+        )}
+        {canClasses && (
+          <KpiCard
+            label="Classes & Sections"
+            value={formatNumber(activeSchool.stats.classesCount)}
+            helper={activeIsMain ? 'Main campus academic rooms' : 'Branch campus sections'}
+          />
+        )}
         {isPrincipal ? (
           <KpiCard
             label="Subscription Status"
@@ -778,11 +800,13 @@ function SchoolAdminOverview() {
             }
           />
         ) : (
-          <KpiCard
-            label="Transport & Drivers"
-            value={formatNumber(activeDrivers.length)}
-            helper="Active campus pick & drop vehicles"
-          />
+          canTransport && (
+            <KpiCard
+              label="Transport & Drivers"
+              value={formatNumber(activeDrivers.length)}
+              helper="Active campus pick & drop vehicles"
+            />
+          )
         )}
       </div>
 
@@ -879,63 +903,91 @@ function SchoolAdminOverview() {
 
       {/* 2-Column Campus Operations & Shortcuts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Leave Approvals Snapshot */}
+        {/* Left: Leave Approvals Snapshot (or Personal Self-Service card for associates without leaves admin permission) */}
         <div className="lg:col-span-7 rounded-xl border border-[#D4D8E8] bg-white overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <div>
-              <h2 className="font-display text-sm font-semibold text-[#000000]">
-                Recent Leave Requests Queue
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Faculty & student requests scoped to {activeSchool.name}
-              </p>
-            </div>
-            <Link
-              to="/dashboard/leaves"
-              className="text-xs font-semibold text-[#0023BC] hover:text-[#001B91] whitespace-nowrap"
-            >
-              View all
-            </Link>
-          </div>
-
-          <div className="divide-y divide-slate-100">
-            {activeLeaveRequests.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-slate-500">
-                No leave requests submitted for {activeSchool.name} yet.
+          {canLeaves ? (
+            <>
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-[#000000]">
+                    Recent Leave Requests Queue
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Faculty & student requests scoped to {activeSchool.name}
+                  </p>
+                </div>
+                <Link
+                  to="/dashboard/leaves"
+                  className="text-xs font-semibold text-[#0023BC] hover:text-[#001B91] whitespace-nowrap"
+                >
+                  View all
+                </Link>
               </div>
-            ) : (
-              activeLeaveRequests.slice(0, 5).map((item) => {
-                const badgeLabel = getLeaveDisplayBadge(item);
-                return (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-4 px-5 py-3.5 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium text-[#000000] truncate">{item.applicantName}</p>
-                      <p className="text-xs text-slate-500">
-                        {item.applicantMeta} · {item.leaveType} ·{' '}
-                        {formatIsoDateReadable(item.fromDate)} ({item.daysCount}d)
-                      </p>
-                    </div>
-                    <span
-                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs whitespace-nowrap shrink-0 ${
-                        badgeLabel === 'Paid Approved' || badgeLabel === 'Approved'
-                          ? 'bg-[#B8F00F] font-bold text-[#000000]'
-                          : badgeLabel === 'Unpaid Approved'
-                          ? 'bg-[#EEF2FF] font-semibold text-[#0023BC] ring-1 ring-inset ring-[#0023BC]/25'
-                          : badgeLabel === 'Pending'
-                          ? 'bg-amber-50 font-semibold text-amber-800 ring-1 ring-inset ring-amber-200/80'
-                          : 'bg-rose-50 font-semibold text-rose-700 ring-1 ring-inset ring-rose-200/80'
-                      }`}
-                    >
-                      {badgeLabel}
-                    </span>
+
+              <div className="divide-y divide-slate-100">
+                {activeLeaveRequests.length === 0 ? (
+                  <div className="px-5 py-8 text-center text-xs text-slate-500">
+                    No leave requests submitted for {activeSchool.name} yet.
                   </div>
-                );
-              })
-            )}
-          </div>
+                ) : (
+                  activeLeaveRequests.slice(0, 5).map((item) => {
+                    const badgeLabel = getLeaveDisplayBadge(item);
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-4 px-5 py-3.5 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#000000] truncate">{item.applicantName}</p>
+                          <p className="text-xs text-slate-500">
+                            {item.applicantMeta} · {item.leaveType} ·{' '}
+                            {formatIsoDateReadable(item.fromDate)} ({item.daysCount}d)
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs whitespace-nowrap shrink-0 ${
+                            badgeLabel === 'Paid Approved' || badgeLabel === 'Approved'
+                              ? 'bg-[#B8F00F] font-bold text-[#000000]'
+                              : badgeLabel === 'Unpaid Approved'
+                              ? 'bg-[#EEF2FF] font-semibold text-[#0023BC] ring-1 ring-inset ring-[#0023BC]/25'
+                              : badgeLabel === 'Pending'
+                              ? 'bg-amber-50 font-semibold text-amber-800 ring-1 ring-inset ring-amber-200/80'
+                              : 'bg-rose-50 font-semibold text-rose-700 ring-1 ring-inset ring-rose-200/80'
+                          }`}
+                        >
+                          {badgeLabel}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="p-5">
+              <h2 className="font-display text-sm font-semibold text-[#000000]">
+                Personal Self-Service Access
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Your campus account is linked to HR &amp; Payroll. Use the shortcuts below to mark
+                your own GPS-geofenced attendance or submit a personal leave request anytime.
+              </p>
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <QuickShortcut
+                  to="/dashboard/attendance/employees"
+                  label="My Self-Attendance"
+                  description="GPS-geofenced check-in & check-out"
+                  icon={UserCheck}
+                />
+                <QuickShortcut
+                  to="/dashboard/leaves"
+                  label="My Personal Leaves"
+                  description="Apply for leave & view your history"
+                  icon={CheckSquare}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right: Quick Action Shortcuts */}
@@ -944,46 +996,90 @@ function SchoolAdminOverview() {
             Campus Quick Actions
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Jump into HR, attendance, and academic modules
+            Jump into your authorized campus modules
           </p>
 
           <div className="mt-4 space-y-2.5">
-            <QuickShortcut
-              to="/dashboard/students"
-              label="Students Directory & Enrollment"
-              description="Search enrolled students or add new admissions"
-              icon={GraduationCap}
-            />
-            <QuickShortcut
-              to="/dashboard/hr"
-              label="HR & Staff Directory"
-              description="Manage faculty profiles, contracts & departments"
-              icon={Users}
-            />
-            <QuickShortcut
-              to="/dashboard/attendance/employees"
-              label="Employee Attendance"
-              description="Daily staff check-in sheets & monthly logs"
-              icon={UserCheck}
-            />
-            <QuickShortcut
-              to="/dashboard/attendance/students"
-              label="Student Attendance"
-              description="Monitor daily roll calls across sections"
-              icon={ClipboardCheck}
-            />
-            <QuickShortcut
-              to="/dashboard/leaves"
-              label="Leave Approvals"
-              description="Approve staff and student leave applications"
-              icon={CheckSquare}
-            />
-            <QuickShortcut
-              to="/dashboard/transport"
-              label="Transport & Drivers"
-              description={`${formatNumber(activeDrivers.length)} registered drivers · School & Outsource vans`}
-              icon={Bus}
-            />
+            {canStudents && (
+              <QuickShortcut
+                to="/dashboard/students"
+                label="Students Directory & Enrollment"
+                description="Search enrolled students or add new admissions"
+                icon={GraduationCap}
+              />
+            )}
+            {canHr && (
+              <QuickShortcut
+                to="/dashboard/hr"
+                label="HR & Staff Directory"
+                description="Manage faculty profiles, contracts & departments"
+                icon={Users}
+              />
+            )}
+            {canAttendance && (
+              <>
+                <QuickShortcut
+                  to="/dashboard/attendance/employees"
+                  label="Employee Attendance"
+                  description="Daily staff check-in sheets & monthly logs"
+                  icon={UserCheck}
+                />
+                <QuickShortcut
+                  to="/dashboard/attendance/students"
+                  label="Student Attendance"
+                  description="Monitor daily roll calls across sections"
+                  icon={ClipboardCheck}
+                />
+              </>
+            )}
+            {canLeaves && (
+              <QuickShortcut
+                to="/dashboard/leaves"
+                label="Leave Approvals"
+                description="Approve staff and student leave applications"
+                icon={CheckSquare}
+              />
+            )}
+            {canTransport && (
+              <QuickShortcut
+                to="/dashboard/transport"
+                label="Transport & Drivers"
+                description={`${formatNumber(activeDrivers.length)} registered drivers · School & Outsource vans`}
+                icon={Bus}
+              />
+            )}
+            {canAcademics && isCampusAssociate && (
+              <QuickShortcut
+                to="/dashboard/homework"
+                label="Academics & Homework"
+                description="Manage homework, lesson plans & exam marks"
+                icon={ClipboardCheck}
+              />
+            )}
+            {canCalendar && isCampusAssociate && (
+              <QuickShortcut
+                to="/dashboard/calendar"
+                label="Academic Calendar"
+                description="Events, holidays & campus notices"
+                icon={ClipboardCheck}
+              />
+            )}
+            {canFees && isCampusAssociate && (
+              <QuickShortcut
+                to="/dashboard/fees"
+                label="Fee Vouchers"
+                description="Generate & track student fee slips"
+                icon={CreditCard}
+              />
+            )}
+            {canPayroll && isCampusAssociate && (
+              <QuickShortcut
+                to="/dashboard/payroll"
+                label="Payroll & Salaries"
+                description="Manage staff salaries & printable payslips"
+                icon={CreditCard}
+              />
+            )}
             {isPrincipal && (
               <QuickShortcut
                 to="/dashboard/billing"
@@ -996,8 +1092,12 @@ function SchoolAdminOverview() {
         </div>
       </div>
 
-      <AddStudentModal open={addStudentOpen} onClose={() => setAddStudentOpen(false)} />
-      <AddDriverModal open={addDriverOpen} onClose={() => setAddDriverOpen(false)} />
+      {canStudents && (
+        <AddStudentModal open={addStudentOpen} onClose={() => setAddStudentOpen(false)} />
+      )}
+      {canTransport && (
+        <AddDriverModal open={addDriverOpen} onClose={() => setAddDriverOpen(false)} />
+      )}
     </div>
   );
 }

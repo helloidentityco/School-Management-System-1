@@ -92,10 +92,14 @@ interface PayrollRow {
 }
 
 export function PayrollPage() {
-  const { activeRole, hasPermission } = useTenant();
+  const { activeRole, hasPermission, hasCampusPermission } = useTenant();
 
   // Strict RBAC guard: ONLY SUPER_ADMIN, SCHOOL_ADMIN (Principal), or permitted Associate Admin can view payroll & payslips
-  if (!canViewFinancials(activeRole) && !hasPermission('payroll')) {
+  if (
+    !canViewFinancials(activeRole) &&
+    !hasPermission('payroll') &&
+    !hasCampusPermission('payroll')
+  ) {
     return (
       <div className="mx-auto max-w-2xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -128,6 +132,7 @@ function PayrollAdminContent() {
   const {
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeSchool,
     parentSchool,
     activeStaffMembers,
@@ -540,7 +545,12 @@ function PayrollAdminContent() {
   };
 
   const buildMonthlyReportPayloadForRow = (row: PayrollRow): EmployeeMonthlyReportPayload | null => {
-    if (!canViewFinancials(activeRole) && !hasPermission('payroll')) return null;
+    if (
+      !canViewFinancials(activeRole) &&
+      !hasPermission('payroll') &&
+      !hasCampusPermission('payroll')
+    )
+      return null;
     const employeeId = row.kind === 'STAFF' ? row.staff?.id : row.driver?.id;
     if (!employeeId) return null;
     return {
@@ -637,7 +647,10 @@ function PayrollAdminContent() {
         </div>
 
         {/* Pay Month & Year Selectors */}
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2.5 shrink-0">
+        <div
+          data-tour-target="tour-payroll-run"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D4D8E8] bg-white px-3.5 py-2.5 shrink-0"
+        >
           <div>
             <label
               htmlFor="payroll-month-select"

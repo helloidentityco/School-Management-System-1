@@ -76,6 +76,7 @@ export function StudentProfileDrawer({
     resetStudentPassword,
     updateStudentDetails,
     showToast,
+    hasCampusPermission,
   } = useTenant();
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -197,8 +198,8 @@ export function StudentProfileDrawer({
 
   if (!student) return null;
 
-  const isSchoolAdmin = isAdminRole(activeRole);
-  const showFinancials = canViewFinancials(activeRole);
+  const isSchoolAdmin = isAdminRole(activeRole) || hasCampusPermission('students');
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('fees');
   const assignedDriver = student.assignedDriverId
     ? activeDrivers.find((d) => d.id === student.assignedDriverId) ?? null
     : null;

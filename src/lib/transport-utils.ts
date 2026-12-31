@@ -144,7 +144,7 @@ export function getTeacherScopedDriverEntries(params: {
 
 /**
  * Role-scoped driver selector enforced at the state/context level:
- * - SUPER_ADMIN / SCHOOL_ADMIN / STAFF_ADMIN: all campus drivers
+ * - SUPER_ADMIN / SCHOOL_ADMIN (and permitted SCHOOL_ASSOCIATE_ADMIN): all campus drivers
  * - TEACHER: ONLY unique drivers transporting students from that teacher's assigned classes/sections
  * - STUDENT_PARENT: ONLY the single driver assigned to their own active child (never full campus roster)
  */
@@ -156,11 +156,21 @@ export function getScopedDriversForRole(params: {
   teacher?: Pick<StaffMember, 'schoolId' | 'assignedClasses' | 'assignedSections'> | null;
   parentStudentId?: string | null;
   parentRollNumber?: string | null;
+  allowAllCampusDrivers?: boolean;
 }): DriverRecord[] {
-  const { role, schoolId, drivers, students, teacher, parentStudentId, parentRollNumber } = params;
+  const {
+    role,
+    schoolId,
+    drivers,
+    students,
+    teacher,
+    parentStudentId,
+    parentRollNumber,
+    allowAllCampusDrivers = false,
+  } = params;
   const campusDrivers = drivers.filter((d) => d.schoolId === schoolId);
 
-  if (isAdminRole(role)) {
+  if (isAdminRole(role) || allowAllCampusDrivers) {
     return campusDrivers;
   }
 

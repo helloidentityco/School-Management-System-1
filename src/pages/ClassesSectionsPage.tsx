@@ -4,13 +4,14 @@ import {
   AlertCircle,
   BookOpen,
   Building2,
-  Check,
+  CheckCircle2,
   GraduationCap,
   Layers,
   Lock,
   Plus,
   Search,
   ShieldAlert,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -24,17 +25,16 @@ import {
   normalizeAssignedSections,
   normalizeClassLabel,
   normalizeSectionName,
-  suggestNextSectionName,
 } from '../lib/types';
+import {
+  AddSectionModal,
+  ClassStageGroup,
+} from '../components/classes/AddSectionModal';
+import { AssociateAccessScreen } from '../components/dashboard/AssociateAccessScreen';
 
 type StageFilter = 'ALL' | 'Early Years' | 'Primary' | 'Middle' | 'Secondary';
 
-const STAGE_GROUPS: {
-  id: Exclude<StageFilter, 'ALL'>;
-  label: string;
-  subtitle: string;
-  classes: ClassOption[];
-}[] = [
+const STAGE_GROUPS: readonly ClassStageGroup[] = [
   {
     id: 'Early Years',
     label: 'Early Years Wing',
@@ -61,40 +61,37 @@ const STAGE_GROUPS: {
   },
 ];
 
+interface RemoveSectionTarget {
+  className: ClassOption;
+  sectionName: string;
+}
+
 export function ClassesSectionsPage() {
   const {
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeSchool,
     activeStudents,
     activeStaffMembers,
     classSectionsByCampus,
     allCampusSections,
     addClassSection,
-    addSectionToClasses,
     removeClassSection,
   } = useTenant();
 
-  const canEdit = canManageSections(activeRole) || hasPermission('classes');
-  const canView = activeRole !== 'STUDENT_PARENT';
+  const canEdit =
+    canManageSections(activeRole) || hasPermission('classes') || hasCampusPermission('classes');
+  const canView =
+    activeRole !== 'STUDENT_PARENT' &&
+    (activeRole !== 'SCHOOL_ASSOCIATE_ADMIN' || hasCampusPermission('classes'));
 
   const [stageFilter, setStageFilter] = useState<StageFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Per-class inline creator state
-  const [editingClass, setEditingClass] = useState<string | null>(null);
-  const [draftSectionName, setDraftSectionName] = useState('');
-  const [inlineError, setInlineError] = useState('');
-
-  // Bulk multi-class creator state
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkSectionName, setBulkSectionName] = useState('');
-  const [bulkSelectedClasses, setBulkSelectedClasses] = useState<ClassOption[]>([
-    ...ALL_CLASS_OPTIONS,
-  ]);
-  const [bulkError, setBulkError] = useState('');
-
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<RemoveSectionTarget | null>(null);
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
 
   // Student counts by [className][sectionLower]
   const studentCounts = useMemo(() => {
@@ -142,66 +139,24 @@ export function ClassesSectionsPage() {
     [studentCounts.sectionTotals]
   );
 
-  const openInlineCreator = (cls: ClassOption) => {
-    if (!canEdit) return;
-    const existing = classSectionsByCampus[cls] ?? [];
-    setEditingClass(cls);
-    setDraftSectionName(suggestNextSectionName(existing));
-    setInlineError('');
+  const handleConfirmRemoveSection = () => {
+    if (!removeTarget) return;
     setActionError('');
-  };
-
-  const closeInlineCreator = () => {
-    setEditingClass(null);
-    setDraftSectionName('');
-    setInlineError('');
-  };
-
-  const handleAddInline = (cls: ClassOption) => {
-    const result = addClassSection(cls, draftSectionName);
+    setActionSuccess('');
+    const result = removeClassSection(removeTarget.className, removeTarget.sectionName);
     if (!result.ok) {
-      setInlineError(result.error ?? 'Could not add section.');
-      return;
+      setActionError(result.error ?? 'Could not remove section.');
+    } else {
+      setActionSuccess(
+        `${removeTarget.sectionName} removed from ${removeTarget.className}.`
+      );
     }
-    closeInlineCreator();
+    setRemoveTarget(null);
   };
 
-  const handleRemoveSection = (cls: ClassOption, sectionName: string) => {
+  const handleSectionAdded = (className: ClassOption, addedSectionName: string) => {
     setActionError('');
-    const result = removeClassSection(cls, sectionName);
-    if (!result.ok && result.error) {
-      setActionError(result.error);
-    }
-  };
-
-  const openBulkCreator = () => {
-    if (!canEdit) return;
-    setBulkSectionName(suggestNextSectionName(allCampusSections));
-    setBulkSelectedClasses([...ALL_CLASS_OPTIONS]);
-    setBulkError('');
-    setBulkOpen(true);
-  };
-
-  const handleToggleBulkClass = (cls: ClassOption) => {
-    setBulkSelectedClasses((prev) =>
-      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls]
-    );
-  };
-
-  const handleBulkSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (bulkSelectedClasses.length === 0) {
-      setBulkError('Select at least one class to add this section to.');
-      return;
-    }
-    const result = addSectionToClasses(bulkSelectedClasses, bulkSectionName);
-    if (!result.ok) {
-      setBulkError(result.error ?? 'Could not add section.');
-      return;
-    }
-    setBulkOpen(false);
-    setBulkSectionName('');
-    setBulkError('');
+    setActionSuccess(`${addedSectionName} added to ${className}.`);
   };
 
   const visibleGroups = useMemo(() => {
@@ -220,8 +175,17 @@ export function ClassesSectionsPage() {
   }, [stageFilter, searchQuery, classSectionsByCampus]);
 
   if (!canView) {
+    if (activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+      return (
+        <AssociateAccessScreen
+          mode="ACCESS_DENIED"
+          scope="CAMPUS"
+          blockedPath="/dashboard/classes"
+        />
+      );
+    }
     return (
-      <div className="mx-auto max-w-2xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center shadow-xs">
+      <div className="identity-card mx-auto max-w-2xl rounded-xl border border-[#D4D8E8] bg-white p-8 text-center shadow-xs">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
           <ShieldAlert className="h-6 w-6" />
         </div>
@@ -235,7 +199,7 @@ export function ClassesSectionsPage() {
         <div className="mt-5">
           <Link
             to="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 py-2 text-xs font-semibold text-white hover:bg-[#001B91]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0023BC] px-4 py-2 text-xs font-semibold text-white hover:bg-[#001B91]"
           >
             Return to Overview
           </Link>
@@ -245,17 +209,17 @@ export function ClassesSectionsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <div className="space-y-6 pb-24 sm:pb-8">
+      {/* Header with ONE centralized Add Section CTA */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-[#000000]">
+            <h1 className="text-xl font-bold tracking-tight text-[#000000] sm:text-2xl">
               Classes &amp; Sections
             </h1>
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-0.5 text-xs font-semibold text-[#0023BC]">
-              <Building2 className="h-3 w-3" />
-              {activeSchool.name}
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-0.5 text-xs font-semibold text-[#0023BC]">
+              <Building2 className="h-3 w-3 shrink-0" />
+              <span>{activeSchool.name}</span>
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-500">
@@ -265,23 +229,27 @@ export function ClassesSectionsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {canEdit && (
+        {canEdit && (
+          <div className="flex shrink-0 items-center">
             <button
               type="button"
-              onClick={openBulkCreator}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#B8F00F] px-4 py-2.5 text-xs font-bold text-[#000000] shadow-xs transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
+              data-tour-target="tour-classes-add-section"
+              onClick={() => {
+                setActionError('');
+                setAddModalOpen(true);
+              }}
+              className="identity-btn-primary inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#B4F73E] px-4 py-2 text-xs font-bold text-[#04071A] shadow-xs transition hover:brightness-95 whitespace-nowrap cursor-pointer"
             >
-              <Plus className="h-4 w-4 stroke-[2.5]" />
-              + Add Section to Multiple Classes
+              <Plus className="h-4 w-4 shrink-0 stroke-[2.5]" />
+              <span>Add Section</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
+        <div className="identity-card rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Canonical Classes</span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -294,7 +262,7 @@ export function ClassesSectionsPage() {
           <p className="mt-1 text-xs text-slate-500">Playgroup through Class 10</p>
         </div>
 
-        <div className="rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
+        <div className="identity-card rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Configured Sections</span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -309,7 +277,7 @@ export function ClassesSectionsPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
+        <div className="identity-card rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Active Cohorts</span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -322,7 +290,7 @@ export function ClassesSectionsPage() {
           <p className="mt-1 text-xs text-slate-500">Class-section rooms with enrolled students</p>
         </div>
 
-        <div className="rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
+        <div className="identity-card rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Enrolled Students</span>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] text-[#0023BC]">
@@ -337,7 +305,7 @@ export function ClassesSectionsPage() {
       </div>
 
       {/* Filters Toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-[#D4D8E8] bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+      <div className="identity-card flex flex-col gap-3 rounded-xl border border-[#D4D8E8] bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           {(['ALL', 'Early Years', 'Primary', 'Middle', 'Secondary'] as StageFilter[]).map(
             (stage) => (
@@ -345,7 +313,7 @@ export function ClassesSectionsPage() {
                 key={stage}
                 type="button"
                 onClick={() => setStageFilter(stage)}
-                className={`h-9 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   stageFilter === stage
                     ? 'bg-[#0023BC] text-white'
                     : 'border border-[#D4D8E8] bg-white text-slate-700 hover:bg-[#F4F6FC]'
@@ -364,124 +332,27 @@ export function ClassesSectionsPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search class or section (e.g., Section D)..."
-            className="h-9 w-full rounded-lg border border-[#D4D8E8] bg-white pl-9 pr-3 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+            className="min-h-[38px] w-full rounded-lg border border-[#D4D8E8] bg-white pl-9 pr-3 text-xs text-[#000000] placeholder:text-slate-400 focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
           />
         </div>
       </div>
 
-      {/* Inline Bulk Creator Panel */}
-      {canEdit && bulkOpen && (
-        <form
-          onSubmit={handleBulkSubmit}
-          className="rounded-xl border-2 border-[#0023BC] bg-[#F4F6FC] p-5 shadow-sm"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-bold text-[#000000]">
-                Add Section Across Multiple Classes
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-600">
-                Create a new section (e.g., Section D or Girls Section) and apply it to all
-                selected classes in {activeSchool.name}.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setBulkOpen(false)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-white hover:text-[#000000]"
-            >
-              <X className="h-4 w-4" />
-            </button>
+      {/* Inline Feedback Banners */}
+      {actionSuccess && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-700">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{actionSuccess}</span>
           </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#000000]">
-                New Section Name <span className="text-rose-600">*</span>
-              </label>
-              <input
-                type="text"
-                value={bulkSectionName}
-                onChange={(e) => {
-                  setBulkSectionName(e.target.value);
-                  if (bulkError) setBulkError('');
-                }}
-                maxLength={40}
-                placeholder="e.g., Section D"
-                className="mt-1.5 h-10 w-full rounded-lg border border-[#D4D8E8] bg-white px-3 text-sm font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
-              />
-            </div>
-
-            <div className="lg:col-span-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#000000]">
-                  Target Classes ({bulkSelectedClasses.length} selected)
-                </span>
-                <div className="flex items-center gap-2 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setBulkSelectedClasses([...ALL_CLASS_OPTIONS])}
-                    className="font-semibold text-[#0023BC] hover:underline"
-                  >
-                    Select All
-                  </button>
-                  <span className="text-slate-300">|</span>
-                  <button
-                    type="button"
-                    onClick={() => setBulkSelectedClasses([])}
-                    className="font-semibold text-slate-600 hover:underline"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {ALL_CLASS_OPTIONS.map((cls) => {
-                  const selected = bulkSelectedClasses.includes(cls);
-                  return (
-                    <button
-                      key={cls}
-                      type="button"
-                      onClick={() => handleToggleBulkClass(cls)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                        selected
-                          ? 'bg-[#0023BC] text-white'
-                          : 'border border-[#D4D8E8] bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      {selected && <Check className="h-3 w-3" />}
-                      <span>{cls}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {bulkError && (
-            <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-rose-600">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>{bulkError}</span>
-            </p>
-          )}
-
-          <div className="mt-4 flex items-center justify-end gap-2.5 border-t border-[#D4D8E8] pt-3">
-            <button
-              type="button"
-              onClick={() => setBulkOpen(false)}
-              className="h-9 rounded-lg border border-[#D4D8E8] bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B8F00F] px-4 text-xs font-bold text-[#000000] hover:bg-[#A6DB09]"
-            >
-              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Add to Selected Classes</span>
-            </button>
-          </div>
-        </form>
+          <button
+            type="button"
+            onClick={() => setActionSuccess('')}
+            aria-label="Dismiss success message"
+            className="rounded p-1 hover:bg-emerald-100 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {actionError && (
@@ -493,7 +364,8 @@ export function ClassesSectionsPage() {
           <button
             type="button"
             onClick={() => setActionError('')}
-            className="rounded p-1 hover:bg-rose-100"
+            aria-label="Dismiss error message"
+            className="rounded p-1 hover:bg-rose-100 cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -504,18 +376,18 @@ export function ClassesSectionsPage() {
         <div className="flex items-center gap-2.5 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] px-4 py-3 text-xs text-[#0023BC]">
           <Lock className="h-4 w-4 shrink-0" />
           <span>
-            Read-only Academic Structure: Only Campus Principals and Admin Staff can add or remove
-            class sections.
+            Read-only Academic Structure: Only Campus Principals and permitted Associate Admins can
+            add or remove class sections.
           </span>
         </div>
       )}
 
-      {/* Stage Groups */}
+      {/* Stage Groups with Clean Uncluttered Class Cards */}
       <div className="space-y-6">
         {visibleGroups.map((group) => (
           <section
             key={group.id}
-            className="rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs"
+            className="identity-card rounded-xl border border-[#D4D8E8] bg-white p-5 shadow-xs"
           >
             <div className="mb-4 flex flex-col gap-1 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -531,131 +403,66 @@ export function ClassesSectionsPage() {
               {group.classes.map((cls) => {
                 const sections = classSectionsByCampus[cls] ?? [];
                 const totalStudentsInClass = studentCounts.classTotals.get(cls) ?? 0;
-                const isAddingHere = editingClass === cls;
 
                 return (
                   <div
                     key={cls}
-                    className="flex flex-col justify-between rounded-xl border border-[#D4D8E8] bg-[#F4F6FC]/45 p-4 transition-colors hover:border-[#0023BC]/40"
+                    className="flex flex-col rounded-xl border border-[#D4D8E8] bg-[#F4F6FC]/45 p-4 transition-colors hover:border-[#0023BC]/40"
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-bold text-[#000000]">{cls}</h3>
-                          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                            {sections.length} {sections.length === 1 ? 'section' : 'sections'} ·{' '}
-                            {formatNumber(totalStudentsInClass)}{' '}
-                            {totalStudentsInClass === 1 ? 'student' : 'students'}
-                          </p>
-                        </div>
-
-                        {canEdit && !isAddingHere && (
-                          <button
-                            type="button"
-                            onClick={() => openInlineCreator(cls)}
-                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#B8F00F] px-2.5 text-[11px] font-bold text-[#000000] transition-colors hover:bg-[#A6DB09] whitespace-nowrap"
-                          >
-                            <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>+ Add Section</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Dynamic Section Chips */}
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {sections.map((sec) => {
-                          const key = `${cls}::${sec.toLowerCase()}`;
-                          const stuCount = studentCounts.sectionTotals.get(key) ?? 0;
-                          const teacherCount = teacherAssignedSectionSet.get(key) ?? 0;
-                          const canSafelyRemove =
-                            canEdit &&
-                            sections.length > 1 &&
-                            stuCount === 0 &&
-                            teacherCount === 0;
-
-                          return (
-                            <span
-                              key={sec}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#000000] shadow-2xs"
-                            >
-                              <span>{sec}</span>
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                                  stuCount > 0
-                                    ? 'bg-[#EEF2FF] text-[#0023BC]'
-                                    : 'bg-slate-100 text-slate-500'
-                                }`}
-                                title={`${stuCount} enrolled students · ${teacherCount} assigned teachers`}
-                              >
-                                {stuCount}
-                              </span>
-                              {canSafelyRemove && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveSection(cls, sec)}
-                                  title={`Remove unused ${sec} from ${cls}`}
-                                  aria-label={`Remove ${sec} from ${cls}`}
-                                  className="inline-flex h-4 w-4 items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              )}
-                            </span>
-                          );
-                        })}
-                      </div>
+                      <h3 className="text-sm font-bold text-[#000000]">{cls}</h3>
+                      <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                        {sections.length} {sections.length === 1 ? 'section' : 'sections'} ·{' '}
+                        {formatNumber(totalStudentsInClass)}{' '}
+                        {totalStudentsInClass === 1 ? 'student' : 'students'}
+                      </p>
                     </div>
 
-                    {/* Inline Section Creator */}
-                    {canEdit && isAddingHere && (
-                      <div className="mt-3 rounded-lg border border-[#C7D2FE] bg-white p-2.5">
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={draftSectionName}
-                            onChange={(e) => {
-                              setDraftSectionName(e.target.value);
-                              if (inlineError) setInlineError('');
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddInline(cls);
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                closeInlineCreator();
-                              }
-                            }}
-                            maxLength={40}
-                            placeholder="e.g., Section D or Girls Section"
-                            className="h-8 min-w-0 flex-1 rounded-md border border-[#D4D8E8] bg-white px-2.5 text-xs font-medium text-[#000000] focus:border-[#0023BC] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleAddInline(cls)}
-                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-[#B8F00F] px-2.5 text-xs font-bold text-[#000000] hover:bg-[#A6DB09]"
+                    {/* Dynamic Section Chips */}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {sections.map((sec) => {
+                        const key = `${cls}::${sec.toLowerCase()}`;
+                        const stuCount = studentCounts.sectionTotals.get(key) ?? 0;
+                        const teacherCount = teacherAssignedSectionSet.get(key) ?? 0;
+                        const canSafelyRemove =
+                          canEdit &&
+                          sections.length > 1 &&
+                          stuCount === 0 &&
+                          teacherCount === 0;
+
+                        return (
+                          <span
+                            key={sec}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D8E8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#000000] shadow-2xs"
                           >
-                            <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                            <span>Add</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={closeInlineCreator}
-                            aria-label="Cancel"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#D4D8E8] bg-white text-slate-500 hover:bg-slate-50"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        {inlineError && (
-                          <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-rose-600">
-                            <AlertCircle className="h-3 w-3 shrink-0" />
-                            <span>{inlineError}</span>
-                          </p>
-                        )}
-                      </div>
-                    )}
+                            <span>{sec}</span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                stuCount > 0
+                                  ? 'bg-[#EEF2FF] text-[#0023BC]'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                              title={`${stuCount} enrolled students · ${teacherCount} assigned teachers`}
+                            >
+                              {stuCount}
+                            </span>
+                            {canSafelyRemove && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRemoveTarget({ className: cls, sectionName: sec })
+                                }
+                                title={`Remove unused ${sec} from ${cls}`}
+                                aria-label={`Remove ${sec} from ${cls}`}
+                                className="inline-flex h-4 w-4 items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })}
@@ -664,7 +471,7 @@ export function ClassesSectionsPage() {
         ))}
 
         {visibleGroups.length === 0 && (
-          <div className="rounded-xl border border-[#D4D8E8] bg-white p-10 text-center">
+          <div className="identity-card rounded-xl border border-[#D4D8E8] bg-white p-10 text-center">
             <p className="text-sm font-semibold text-[#000000]">
               No classes or sections match &ldquo;{searchQuery}&rdquo;
             </p>
@@ -674,13 +481,89 @@ export function ClassesSectionsPage() {
                 setSearchQuery('');
                 setStageFilter('ALL');
               }}
-              className="mt-3 text-xs font-semibold text-[#0023BC] hover:underline"
+              className="mt-3 text-xs font-semibold text-[#0023BC] hover:underline cursor-pointer"
             >
               Reset filters
             </button>
           </div>
         )}
       </div>
+
+      {/* Centralized Add Section Modal */}
+      <AddSectionModal
+        open={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        schoolName={activeSchool.name}
+        stageGroups={STAGE_GROUPS}
+        classSectionsByCampus={classSectionsByCampus}
+        onAddSection={addClassSection}
+        onSectionAdded={handleSectionAdded}
+      />
+
+      {/* Inline Remove Section Confirmation Modal (ZERO window.confirm) */}
+      {removeTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Remove Section"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRemoveTarget(null);
+          }}
+        >
+          <div className="identity-card w-full max-w-[calc(100vw-1.5rem)] sm:max-w-md rounded-2xl border border-[#D4D8E8] bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
+                  <Trash2 className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-[#000000]">
+                    Remove {removeTarget.sectionName}?
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    From {removeTarget.className} · {activeSchool.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRemoveTarget(null)}
+                aria-label="Cancel removal"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5 text-xs">
+              <p className="text-slate-600">
+                This section currently has <strong className="tabular-nums">0</strong> enrolled
+                students and <strong className="tabular-nums">0</strong> assigned teachers, so it
+                can be safely removed from dropdowns across the campus.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRemoveTarget(null)}
+                  className="identity-btn-secondary min-h-[40px] rounded-xl border border-[#D4D8E8] bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Keep Section
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmRemoveSection}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 font-bold text-white transition hover:bg-rose-700 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove Section</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

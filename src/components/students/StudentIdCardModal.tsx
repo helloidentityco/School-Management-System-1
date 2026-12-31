@@ -164,7 +164,7 @@ export function StudentIdCardModal({ student, onClose }: StudentIdCardModalProps
           {/* Printable Official Student ID Card */}
           <div
             id="student-id-card-printable"
-            className="mx-auto w-full max-w-[580px] overflow-hidden rounded-2xl border-2 border-[#0023BC] bg-white shadow-lg"
+            className="print-paper-surface mx-auto w-full max-w-[580px] overflow-hidden rounded-2xl border-2 border-[#0023BC] bg-white shadow-lg"
           >
             {/* Card Royal Blue Header */}
             <div className="bg-[#0023BC] px-5 py-4 text-white">

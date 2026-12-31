@@ -67,6 +67,7 @@ export function EmployeeAttendancePage() {
     activeSchool,
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeDisplayRoleLabel,
     activeStaffMembers,
     activeEmployeeAttendance,
@@ -105,10 +106,14 @@ export function EmployeeAttendancePage() {
     }
   }, [roleFilterOptions, roleFilter]);
 
+  const isSelfServiceOnly =
+    activeRole === 'TEACHER' ||
+    (activeRole === 'SCHOOL_ASSOCIATE_ADMIN' && !hasCampusPermission('attendance'));
   const canAccess =
     isAdminRole(activeRole) ||
     hasPermission('attendance_employees') ||
-    activeRole === 'TEACHER';
+    hasCampusPermission('attendance') ||
+    isSelfServiceOnly;
 
   // Rebuild drafts whenever campus, date, or stored attendance updates
   useEffect(() => {
@@ -236,8 +241,8 @@ export function EmployeeAttendancePage() {
     );
   }
 
-  /* ---------------- TEACHER READ-ONLY OWN SUMMARY VIEW ---------------- */
-  if (activeRole === 'TEACHER') {
+  /* ---------------- PERSONAL SELF-ATTENDANCE VIEW (Teachers & non-admin Associate Admins) ---------------- */
+  if (isSelfServiceOnly) {
     const teacherProfile = currentStaffMember;
     const myMonthKey = getTodayIsoDate().slice(0, 7);
 
@@ -686,6 +691,7 @@ export function EmployeeAttendancePage() {
             return (
               <button
                 type="button"
+                data-tour-target="tour-attendance-geofence"
                 onClick={() => setGeofenceModalOpen(true)}
                 className="inline-flex min-h-[40px] sm:h-9 sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3 text-xs font-bold text-[#0023BC] transition-colors hover:bg-[#0023BC] hover:text-white whitespace-nowrap"
               >

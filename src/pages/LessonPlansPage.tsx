@@ -66,6 +66,7 @@ export function LessonPlansPage() {
     activeSchool,
     activeRole,
     hasPermission,
+    hasCampusPermission,
     activeLessonPlans,
     currentUser,
     currentStaffMember,
@@ -86,10 +87,10 @@ export function LessonPlansPage() {
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
 
   const isTeacher = activeRole === 'TEACHER';
-  const isLessonPlanManager = canManageLessonPlans(activeRole);
-  const isStaffAdminReadOnly = activeRole === 'STAFF_ADMIN';
-  const canCreate = canCreateLessonPlans(activeRole);
-  const canAccess = canCreate || isStaffAdminReadOnly || hasPermission('lesson_plans');
+  const hasAcademicsAssociateAccess = hasCampusPermission('academics');
+  const isLessonPlanManager = canManageLessonPlans(activeRole) || hasAcademicsAssociateAccess;
+  const canCreate = canCreateLessonPlans(activeRole) || hasAcademicsAssociateAccess;
+  const canAccess = canCreate || hasPermission('lesson_plans');
 
   const teacherAssignedClasses = useMemo(
     () => (isTeacher ? normalizeAssignedClasses(currentStaffMember?.assignedClasses) : []),
@@ -275,8 +276,6 @@ export function LessonPlansPage() {
           <p className="mt-1 text-sm text-slate-600">
             {isTeacher
               ? `Author and update your weekly lesson plans, attach PDF guides, track syllabus delivery, and review admin feedback in ${activeSchool.name}.`
-              : isStaffAdminReadOnly
-              ? `Read-only syllabus overview across ${activeSchool.name}. Creating, editing, and reviewing lesson plans is restricted to Teachers and Principals.`
               : `Create and update campus lesson plans, inspect faculty plans with PDF attachments across ${activeSchool.name}, and record principal review notes.`}
           </p>
         </div>

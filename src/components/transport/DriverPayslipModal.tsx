@@ -71,9 +71,10 @@ export function DriverPayslipModal({
     getEmployeeLeaveDeduction,
     setEmployeeLeaveDeduction,
     showToast,
+    hasCampusPermission,
   } = useTenant();
 
-  const showFinancials = canViewFinancials(activeRole);
+  const showFinancials = canViewFinancials(activeRole) || hasCampusPermission('payroll');
   const eligible = Boolean(driver && isEligibleForDriverPayslip(driver));
 
   const initialParts = parsePayMonthParts(initialPayMonth);
@@ -788,7 +789,7 @@ export function DriverPayslipModal({
         <div className="overflow-y-auto p-4 sm:p-6">
           <article
             id="driver-payslip-printable-sheet"
-            className="mx-auto overflow-hidden rounded-xl border border-[#D4D8E8] bg-white shadow-xs"
+            className="print-paper-surface mx-auto overflow-hidden rounded-xl border border-[#D4D8E8] bg-white shadow-xs"
           >
             {/* Royal Blue Official Header */}
             <div className="bg-[#0023BC] px-6 py-5 text-white">

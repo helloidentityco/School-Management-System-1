@@ -40,8 +40,13 @@ export function BankAccountSettingsModal({
   open,
   onClose,
 }: BankAccountSettingsModalProps) {
-  const { activeRole, activeSchool, activeBankSettings, updateBankAccountSettings } =
-    useTenant();
+  const {
+    activeRole,
+    activeSchool,
+    activeBankSettings,
+    updateBankAccountSettings,
+    hasCampusPermission,
+  } = useTenant();
 
   const [draft, setDraft] = useState<BankAccountSettings>(activeBankSettings);
   const [error, setError] = useState('');
@@ -61,7 +66,7 @@ export function BankAccountSettingsModal({
     return () => document.removeEventListener('keydown', handleEsc);
   }, [open, onClose]);
 
-  if (!open || !canViewFinancials(activeRole)) return null;
+  if (!open || (!canViewFinancials(activeRole) && !hasCampusPermission('fees'))) return null;
 
   const previewAccounts = resolveActiveBankAccounts(draft);
 

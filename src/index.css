@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Poppins", system-ui, sans-serif;
+  --font-sans: "Poppins", system-ui, sans-serif;
+  --font-mono: "Poppins", system-ui, sans-serif;
   --color-brand-royal: #0023bc;
   --color-brand-royal-hover: #001b91;
   --color-brand-lime: #b8f00f;
@@ -13,17 +15,91 @@
   --color-brand-black: #000000;
   --color-brand-tint: #eef2ff;
   --color-brand-soft-border: #c7d2fe;
-  --color-brand-canvas: #f4f6fc;
-  --color-brand-border: #d4d8e8;
+  --color-brand-canvas: #f4f7fc;
+  --color-brand-border: #dce4f2;
+  --color-identity-midnight: #04071a;
+  --color-identity-surface: #080f2c;
+  --color-identity-elevated: #0c153a;
+  --color-identity-blue: #3366ff;
+  --color-identity-cyan: #26c6da;
+  --color-identity-lime: #b4f73e;
+}
+
+/* =====================================================================
+   SEMANTIC THEME TOKENS (DARK DEFAULT + LIGHT MODE)
+   ===================================================================== */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --id-canvas: #04071a;
+  --id-canvas-glow:
+    radial-gradient(960px 540px at -4% -6%, rgba(15, 31, 92, 0.72) 0%, rgba(15, 31, 92, 0) 64%),
+    radial-gradient(820px 520px at 104% 106%, rgba(22, 58, 59, 0.42) 0%, rgba(22, 58, 59, 0) 64%);
+  --id-surface: #080f2c;
+  --id-surface-elevated: #0c153a;
+  --id-surface-hover: #101b47;
+  --id-surface-glass: rgba(9, 16, 46, 0.84);
+  --id-border: rgba(79, 117, 255, 0.22);
+  --id-border-strong: rgba(79, 117, 255, 0.34);
+  --id-divider: rgba(79, 117, 255, 0.16);
+  --id-text-primary: #f8fafc;
+  --id-text-secondary: #a3b3d3;
+  --id-text-muted: #6f82a8;
+  --id-accent-lime: #b4f73e;
+  --id-accent-blue: #3366ff;
+  --id-accent-blue-text: #7da2ff;
+  --id-accent-cyan: #26c6da;
+  --id-btn-secondary-bg: #0d163b;
+  --id-btn-secondary-border: rgba(148, 163, 184, 0.28);
+  --id-btn-secondary-text: #f8fafc;
+  --id-pill-nav-bg: rgba(9, 16, 46, 0.84);
+  --id-pill-nav-border: rgba(79, 117, 255, 0.28);
+  --id-shadow-card: 0 12px 32px -12px rgba(2, 5, 18, 0.65);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --id-canvas: #f4f7fc;
+  --id-canvas-glow: none;
+  --id-surface: #ffffff;
+  --id-surface-elevated: #f8fafd;
+  --id-surface-hover: #eef2ff;
+  --id-surface-glass: rgba(255, 255, 255, 0.9);
+  --id-border: #dce4f2;
+  --id-border-strong: #c7d2fe;
+  --id-divider: #e6eaf5;
+  --id-text-primary: #060b23;
+  --id-text-secondary: #475569;
+  --id-text-muted: #64748b;
+  --id-accent-lime: #3f6212;
+  --id-accent-blue: #2f5bff;
+  --id-accent-blue-text: #0b1e5b;
+  --id-accent-cyan: #0891b2;
+  --id-btn-secondary-bg: #ffffff;
+  --id-btn-secondary-border: #dce4f2;
+  --id-btn-secondary-text: #060b23;
+  --id-pill-nav-bg: rgba(255, 255, 255, 0.88);
+  --id-pill-nav-border: #dce4f2;
+  --id-shadow-card: 0 4px 18px -6px rgba(11, 30, 91, 0.08);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #f4f6fc;
-    color: #000000;
+    background-color: var(--id-canvas);
+    color: var(--id-text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--id-canvas);
+    background-image: var(--id-canvas-glow);
+    background-attachment: fixed;
+    color: var(--id-text-primary);
+    min-height: 100vh;
+    transition: background-color 200ms ease, color 200ms ease;
   }
 
   html,
@@ -36,12 +112,459 @@
   h2,
   h3,
   h4,
+  button,
+  input,
+  select,
+  textarea,
+  code,
+  pre,
+  .font-mono,
   .font-display {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
   }
 }
 
+/* =====================================================================
+   TRANSPARENT DUAL-ASSET LOGO SWITCHING (ZERO CSS FILTER / INVERSION)
+   - Dark Mode & fixed dark surfaces -> identity-logo-transparent.png
+   - Light Mode, white-paper preview & @media print -> identity-logo-light.png
+   ===================================================================== */
+.identity-logo-for-dark {
+  display: none;
+}
+
+.identity-logo-for-light {
+  display: block;
+}
+
+[data-theme="dark"] .identity-logo-for-dark {
+  display: block;
+}
+
+[data-theme="dark"] .identity-logo-for-light {
+  display: none;
+}
+
+[data-theme="dark"] .print-paper-surface .identity-logo-for-dark:not([data-on-dark="true"]) {
+  display: none;
+}
+
+[data-theme="dark"] .print-paper-surface .identity-logo-for-light:not([data-on-dark="true"]) {
+  display: block;
+}
+
+/* =====================================================================
+   REUSABLE IDENTITY BRAND UTILITIES (READY FOR PHASE 2)
+   ===================================================================== */
+.identity-gradient-text {
+  background: linear-gradient(95deg, #3366ff 0%, #26c6da 52%, #b4f73e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.identity-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: linear-gradient(95deg, #3366ff 0%, #26c6da 52%, #b4f73e 100%);
+  color: #04071a;
+  font-weight: 700;
+  transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
+}
+
+.identity-btn-primary:hover {
+  filter: brightness(1.04);
+  box-shadow: 0 0 24px -2px rgba(180, 247, 62, 0.35), 0 8px 24px -8px rgba(51, 102, 255, 0.5);
+  transform: translateY(-1px);
+}
+
+.identity-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background-color: var(--id-btn-secondary-bg);
+  border: 1px solid var(--id-btn-secondary-border);
+  color: var(--id-btn-secondary-text);
+  font-weight: 600;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+[data-theme="dark"] .identity-btn-secondary:hover {
+  background-color: #131f4d;
+  border-color: rgba(79, 117, 255, 0.5);
+}
+
+[data-theme="light"] .identity-btn-secondary:hover {
+  background-color: #eef2ff;
+  border-color: #2f5bff;
+  color: #0b1e5b;
+}
+
+.identity-card {
+  background-color: var(--id-surface);
+  border: 1px solid var(--id-border);
+  box-shadow: var(--id-shadow-card);
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.identity-pill-nav {
+  background-color: var(--id-pill-nav-bg);
+  border: 1px solid var(--id-pill-nav-border);
+  border-radius: 9999px;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--id-shadow-card);
+}
+
+[data-theme="dark"] .identity-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(79, 117, 255, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(79, 117, 255, 0.065) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+[data-theme="light"] .identity-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(11, 30, 91, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 30, 91, 0.04) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+[data-theme="dark"] ::selection {
+  background-color: rgba(180, 247, 62, 0.28);
+  color: #f8fafc;
+}
+
+[data-theme="light"] ::selection {
+  background-color: #ecfccb;
+  color: #060b23;
+}
+
+/* =====================================================================
+   DARK MODE SURFACE COMPATIBILITY LAYER ([data-theme="dark"])
+   Exempts all printable A4 paper surfaces (.print-paper-surface and IDs)
+   ===================================================================== */
+[data-theme="dark"] :where(
+  .bg-white,
+  .bg-white\/95,
+  .bg-white\/90,
+  .bg-white\/85,
+  .bg-white\/80
+):not([class*="dark:bg-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: #080f2c;
+}
+
+[data-theme="dark"] :where(header.bg-white, header.bg-white\/95, header.bg-white\/90, .bg-white\/80.backdrop-blur-xs):not([class*="dark:bg-"], .print-paper-surface, .print-paper-surface *) {
+  background-color: rgba(8, 15, 44, 0.88);
+}
+
+[data-theme="dark"] :where(
+  .bg-\[\#F4F6FC\],
+  .bg-\[\#F4F7FC\],
+  .bg-\[\#F8FAFC\]
+):not([class*="dark:bg-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: #04071a;
+}
+
+/* Elevated nested light surfaces inside cards/headers/modals */
+[data-theme="dark"] :where(
+  .bg-slate-50,
+  .bg-slate-50\/50,
+  .bg-slate-50\/60,
+  .bg-slate-50\/70,
+  .bg-slate-50\/80,
+  .bg-slate-50\/90,
+  .bg-gray-50,
+  .bg-\[\#F4F6FC\]\/70,
+  .bg-\[\#F4F6FC\]\/80,
+  thead.bg-\[\#F4F6FC\],
+  tr.bg-\[\#F4F6FC\],
+  .bg-\[\#F4F6FC\]:not(.min-h-screen)
+):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: #0c153a;
+}
+
+[data-theme="dark"] :where(
+  .bg-slate-100,
+  .bg-slate-100\/80,
+  .bg-slate-100\/90,
+  .bg-gray-100
+):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: #101b47;
+}
+
+[data-theme="dark"] :where(
+  .bg-slate-200,
+  .bg-slate-200\/70,
+  .bg-slate-200\/80,
+  .bg-gray-200
+):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: #16245a;
+}
+
+/* Soft Brand Tints */
+[data-theme="dark"] :where(
+  .bg-\[\#EEF2FF\],
+  .bg-\[\#EEF2FF\]\/90,
+  .bg-\[\#EEF2FF\]\/80,
+  .bg-\[\#EEF2FF\]\/70,
+  .bg-\[\#EEF2FF\]\/60,
+  .bg-\[\#EEF2FF\]\/50
+):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: rgba(51, 102, 255, 0.14);
+}
+
+[data-theme="dark"] :where(
+  .bg-\[\#F7FDE6\],
+  .bg-lime-50,
+  .bg-lime-100
+):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  background-color: rgba(180, 247, 62, 0.12);
+}
+
+/* Keep top-level Login/Dashboard neutral tint borders clean */
+[data-theme="dark"] :where(
+  .border-\[\#D4D8E8\],
+  .border-\[\#E6EAF5\],
+  .border-\[\#DCE4F2\],
+  .border-slate-200,
+  .border-slate-200\/80,
+  .border-slate-100,
+  .border-gray-200,
+  .border-gray-100
+):not([class*="dark:border-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  border-color: rgba(79, 117, 255, 0.22);
+}
+
+[data-theme="dark"] :where(
+  .border-slate-300,
+  .border-\[\#C7D2FE\],
+  .border-\[\#A5B4FC\]
+):not([class*="dark:border-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  border-color: rgba(79, 117, 255, 0.34);
+}
+
+[data-theme="dark"] :where(
+  .border-\[\#D9F285\],
+  .border-lime-200
+):not([class*="dark:border-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  border-color: rgba(180, 247, 62, 0.32);
+}
+
+[data-theme="dark"] :where(
+  .divide-\[\#E6EAF5\],
+  .divide-\[\#D4D8E8\],
+  .divide-slate-200,
+  .divide-slate-100,
+  .divide-gray-200
+):not([class*="dark:divide-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) > :not(:last-child) {
+  border-color: rgba(79, 117, 255, 0.16);
+}
+
+/* Text Hierarchy — carefully protects neon-lime buttons/badges and printable paper */
+[data-theme="dark"] :where(
+  .text-\[\#000000\],
+  .text-\[\#0F172A\],
+  .text-\[\#060B23\],
+  .text-slate-900,
+  .text-slate-950,
+  .text-gray-900,
+  .text-black
+):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *, .bg-\[\#B8F00F\], .bg-\[\#B8F00F\] *, .bg-\[\#B4F73E\], .bg-\[\#B4F73E\] *, .bg-\[\#A6DB09\], .bg-\[\#A6DB09\] *, .identity-btn-primary, .identity-btn-primary *) {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] :where(
+  .text-slate-800,
+  .text-slate-700,
+  .text-gray-800,
+  .text-gray-700
+):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *, .bg-\[\#B8F00F\], .bg-\[\#B8F00F\] *, .bg-\[\#B4F73E\], .bg-\[\#B4F73E\] *, .identity-btn-primary, .identity-btn-primary *) {
+  color: #d6e1f5;
+}
+
+[data-theme="dark"] :where(
+  .text-slate-600,
+  .text-gray-600
+):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *, .bg-\[\#B8F00F\], .bg-\[\#B8F00F\] *, .bg-\[\#B4F73E\], .bg-\[\#B4F73E\] *) {
+  color: #a3b3d3;
+}
+
+[data-theme="dark"] :where(
+  .text-slate-500,
+  .text-gray-500
+):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *, .bg-\[\#B8F00F\], .bg-\[\#B8F00F\] *, .bg-\[\#B4F73E\], .bg-\[\#B4F73E\] *) {
+  color: #889bc2;
+}
+
+[data-theme="dark"] :where(
+  .text-slate-400,
+  .text-gray-400
+):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *) {
+  color: #6f82a8;
+}
+
+[data-theme="dark"] :where(.text-slate-300):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *) {
+  color: rgba(148, 163, 184, 0.48);
+}
+
+[data-theme="dark"] :where(
+  .text-\[\#0023BC\],
+  .text-\[\#001B91\],
+  .text-\[\#0B1E5B\]
+):not([class*="dark:text-"], .print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area, #bulk-vouchers-printable-area *, #student-id-card-printable, #student-id-card-printable *, #driver-payslip-printable-sheet, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet, #daily-expenses-printable-sheet *, .bg-\[\#B8F00F\], .bg-\[\#B8F00F\] *, .bg-\[\#B4F73E\], .bg-\[\#B4F73E\] *) {
+  color: #80a8ff;
+}
+
+/* Preserve crisp dark ink inside solid neon-lime buttons & badges */
+[data-theme="dark"] :where(.bg-\[\#B8F00F\], .bg-\[\#B4F73E\]):not(.print-paper-surface, .print-paper-surface *) {
+  color: #04071a;
+}
+
+/* Status Badges & Tinted Alerts in Dark Mode */
+[data-theme="dark"] :where(.bg-emerald-50, .bg-emerald-50\/90, .bg-emerald-50\/80, .bg-emerald-100, .bg-green-50, .bg-green-100):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+[data-theme="dark"] :where(.border-emerald-200, .border-emerald-200\/80, .border-emerald-300, .border-green-200):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(52, 211, 153, 0.34);
+}
+[data-theme="dark"] :where(.text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950, .text-green-700, .text-green-800):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] :where(.bg-amber-50, .bg-amber-50\/90, .bg-amber-50\/80, .bg-amber-100, .bg-yellow-50, .bg-yellow-100):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+[data-theme="dark"] :where(.border-amber-200, .border-amber-200\/80, .border-amber-300, .border-yellow-200):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(251, 191, 36, 0.34);
+}
+[data-theme="dark"] :where(.text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950, .text-yellow-700, .text-yellow-800):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color: #fcd34d;
+}
+
+[data-theme="dark"] :where(.bg-rose-50, .bg-rose-50\/90, .bg-rose-50\/80, .bg-rose-100, .bg-red-50, .bg-red-100):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+[data-theme="dark"] :where(.border-rose-200, .border-rose-200\/80, .border-rose-300, .border-red-200):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(251, 113, 133, 0.34);
+}
+[data-theme="dark"] :where(.text-rose-700, .text-rose-800, .text-rose-900, .text-rose-950, .text-red-700, .text-red-800):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color: #fda4af;
+}
+
+[data-theme="dark"] :where(.bg-blue-50, .bg-blue-100, .bg-indigo-50, .bg-indigo-100, .bg-sky-50, .bg-sky-100, .bg-cyan-50, .bg-cyan-100):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: rgba(51, 102, 255, 0.15);
+}
+[data-theme="dark"] :where(.border-blue-200, .border-indigo-200, .border-sky-200, .border-cyan-200):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(96, 165, 250, 0.32);
+}
+[data-theme="dark"] :where(.text-blue-700, .text-blue-800, .text-indigo-700, .text-indigo-800, .text-sky-700, .text-sky-800, .text-cyan-700, .text-cyan-800):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color: #93c5fd;
+}
+
+[data-theme="dark"] :where(.bg-purple-50, .bg-purple-100, .bg-violet-50, .bg-violet-100):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: rgba(139, 92, 246, 0.16);
+}
+[data-theme="dark"] :where(.border-purple-200, .border-violet-200):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(167, 139, 250, 0.34);
+}
+[data-theme="dark"] :where(.text-purple-700, .text-purple-800, .text-violet-700, .text-violet-800):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color: #c4b5fd;
+}
+
+/* Hover Surface States */
+[data-theme="dark"] :where(
+  .hover\:bg-slate-50:hover,
+  .hover\:bg-slate-100:hover,
+  .hover\:bg-white:hover,
+  .hover\:bg-\[\#F4F6FC\]:hover,
+  .hover\:bg-\[\#F4F6FC\]\/70:hover,
+  .hover\:bg-\[\#EEF2FF\]:hover,
+  .hover\:bg-\[\#E5EAFF\]:hover
+):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: #101b47;
+}
+
+[data-theme="dark"] :where(.hover\:text-\[\#000000\]:hover, .hover\:text-slate-900:hover):not(.print-paper-surface, .print-paper-surface *, .bg-\[\#B8F00F\], .bg-\[\#B4F73E\]) {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] :where(.hover\:text-\[\#0023BC\]:hover):not(.print-paper-surface, .print-paper-surface *) {
+  color: #b4f73e;
+}
+
+/* Form Controls — native dark pickers/dropdowns + crisp contrast */
+[data-theme="dark"] :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color-scheme: dark;
+  background-color: #0c153a;
+  color: #f8fafc;
+  border-color: rgba(79, 117, 255, 0.28);
+}
+
+[data-theme="dark"] :where(input, textarea)::placeholder {
+  color: #6f82a8;
+}
+
+[data-theme="dark"] :where(select option, select optgroup) {
+  background-color: #080f2c;
+  color: #f8fafc;
+}
+
+/* Tables in Dark Mode */
+[data-theme="dark"] :where(table):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] :where(table thead tr):not(.print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  background-color: #0c153a;
+  border-color: rgba(79, 117, 255, 0.24);
+}
+
+[data-theme="dark"] :where(table tbody tr):not(.print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(79, 117, 255, 0.16);
+}
+
+/* Neutralize black borders on secondary outline buttons in Dark Mode */
+[data-theme="dark"] :where(.border-\[\#000000\]):not(.print-paper-surface, .print-paper-surface *, #fee-slip-printable-sheet *, #bulk-vouchers-printable-area *, #student-id-card-printable *, #driver-payslip-printable-sheet *, #staff-payslip-printable-sheet *, #daily-expenses-printable-sheet *) {
+  border-color: rgba(148, 163, 184, 0.34);
+}
+
+/* =====================================================================
+   PRINT-SAFE WHITE PAPER EXEMPTION (ON-SCREEN PREVIEW + PRINT)
+   ===================================================================== */
+.print-paper-surface,
+#fee-slip-printable-sheet,
+#bulk-vouchers-printable-area,
+#student-id-card-printable,
+#driver-payslip-printable-sheet,
+#staff-payslip-printable-sheet,
+#daily-expenses-printable-sheet {
+  color-scheme: light;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-family: "Poppins", system-ui, sans-serif;
+}
+
+[data-theme="dark"] .print-paper-surface,
+[data-theme="dark"] #fee-slip-printable-sheet,
+[data-theme="dark"] #bulk-vouchers-printable-area,
+[data-theme="dark"] #student-id-card-printable,
+[data-theme="dark"] #driver-payslip-printable-sheet,
+[data-theme="dark"] #staff-payslip-printable-sheet,
+[data-theme="dark"] #daily-expenses-printable-sheet {
+  color-scheme: light !important;
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  font-family: "Poppins", system-ui, sans-serif !important;
+}
+
 .tabular-nums {
+  font-family: "Poppins", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -68,10 +591,21 @@ input.no-spinner {
 
   html,
   body {
+    color-scheme: light !important;
     background: #ffffff !important;
+    background-image: none !important;
     color: #000000 !important;
+    font-family: "Poppins", system-ui, sans-serif !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .identity-logo-for-dark:not([data-on-dark="true"]) {
+    display: none !important;
+  }
+
+  .identity-logo-for-light:not([data-on-dark="true"]) {
+    display: block !important;
   }
 
   @page fee-voucher-landscape {
@@ -169,19 +703,23 @@ input.no-spinner {
   }
 
   body.printing-driver-payslip *,
-  body.printing-staff-payslip * {
+  body.printing-staff-payslip *,
+  body.printing-daily-expenses * {
     visibility: hidden !important;
   }
 
   body.printing-driver-payslip #driver-payslip-printable-sheet,
   body.printing-driver-payslip #driver-payslip-printable-sheet *,
   body.printing-staff-payslip #staff-payslip-printable-sheet,
-  body.printing-staff-payslip #staff-payslip-printable-sheet * {
+  body.printing-staff-payslip #staff-payslip-printable-sheet *,
+  body.printing-daily-expenses #daily-expenses-printable-sheet,
+  body.printing-daily-expenses #daily-expenses-printable-sheet * {
     visibility: visible !important;
   }
 
   body.printing-driver-payslip #driver-payslip-printable-sheet,
-  body.printing-staff-payslip #staff-payslip-printable-sheet {
+  body.printing-staff-payslip #staff-payslip-printable-sheet,
+  body.printing-daily-expenses #daily-expenses-printable-sheet {
     position: fixed !important;
     inset: 0 !important;
     width: 100% !important;
@@ -199,5 +737,3 @@ input.no-spinner {
     display: none !important;
   }
 }
-
-

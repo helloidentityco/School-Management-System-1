@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import {
   INITIAL_AUTH_ACCOUNTS,
   INITIAL_CALENDAR_EVENTS,
+  INITIAL_CASH_LEDGER_ENTRIES,
   INITIAL_CUSTOM_SUBJECTS_BY_SCHOOL,
   INITIAL_DRIVERS,
   INITIAL_EMPLOYEE_ATTENDANCE,
@@ -12,6 +13,7 @@ import {
   INITIAL_LESSON_PLANS,
   INITIAL_LINKED_CHILDREN,
   INITIAL_SCHOOLS,
+  INITIAL_SCHOOL_ASSOCIATE_ADMINS,
   INITIAL_STAFF_MEMBERS,
   INITIAL_STUDENTS,
   INITIAL_STUDENT_ATTENDANCE,
@@ -22,6 +24,7 @@ import {
   buildLeaveDeductionKey,
   calculateEmployeeUnpaidLeaveDeduction,
   computeEmployeeCumulativePfLedger,
+  getKarachiTodayIsoDate,
   payMonthToKey,
 } from '../lib/payroll-utils';
 import {
@@ -54,8 +57,12 @@ import {
   BulkCreateFeeVouchersInput,
   BulkCreateFeeVouchersResult,
   CalendarEvent,
+  CashLedgerActionResult,
+  CashLedgerEntry,
+  CashLedgerEntryType,
   ClassSectionsBySchool,
   ClassSectionsMap,
+  CreateCashLedgerEntryInput,
   CreateCalendarEventInput,
   CreateFeeSlipInput,
   CreateHomeworkInput,
@@ -122,6 +129,7 @@ import {
   SubscriptionPlan,
   TenantPaymentRecord,
   ToastMessage,
+  UpdateCashLedgerEntryInput,
   UpdateDriverInput,
   UpdateFeeSlipStatusInput,
   UpdateLessonPlanInput,
@@ -144,6 +152,15 @@ import {
   UpdateAssociateAdminInput,
   hasAssociatePermission,
   normalizeAssociatePermissions,
+  SchoolAssociateAdminActionResult,
+  SchoolAssociateAdminRecord,
+  SchoolAssociateModuleKey,
+  CreateSchoolAssociateAdminInput,
+  UpdateSchoolAssociateAdminInput,
+  DEFAULT_SCHOOL_ASSOCIATE_MODULES,
+  canAccessCampusModule,
+  isLegacyStaffAdminRole,
+  normalizeSchoolAssociatePermissions,
   canManageLessonPlans,
   SchoolAccessBlockStatus,
   getSchoolAccessBlockStatus,
@@ -234,6 +251,8 @@ interface PersistedTenantState {
   currentUser: AuthUser | null;
   // Delegated Associate Admins (Modular Access — strictly managed by SUPER_ADMIN)
   associateAdmins: AssociateAdminRecord[];
+  // Principal-managed Campus Associate Admins (scoped per schoolId, auto-linked to HR)
+  schoolAssociateAdmins: SchoolAssociateAdminRecord[];
   // Core Multi-Tenant State
   schools: School[];
   plans: SubscriptionPlan[];
@@ -274,6 +293,8 @@ interface PersistedTenantState {
   classSectionsBySchool: ClassSectionsBySchool;
   // Campus-Scoped Dynamic HR Staff Roles (per schoolId -> string[])
   staffRolesBySchool: StaffRolesBySchool;
+  // Campus-Scoped Daily Expenses & Petty Cash Ledger (Cash-in-Hand)
+  cashLedgerEntries: CashLedgerEntry[];
   // Student Homework PDF Submissions keyed by `${homeworkId}_${studentId}`
   studentSubmissions: StudentSubmissionsMap;
 }
@@ -343,10 +364,13 @@ interface TenantContextValue {
   ) => string;
   authAccounts: AuthAccount[];
   associateAdmins: AssociateAdminRecord[];
+  schoolAssociateAdmins: SchoolAssociateAdminRecord[];
   isSuperAdminSession: boolean;
   isDriverSession: boolean;
   isAssociateAccountDeactivated: boolean;
+  isSchoolAssociateDeactivated: boolean;
   hasPermission: (moduleKey: AssociatePermissionKey) => boolean;
+  hasCampusPermission: (moduleKey: SchoolAssociateModuleKey) => boolean;
   isImpersonating: boolean;
   loginWithCredentials: (email: string, password: string) => LoginResult;
   logout: () => void;
@@ -403,6 +427,10 @@ interface TenantContextValue {
   // Fee Slips dataset (PKR, campus-scoped)
   feeSlips: FeeSlip[];
   activeFeeSlips: FeeSlip[];
+  // Daily Expenses & Petty Cash Ledger (PKR, campus-scoped)
+  cashLedgerEntries: CashLedgerEntry[];
+  activeCashLedgerEntries: CashLedgerEntry[];
+  canAccessExpenses: boolean;
   // Campus-Scoped Dual Bank Account / IBAN Failover Settings (Principal / Super Admin only)
   activeBankSettings: BankAccountSettings;
   // Campus-Scoped Late Fee Policy (1st-10th grace period default)
@@ -478,6 +506,23 @@ interface TenantContextValue {
   ) => AssociateAdminActionResult;
   toggleAssociateAdminStatus: (id: string) => AssociateAdminActionResult;
   deleteAssociateAdmin: (id: string) => AssociateAdminActionResult;
+  // Principal-managed Campus Associate Admin CRUD Actions (auto-linked to HR)
+  createSchoolAssociateAdmin: (
+    input: CreateSchoolAssociateAdminInput
+  ) => SchoolAssociateAdminActionResult;
+  updateSchoolAssociateAdmin: (
+    id: string,
+    input: UpdateSchoolAssociateAdminInput
+  ) => SchoolAssociateAdminActionResult;
+  toggleSchoolAssociateAdminStatus: (id: string) => SchoolAssociateAdminActionResult;
+  deleteSchoolAssociateAdmin: (id: string) => SchoolAssociateAdminActionResult;
+  // Daily Expenses & Petty Cash Ledger CRUD Actions
+  addCashLedgerEntry: (input: CreateCashLedgerEntryInput) => CashLedgerActionResult;
+  updateCashLedgerEntry: (
+    id: string,
+    input: UpdateCashLedgerEntryInput
+  ) => CashLedgerActionResult;
+  deleteCashLedgerEntry: (id: string) => CashLedgerActionResult;
   // Phase 3 Actions
   addStaffMember: (input: AddStaffInput) => StaffMember;
   updateStaffMember: (staffId: string, input: UpdateStaffInput) => boolean;
@@ -883,6 +928,7 @@ const DEFAULT_STATE: PersistedTenantState = {
   authAccounts: INITIAL_AUTH_ACCOUNTS,
   currentUser: null,
   associateAdmins: [],
+  schoolAssociateAdmins: INITIAL_SCHOOL_ASSOCIATE_ADMINS,
   schools: INITIAL_SCHOOLS,
   plans: SUBSCRIPTION_PLANS,
   tenantPayments: INITIAL_TENANT_PAYMENTS,
@@ -911,6 +957,7 @@ const DEFAULT_STATE: PersistedTenantState = {
   customSubjectsBySchool: INITIAL_CUSTOM_SUBJECTS_BY_SCHOOL,
   classSectionsBySchool: INITIAL_CLASS_SECTIONS_BY_SCHOOL,
   staffRolesBySchool: INITIAL_STAFF_ROLES_BY_SCHOOL,
+  cashLedgerEntries: INITIAL_CASH_LEDGER_ENTRIES,
   studentSubmissions: {},
 };
 
@@ -1052,12 +1099,15 @@ function loadInitialState(): PersistedTenantState {
       'SUPER_ADMIN',
       'ASSOCIATE_ADMIN',
       'SCHOOL_ADMIN',
-      'STAFF_ADMIN',
+      'SCHOOL_ASSOCIATE_ADMIN',
       'TEACHER',
       'STUDENT_PARENT',
     ];
-    const activeRole = validRoles.includes(parsed.activeRole as UserRole)
-      ? (parsed.activeRole as UserRole)
+    const rawParsedRole = parsed.activeRole as string | undefined;
+    const activeRole: UserRole = isLegacyStaffAdminRole(rawParsedRole)
+      ? 'SCHOOL_ASSOCIATE_ADMIN'
+      : validRoles.includes(rawParsedRole as UserRole)
+      ? (rawParsedRole as UserRole)
       : 'SCHOOL_ADMIN';
     const linkedChildren =
       Array.isArray(parsed.linkedChildren) && parsed.linkedChildren.length > 0
@@ -1142,14 +1192,18 @@ function loadInitialState(): PersistedTenantState {
       };
     });
 
-    // Hydrate staff first so we can migrate legacy hired Admin Staff auth accounts to STAFF_ADMIN
+    // Hydrate staff first so we can migrate legacy hired Admin Staff auth accounts to SCHOOL_ASSOCIATE_ADMIN
     const seededStaffMap = new Map(INITIAL_STAFF_MEMBERS.map((s) => [s.id, s]));
     const rawHydratedStaff: StaffMember[] =
       Array.isArray(parsed.staffMembers)
         ? parsed.staffMembers.map((raw) => {
             const seeded = seededStaffMap.get(raw.id);
-            const normalizedRoleTitle =
+            const rawNormalizedRoleTitle =
               normalizeStaffRoleName(raw.roleTitle || seeded?.roleTitle || 'Teacher') || 'Teacher';
+            const normalizedRoleTitle =
+              rawNormalizedRoleTitle.toLowerCase() === 'admin staff'
+                ? 'Associate Admin'
+                : rawNormalizedRoleTitle;
             const normalizedClasses = Array.isArray(raw.assignedClasses)
               ? normalizeAssignedClasses(raw.assignedClasses)
               : normalizedRoleTitle === 'Teacher'
@@ -1176,6 +1230,12 @@ function loadInitialState(): PersistedTenantState {
                 normalizedSections && normalizedSections.length > 0
                   ? normalizedSections
                   : undefined,
+              pfEnabled:
+                typeof raw.pfEnabled === 'boolean' ? raw.pfEnabled : seeded?.pfEnabled,
+              pfRate:
+                typeof raw.pfRate === 'number' && Number.isFinite(raw.pfRate)
+                  ? raw.pfRate
+                  : seeded?.pfRate,
             };
           })
         : INITIAL_STAFF_MEMBERS;
@@ -1185,7 +1245,11 @@ function loadInitialState(): PersistedTenantState {
     );
     const hiredAdminStaffEmails = new Set(
       rawHydratedStaff
-        .filter((stf) => stf.roleTitle === 'Admin Staff')
+        .filter(
+          (stf) =>
+            stf.roleTitle === 'Associate Admin' ||
+            stf.roleTitle.toLowerCase() === 'admin staff'
+        )
         .map((stf) => (stf.email || '').trim().toLowerCase())
         .filter((em) => em && !schoolOwnerEmails.has(em))
     );
@@ -1195,7 +1259,7 @@ function loadInitialState(): PersistedTenantState {
         ? parsed.authAccounts
         : INITIAL_AUTH_ACCOUNTS;
 
-    const migratedStaffAdminEmails = new Set<string>();
+    const migratedSchoolAssocEmails = new Set<string>();
     const migratedAccountsMap = new Map<string, AuthAccount>();
     for (const acc of rawAuthAccounts) {
       const lowerEmail = acc.email.toLowerCase();
@@ -1211,18 +1275,22 @@ function loadInitialState(): PersistedTenantState {
         }
       }
 
-      // Backward-compatible migration: Hired Admin Staff accounts previously saved as SCHOOL_ADMIN -> STAFF_ADMIN
+      // Backward-compatible migration: legacy STAFF_ADMIN / ADMIN_STAFF or hired Admin Staff -> SCHOOL_ASSOCIATE_ADMIN
+      const isLegacyRole = isLegacyStaffAdminRole(acc.role as string);
       const isHiredAdminStaffAccount =
         !schoolOwnerEmails.has(lowerEmail) &&
         acc.role === 'SCHOOL_ADMIN' &&
         (acc.id.startsWith('usr-stf-') || hiredAdminStaffEmails.has(lowerEmail));
-      const migratedRole: UserRole = isHiredAdminStaffAccount ? 'STAFF_ADMIN' : acc.role;
-      if (isHiredAdminStaffAccount) {
-        migratedStaffAdminEmails.add(lowerEmail);
+      const migratedRole: UserRole =
+        isLegacyRole || isHiredAdminStaffAccount
+          ? 'SCHOOL_ASSOCIATE_ADMIN'
+          : (acc.role as UserRole);
+      if (isLegacyRole || isHiredAdminStaffAccount) {
+        migratedSchoolAssocEmails.add(lowerEmail);
       }
 
       const matchedStaffForAcc =
-        migratedRole === 'TEACHER' || migratedRole === 'STAFF_ADMIN'
+        migratedRole === 'TEACHER' || migratedRole === 'SCHOOL_ASSOCIATE_ADMIN'
           ? findStaffMemberForUser(
               {
                 role: migratedRole,
@@ -1249,6 +1317,16 @@ function loadInitialState(): PersistedTenantState {
         ...acc,
         role: migratedRole,
         staffId: matchedStaffForAcc?.id ?? acc.staffId,
+        ...(migratedRole === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? {
+              campusPermissions:
+                Array.isArray(acc.campusPermissions) && acc.campusPermissions.length > 0
+                  ? normalizeSchoolAssociatePermissions(acc.campusPermissions)
+                  : [...DEFAULT_SCHOOL_ASSOCIATE_MODULES],
+              designation: acc.designation || matchedStaffForAcc?.roleTitle || 'Associate Admin',
+              isActive: acc.isActive !== false,
+            }
+          : {}),
         demoLabel:
           matchedStaffForAcc && !acc.isDemoMaster
             ? `${matchedStaffForAcc.name} (${matchedStaffForAcc.roleTitle})`
@@ -1261,7 +1339,7 @@ function loadInitialState(): PersistedTenantState {
     for (const seedAcc of INITIAL_AUTH_ACCOUNTS) {
       if (!migratedAccountsMap.has(seedAcc.email.toLowerCase())) {
         const matchedSeedStaff =
-          seedAcc.role === 'TEACHER' || seedAcc.role === 'STAFF_ADMIN'
+          seedAcc.role === 'TEACHER' || seedAcc.role === 'SCHOOL_ASSOCIATE_ADMIN'
             ? findStaffMemberForUser(seedAcc, rawHydratedStaff, seedAcc.schoolId)
             : null;
         migratedAccountsMap.set(seedAcc.email.toLowerCase(), {
@@ -1288,7 +1366,7 @@ function loadInitialState(): PersistedTenantState {
         });
       }
     }
-    // Hydrate Associate Admin records (backward compatible — defaults to [])
+    // Hydrate Platform Associate Admin records (backward compatible — defaults to [])
     const associateAdmins: AssociateAdminRecord[] = Array.isArray(parsed.associateAdmins)
       ? parsed.associateAdmins
           .filter(
@@ -1332,23 +1410,140 @@ function loadInitialState(): PersistedTenantState {
       });
     }
 
+    // Hydrate Principal-managed School Associate Admin records (with safe migration for legacy STAFF_ADMIN accounts)
+    const schoolAssocMap = new Map<string, SchoolAssociateAdminRecord>();
+    const rawSchoolAssocs = Array.isArray(parsed.schoolAssociateAdmins)
+      ? parsed.schoolAssociateAdmins
+      : INITIAL_SCHOOL_ASSOCIATE_ADMINS;
+    for (const rec of rawSchoolAssocs) {
+      if (
+        !rec ||
+        typeof rec.id !== 'string' ||
+        typeof rec.email !== 'string' ||
+        !rec.email.trim() ||
+        typeof rec.name !== 'string' ||
+        !rec.name.trim() ||
+        typeof rec.schoolId !== 'string' ||
+        !rec.schoolId.trim()
+      ) {
+        continue;
+      }
+      const lowerEmail = rec.email.trim().toLowerCase();
+      schoolAssocMap.set(lowerEmail, {
+        id: rec.id,
+        schoolId: rec.schoolId,
+        staffId: typeof rec.staffId === 'string' ? rec.staffId : '',
+        name: rec.name.trim(),
+        email: lowerEmail,
+        password:
+          typeof rec.password === 'string' && rec.password.length > 0
+            ? rec.password
+            : DEFAULT_DEMO_PASSWORD,
+        phone: typeof rec.phone === 'string' ? rec.phone : '',
+        designation:
+          typeof rec.designation === 'string' && rec.designation.trim()
+            ? rec.designation.trim()
+            : 'Associate Admin',
+        department:
+          typeof rec.department === 'string' && rec.department.trim()
+            ? rec.department.trim()
+            : 'Office Operations',
+        monthlySalary:
+          typeof rec.monthlySalary === 'number' && Number.isFinite(rec.monthlySalary) && rec.monthlySalary >= 0
+            ? Math.round(rec.monthlySalary)
+            : 45000,
+        joiningDate:
+          typeof rec.joiningDate === 'string' && rec.joiningDate
+            ? rec.joiningDate
+            : getTodayIsoDate(),
+        pfEnabled: Boolean(rec.pfEnabled),
+        pfRate:
+          typeof rec.pfRate === 'number' && Number.isFinite(rec.pfRate)
+            ? Math.min(25, Math.max(0, rec.pfRate))
+            : 0,
+        permissions: normalizeSchoolAssociatePermissions(rec.permissions),
+        isActive: rec.isActive !== false,
+        createdAt: typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString(),
+        updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : new Date().toISOString(),
+        createdByUserId:
+          typeof rec.createdByUserId === 'string' ? rec.createdByUserId : 'usr-school-admin',
+      });
+    }
+
+    // Backfill migrated legacy STAFF_ADMIN / ADMIN_STAFF accounts into schoolAssociateAdmins
+    for (const acc of migratedAccountsMap.values()) {
+      if (acc.role !== 'SCHOOL_ASSOCIATE_ADMIN') continue;
+      const lowerEmail = acc.email.toLowerCase();
+      if (schoolAssocMap.has(lowerEmail)) continue;
+      const resolvedSchoolId = acc.schoolId ?? schools[0]?.id ?? 'sch-al-huda-main';
+      const matchedStaff = findStaffMemberForUser(acc, rawHydratedStaff, resolvedSchoolId);
+      const perms =
+        Array.isArray(acc.campusPermissions) && acc.campusPermissions.length > 0
+          ? normalizeSchoolAssociatePermissions(acc.campusPermissions)
+          : [...DEFAULT_SCHOOL_ASSOCIATE_MODULES];
+      schoolAssocMap.set(lowerEmail, {
+        id: acc.id,
+        schoolId: resolvedSchoolId,
+        staffId: matchedStaff?.id ?? acc.staffId ?? '',
+        name: matchedStaff?.name ?? acc.name,
+        email: lowerEmail,
+        password: acc.password || DEFAULT_DEMO_PASSWORD,
+        phone: matchedStaff?.phone ?? '',
+        designation: acc.designation || matchedStaff?.roleTitle || 'Associate Admin',
+        department: matchedStaff?.department || 'Office Operations',
+        monthlySalary: matchedStaff?.monthlySalary ?? 45000,
+        joiningDate: matchedStaff?.joiningDate ?? getTodayIsoDate(),
+        pfEnabled: Boolean(matchedStaff?.pfEnabled),
+        pfRate: matchedStaff?.pfRate ?? 0,
+        permissions: perms,
+        isActive: acc.isActive !== false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        createdByUserId: 'usr-migration',
+      });
+    }
+
+    const schoolAssociateAdmins = Array.from(schoolAssocMap.values());
+
+    // Keep authAccounts strictly synced with schoolAssociateAdmins
+    for (const campusAssoc of schoolAssociateAdmins) {
+      const campus = schools.find((s) => s.id === campusAssoc.schoolId);
+      migratedAccountsMap.set(campusAssoc.email.toLowerCase(), {
+        id: campusAssoc.id,
+        name: campusAssoc.name,
+        email: campusAssoc.email,
+        password: campusAssoc.password,
+        role: 'SCHOOL_ASSOCIATE_ADMIN',
+        schoolId: campusAssoc.schoolId,
+        staffId: campusAssoc.staffId || undefined,
+        designation: campusAssoc.designation,
+        campusPermissions: campusAssoc.permissions,
+        isActive: campusAssoc.isActive,
+        demoLabel: `School Associate Admin · ${campusAssoc.name}`,
+        demoDescription: `${campus?.name ?? 'Campus'} (${campusAssoc.permissions.length} module(s))`,
+        featuredOnLogin: campusAssoc.email === 'noman.siddiqui@alhuda.edu.pk',
+      });
+    }
+
     const authAccounts = Array.from(migratedAccountsMap.values());
 
     const rawCurrentUser =
       parsed.currentUser &&
       typeof parsed.currentUser.email === 'string' &&
-      validRoles.includes(parsed.currentUser.role)
+      (validRoles.includes(parsed.currentUser.role) ||
+        isLegacyStaffAdminRole(parsed.currentUser.role as string))
         ? parsed.currentUser
         : null;
 
     const currentUserMigratedRole =
       rawCurrentUser &&
-      rawCurrentUser.role === 'SCHOOL_ADMIN' &&
-      !schoolOwnerEmails.has(rawCurrentUser.email.toLowerCase()) &&
-      (rawCurrentUser.id.startsWith('usr-stf-') ||
-        migratedStaffAdminEmails.has(rawCurrentUser.email.toLowerCase()) ||
-        hiredAdminStaffEmails.has(rawCurrentUser.email.toLowerCase()))
-        ? ({ ...rawCurrentUser, role: 'STAFF_ADMIN' as UserRole } as AuthUser)
+      (isLegacyStaffAdminRole(rawCurrentUser.role as string) ||
+        (rawCurrentUser.role === 'SCHOOL_ADMIN' &&
+          !schoolOwnerEmails.has(rawCurrentUser.email.toLowerCase()) &&
+          (rawCurrentUser.id.startsWith('usr-stf-') ||
+            migratedSchoolAssocEmails.has(rawCurrentUser.email.toLowerCase()) ||
+            hiredAdminStaffEmails.has(rawCurrentUser.email.toLowerCase()))))
+        ? ({ ...rawCurrentUser, role: 'SCHOOL_ASSOCIATE_ADMIN' as UserRole } as AuthUser)
         : rawCurrentUser;
 
     const currentUserWithStudent: AuthUser | null =
@@ -1411,9 +1606,36 @@ function loadInitialState(): PersistedTenantState {
               isActive: currentUserWithStudent.isActive !== false,
             };
           })()
-        : currentUserWithStudent &&
-          (currentUserWithStudent.role === 'TEACHER' ||
-            currentUserWithStudent.role === 'STAFF_ADMIN')
+        : currentUserWithStudent && currentUserWithStudent.role === 'SCHOOL_ASSOCIATE_ADMIN'
+        ? (() => {
+            const matchedCampusAssoc = schoolAssociateAdmins.find(
+              (a) =>
+                a.id === currentUserWithStudent.id ||
+                a.email.toLowerCase() === currentUserWithStudent.email.toLowerCase()
+            );
+            if (matchedCampusAssoc) {
+              return {
+                ...currentUserWithStudent,
+                id: matchedCampusAssoc.id,
+                name: matchedCampusAssoc.name,
+                email: matchedCampusAssoc.email,
+                role: 'SCHOOL_ASSOCIATE_ADMIN' as const,
+                schoolId: matchedCampusAssoc.schoolId,
+                staffId: matchedCampusAssoc.staffId || currentUserWithStudent.staffId,
+                designation: matchedCampusAssoc.designation,
+                campusPermissions: matchedCampusAssoc.permissions,
+                isActive: matchedCampusAssoc.isActive,
+              };
+            }
+            return {
+              ...currentUserWithStudent,
+              campusPermissions: normalizeSchoolAssociatePermissions(
+                currentUserWithStudent.campusPermissions
+              ),
+              isActive: currentUserWithStudent.isActive !== false,
+            };
+          })()
+        : currentUserWithStudent && currentUserWithStudent.role === 'TEACHER'
         ? (() => {
             const matchedStaff = findStaffMemberForUser(
               currentUserWithStudent,
@@ -1439,7 +1661,7 @@ function loadInitialState(): PersistedTenantState {
         : activeRole;
 
     const enforcedActiveSchoolId =
-      (currentUser?.role === 'STUDENT_PARENT' || currentUser?.role === 'STAFF_ADMIN') &&
+      (currentUser?.role === 'STUDENT_PARENT' || currentUser?.role === 'SCHOOL_ASSOCIATE_ADMIN') &&
       currentUser.schoolId &&
       schools.some((s) => s.id === currentUser.schoolId)
         ? currentUser.schoolId
@@ -1910,10 +2132,56 @@ function loadInitialState(): PersistedTenantState {
       }
     }
 
+    const cashLedgerEntries: CashLedgerEntry[] = Array.isArray(parsed.cashLedgerEntries)
+      ? parsed.cashLedgerEntries
+          .filter(
+            (raw): raw is CashLedgerEntry =>
+              Boolean(raw) &&
+              typeof raw === 'object' &&
+              typeof (raw as CashLedgerEntry).id === 'string' &&
+              typeof (raw as CashLedgerEntry).tenantId === 'string'
+          )
+          .map((raw) => {
+            const safeType: CashLedgerEntryType =
+              raw.type === 'CASH_IN' ? 'CASH_IN' : 'EXPENSE';
+            const safeAmount = Number(raw.amountPkr);
+            return {
+              id: raw.id,
+              tenantId: raw.tenantId,
+              date:
+                typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)
+                  ? raw.date
+                  : getKarachiTodayIsoDate(),
+              type: safeType,
+              description: typeof raw.description === 'string' ? raw.description.trim() : 'Entry',
+              category:
+                typeof raw.category === 'string' && raw.category.trim()
+                  ? raw.category.trim()
+                  : safeType === 'CASH_IN'
+                  ? 'Cash in Hand'
+                  : 'Misc',
+              amountPkr: Number.isFinite(safeAmount) && safeAmount > 0 ? Math.round(safeAmount) : 0,
+              note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : undefined,
+              recordedByName:
+                typeof raw.recordedByName === 'string' && raw.recordedByName.trim()
+                  ? raw.recordedByName.trim()
+                  : 'Campus Admin',
+              recordedByRole: raw.recordedByRole ?? 'SCHOOL_ADMIN',
+              createdAt:
+                typeof raw.createdAt === 'string' && raw.createdAt.trim()
+                  ? raw.createdAt
+                  : new Date().toISOString(),
+              updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+            };
+          })
+          .filter((entry) => entry.amountPkr > 0)
+      : INITIAL_CASH_LEDGER_ENTRIES;
+
     return {
       authAccounts,
       currentUser,
       associateAdmins,
+      schoolAssociateAdmins,
       schools: cleanedSchools,
       plans,
       tenantPayments,
@@ -1942,6 +2210,7 @@ function loadInitialState(): PersistedTenantState {
       customSubjectsBySchool,
       classSectionsBySchool,
       staffRolesBySchool,
+      cashLedgerEntries,
       studentSubmissions,
     };
   } catch {
@@ -2054,6 +2323,27 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const matchedSchoolAssociate =
+        account.role === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? state.schoolAssociateAdmins.find(
+              (a) =>
+                a.id === account.id || a.email.toLowerCase() === account.email.toLowerCase()
+            )
+          : undefined;
+
+      if (account.role === 'SCHOOL_ASSOCIATE_ADMIN') {
+        const effectiveActive = matchedSchoolAssociate
+          ? matchedSchoolAssociate.isActive
+          : account.isActive !== false;
+        if (!effectiveActive) {
+          return {
+            ok: false,
+            error:
+              'Account deactivated: Your School Associate Admin account has been deactivated by the Principal. Contact your campus administrator to restore access.',
+          };
+        }
+      }
+
       const matchedStudent =
         account.role === 'STUDENT_PARENT'
           ? state.students.find((s) => s.id === account.studentId) ??
@@ -2065,6 +2355,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const resolvedSchoolId =
         account.role === 'ASSOCIATE_ADMIN' || account.role === 'SUPER_ADMIN'
           ? null
+          : account.role === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? matchedSchoolAssociate?.schoolId ?? account.schoolId
           : account.role === 'STUDENT_PARENT'
           ? matchedStudent?.schoolId ?? account.schoolId
           : account.schoolId;
@@ -2092,23 +2384,45 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       }
 
       const matchedStaff =
-        account.role === 'TEACHER' || account.role === 'STAFF_ADMIN'
-          ? findStaffMemberForUser(account, state.staffMembers, resolvedSchoolId)
+        account.role === 'TEACHER' || account.role === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? findStaffMemberForUser(
+              {
+                ...account,
+                staffId: matchedSchoolAssociate?.staffId ?? account.staffId,
+              },
+              state.staffMembers,
+              resolvedSchoolId
+            )
           : null;
 
       const sessionUser: AuthUser = {
-        id: matchedAssociate?.id ?? account.id,
-        name: matchedAssociate?.name ?? matchedStaff?.name ?? matchedStudent?.name ?? account.name,
-        email: matchedAssociate?.email ?? account.email,
+        id: matchedAssociate?.id ?? matchedSchoolAssociate?.id ?? account.id,
+        name:
+          matchedAssociate?.name ??
+          matchedSchoolAssociate?.name ??
+          matchedStaff?.name ??
+          matchedStudent?.name ??
+          account.name,
+        email: matchedAssociate?.email ?? matchedSchoolAssociate?.email ?? account.email,
         role: account.role,
         schoolId: resolvedSchoolId,
-        staffId: matchedStaff?.id ?? account.staffId,
+        staffId: matchedSchoolAssociate?.staffId || matchedStaff?.id || account.staffId,
         studentId: account.role === 'STUDENT_PARENT' ? matchedStudent?.id ?? account.studentId : undefined,
         ...(account.role === 'ASSOCIATE_ADMIN'
           ? {
               associatePermissions: normalizeAssociatePermissions(
                 matchedAssociate?.permissions ?? account.associatePermissions
               ),
+              isActive: true,
+            }
+          : {}),
+        ...(account.role === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? {
+              campusPermissions: normalizeSchoolAssociatePermissions(
+                matchedSchoolAssociate?.permissions ?? account.campusPermissions
+              ),
+              designation:
+                matchedSchoolAssociate?.designation ?? account.designation ?? 'Associate Admin',
               isActive: true,
             }
           : {}),
@@ -3847,6 +4161,613 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     [requireSuperAdmin]
   );
 
+  /* ---------------- PRINCIPAL-MANAGED SCHOOL ASSOCIATE ADMINS CRUD (AUTO-LINKED TO HR) ---------------- */
+
+  const createSchoolAssociateAdmin = useCallback(
+    (input: CreateSchoolAssociateAdminInput): SchoolAssociateAdminActionResult => {
+      if (!isAdminRole(stateRef.current.activeRole)) {
+        return {
+          ok: false,
+          error: 'Only School Principals or Super Admins can create Campus Associate Admins.',
+        };
+      }
+
+      const targetSchoolId = input.schoolId || stateRef.current.activeSchoolId;
+      const targetCampus = stateRef.current.schools.find((s) => s.id === targetSchoolId);
+      if (!targetCampus) {
+        return { ok: false, error: 'Target campus not found.' };
+      }
+
+      const name = input.name.trim();
+      const email = input.email.trim().toLowerCase();
+      const password = input.password;
+      const phone = input.phone.trim();
+      const designation = input.designation.trim() || 'Associate Admin';
+      const department = (input.department ?? '').trim() || 'Office Operations';
+      const monthlySalary = Math.round(Number(input.monthlySalary));
+      const joiningDate = input.joiningDate || getTodayIsoDate();
+      const pfEnabled = Boolean(input.pfEnabled);
+      const pfRate = pfEnabled
+        ? Math.min(25, Math.max(0, Number(input.pfRate) || 0))
+        : 0;
+      const permissions = normalizeSchoolAssociatePermissions(input.permissions);
+      const isActive = input.isActive !== false;
+
+      if (!name) return { ok: false, error: 'Full name is required.' };
+      if (!email || !email.includes('@')) {
+        return { ok: false, error: 'A valid email address is required.' };
+      }
+      if (!password || password.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters long.' };
+      }
+      if (!Number.isFinite(monthlySalary) || monthlySalary < 0) {
+        return { ok: false, error: 'Monthly basic salary must be PKR 0 or higher.' };
+      }
+      if (permissions.length === 0) {
+        return { ok: false, error: 'Select at least one campus module permission before saving.' };
+      }
+
+      const emailConflict = stateRef.current.authAccounts.some(
+        (acc) => acc.email.toLowerCase() === email
+      );
+      if (emailConflict) {
+        return { ok: false, error: `An account with email "${email}" already exists.` };
+      }
+
+      const stamp = Date.now();
+      const nowIso = new Date().toISOString();
+      const staffId = `stf-assoc-${stamp}`;
+      const assocId = `usr-stf-assoc-${stamp}`;
+
+      const linkedStaff: StaffMember = {
+        id: staffId,
+        schoolId: targetSchoolId,
+        name,
+        email,
+        phone,
+        roleTitle: designation,
+        department,
+        joiningDate,
+        status: isActive ? 'Active' : 'On Leave',
+        monthlySalary,
+        shiftStartTime: '08:00',
+        shiftEndTime: '14:00',
+        graceMinutes: 10,
+        leaveBalance: { casual: 10, sick: 10, annual: 14 },
+        assignedClasses: [],
+        pfEnabled,
+        pfRate,
+      };
+
+      const newRecord: SchoolAssociateAdminRecord = {
+        id: assocId,
+        schoolId: targetSchoolId,
+        staffId,
+        name,
+        email,
+        password,
+        phone,
+        designation,
+        department,
+        monthlySalary,
+        joiningDate,
+        pfEnabled,
+        pfRate,
+        permissions,
+        isActive,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        createdByUserId: stateRef.current.currentUser?.id ?? 'usr-school-admin',
+      };
+
+      const newAuthAccount: AuthAccount = {
+        id: assocId,
+        name,
+        email,
+        password,
+        role: 'SCHOOL_ASSOCIATE_ADMIN',
+        schoolId: targetSchoolId,
+        staffId,
+        designation,
+        campusPermissions: permissions,
+        isActive,
+        demoLabel: `School Associate Admin · ${name}`,
+        demoDescription: `${targetCampus.name} (${permissions.length} module(s))`,
+      };
+
+      setState((prev) => {
+        if (!isAdminRole(prev.activeRole)) return prev;
+        const existingCampusRoles =
+          prev.staffRolesBySchool[targetSchoolId] ?? [...DEFAULT_STAFF_ROLES];
+        const nextCampusRoles = sortStaffRoleLabels([
+          ...PROTECTED_SYSTEM_STAFF_ROLES,
+          ...existingCampusRoles,
+          designation,
+        ]);
+
+        return {
+          ...prev,
+          schoolAssociateAdmins: [newRecord, ...prev.schoolAssociateAdmins],
+          staffMembers: [linkedStaff, ...prev.staffMembers],
+          authAccounts: [newAuthAccount, ...prev.authAccounts],
+          staffRolesBySchool: {
+            ...prev.staffRolesBySchool,
+            [targetSchoolId]: nextCampusRoles,
+          },
+          schools: prev.schools.map((s) =>
+            s.id === targetSchoolId
+              ? { ...s, stats: { ...s.stats, staffCount: s.stats.staffCount + 1 } }
+              : s
+          ),
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Created Associate Admin "${newRecord.name}"`,
+        description: `Linked to HR & Payroll (${formatPKR(monthlySalary)}/mo) with ${permissions.length} module(s).`,
+        variant: 'success',
+      });
+
+      return { ok: true, record: newRecord };
+    },
+    []
+  );
+
+  const updateSchoolAssociateAdmin = useCallback(
+    (id: string, input: UpdateSchoolAssociateAdminInput): SchoolAssociateAdminActionResult => {
+      if (!isAdminRole(stateRef.current.activeRole)) {
+        return {
+          ok: false,
+          error: 'Only School Principals or Super Admins can edit Campus Associate Admins.',
+        };
+      }
+
+      const existing = stateRef.current.schoolAssociateAdmins.find((a) => a.id === id);
+      if (!existing) {
+        return { ok: false, error: 'School Associate Admin record not found.' };
+      }
+
+      const name = input.name.trim();
+      const email = input.email.trim().toLowerCase();
+      const phone = input.phone.trim();
+      const designation = input.designation.trim() || 'Associate Admin';
+      const department = (input.department ?? '').trim() || existing.department || 'Office Operations';
+      const monthlySalary = Math.round(Number(input.monthlySalary));
+      const joiningDate = input.joiningDate || existing.joiningDate;
+      const pfEnabled = input.pfEnabled !== undefined ? Boolean(input.pfEnabled) : existing.pfEnabled;
+      const pfRate = pfEnabled
+        ? Math.min(25, Math.max(0, Number(input.pfRate ?? existing.pfRate) || 0))
+        : 0;
+      const nextPassword =
+        input.password && input.password.length > 0 ? input.password : existing.password;
+      const isActive = input.isActive !== undefined ? input.isActive : existing.isActive;
+      const permissions = normalizeSchoolAssociatePermissions(input.permissions);
+
+      if (!name) return { ok: false, error: 'Full name is required.' };
+      if (!email || !email.includes('@')) {
+        return { ok: false, error: 'A valid email address is required.' };
+      }
+      if (nextPassword.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters long.' };
+      }
+      if (!Number.isFinite(monthlySalary) || monthlySalary < 0) {
+        return { ok: false, error: 'Monthly basic salary must be PKR 0 or higher.' };
+      }
+      if (permissions.length === 0) {
+        return { ok: false, error: 'Select at least one campus module permission before saving.' };
+      }
+
+      const emailConflict = stateRef.current.authAccounts.some(
+        (acc) =>
+          acc.email.toLowerCase() === email &&
+          acc.id !== existing.id &&
+          acc.email.toLowerCase() !== existing.email.toLowerCase()
+      );
+      if (emailConflict) {
+        return { ok: false, error: `Another account already uses "${email}".` };
+      }
+
+      const updated: SchoolAssociateAdminRecord = {
+        ...existing,
+        name,
+        email,
+        password: nextPassword,
+        phone,
+        designation,
+        department,
+        monthlySalary,
+        joiningDate,
+        pfEnabled,
+        pfRate,
+        permissions,
+        isActive,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => {
+        if (!isAdminRole(prev.activeRole)) return prev;
+        const targetCampus = prev.schools.find((s) => s.id === existing.schoolId);
+        const hasLinkedStaff =
+          Boolean(existing.staffId) && prev.staffMembers.some((s) => s.id === existing.staffId);
+        const resolvedStaffId = hasLinkedStaff ? existing.staffId : `stf-assoc-${Date.now()}`;
+
+        const nextStaffMembers = hasLinkedStaff
+          ? prev.staffMembers.map((stf) =>
+              stf.id === existing.staffId
+                ? {
+                    ...stf,
+                    name,
+                    email,
+                    phone,
+                    roleTitle: designation,
+                    department,
+                    joiningDate,
+                    monthlySalary,
+                    status: isActive ? ('Active' as const) : ('On Leave' as const),
+                    pfEnabled,
+                    pfRate,
+                  }
+                : stf
+            )
+          : [
+              {
+                id: resolvedStaffId,
+                schoolId: existing.schoolId,
+                name,
+                email,
+                phone,
+                roleTitle: designation,
+                department,
+                joiningDate,
+                status: isActive ? ('Active' as const) : ('On Leave' as const),
+                monthlySalary,
+                shiftStartTime: '08:00',
+                shiftEndTime: '14:00',
+                graceMinutes: 10,
+                leaveBalance: { casual: 10, sick: 10, annual: 14 },
+                assignedClasses: [],
+                pfEnabled,
+                pfRate,
+              },
+              ...prev.staffMembers,
+            ];
+
+        const syncedRecord: SchoolAssociateAdminRecord = {
+          ...updated,
+          staffId: resolvedStaffId,
+        };
+
+        const filteredAccounts = prev.authAccounts.filter(
+          (acc) => acc.id !== existing.id && acc.email.toLowerCase() !== existing.email.toLowerCase()
+        );
+        const syncedAccount: AuthAccount = {
+          id: syncedRecord.id,
+          name: syncedRecord.name,
+          email: syncedRecord.email,
+          password: syncedRecord.password,
+          role: 'SCHOOL_ASSOCIATE_ADMIN',
+          schoolId: syncedRecord.schoolId,
+          staffId: resolvedStaffId,
+          designation: syncedRecord.designation,
+          campusPermissions: syncedRecord.permissions,
+          isActive: syncedRecord.isActive,
+          demoLabel: `School Associate Admin · ${syncedRecord.name}`,
+          demoDescription: `${targetCampus?.name ?? 'Campus'} (${syncedRecord.permissions.length} module(s))`,
+          featuredOnLogin: syncedRecord.email === 'noman.siddiqui@alhuda.edu.pk',
+        };
+
+        const existingCampusRoles =
+          prev.staffRolesBySchool[existing.schoolId] ?? [...DEFAULT_STAFF_ROLES];
+        const nextCampusRoles = sortStaffRoleLabels([
+          ...PROTECTED_SYSTEM_STAFF_ROLES,
+          ...existingCampusRoles,
+          designation,
+        ]);
+
+        return {
+          ...prev,
+          schoolAssociateAdmins: prev.schoolAssociateAdmins.map((a) =>
+            a.id === id ? syncedRecord : a
+          ),
+          staffMembers: nextStaffMembers,
+          authAccounts: [...filteredAccounts, syncedAccount],
+          staffRolesBySchool: {
+            ...prev.staffRolesBySchool,
+            [existing.schoolId]: nextCampusRoles,
+          },
+          currentUser:
+            prev.currentUser && prev.currentUser.id === existing.id
+              ? {
+                  ...prev.currentUser,
+                  name: syncedRecord.name,
+                  email: syncedRecord.email,
+                  staffId: resolvedStaffId,
+                  designation: syncedRecord.designation,
+                  campusPermissions: syncedRecord.permissions,
+                  isActive: syncedRecord.isActive,
+                }
+              : prev.currentUser,
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Updated "${updated.name}"`,
+        description: `Synced HR profile (${formatPKR(monthlySalary)}/mo) & ${permissions.length} module(s).`,
+        variant: 'success',
+      });
+
+      return { ok: true, record: updated };
+    },
+    []
+  );
+
+  const toggleSchoolAssociateAdminStatus = useCallback(
+    (id: string): SchoolAssociateAdminActionResult => {
+      if (!isAdminRole(stateRef.current.activeRole)) {
+        return {
+          ok: false,
+          error: 'Only School Principals or Super Admins can change Associate Admin status.',
+        };
+      }
+
+      const existing = stateRef.current.schoolAssociateAdmins.find((a) => a.id === id);
+      if (!existing) {
+        return { ok: false, error: 'School Associate Admin record not found.' };
+      }
+
+      const nextActive = !existing.isActive;
+      const updated: SchoolAssociateAdminRecord = {
+        ...existing,
+        isActive: nextActive,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => {
+        if (!isAdminRole(prev.activeRole)) return prev;
+        return {
+          ...prev,
+          schoolAssociateAdmins: prev.schoolAssociateAdmins.map((a) =>
+            a.id === id ? updated : a
+          ),
+          authAccounts: prev.authAccounts.map((acc) =>
+            acc.id === existing.id || acc.email.toLowerCase() === existing.email.toLowerCase()
+              ? { ...acc, isActive: nextActive }
+              : acc
+          ),
+          staffMembers: prev.staffMembers.map((stf) =>
+            stf.id === existing.staffId
+              ? { ...stf, status: nextActive ? ('Active' as const) : ('On Leave' as const) }
+              : stf
+          ),
+          currentUser:
+            prev.currentUser && prev.currentUser.id === existing.id
+              ? { ...prev.currentUser, isActive: nextActive }
+              : prev.currentUser,
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: nextActive ? `Reactivated "${updated.name}"` : `Deactivated "${updated.name}"`,
+        description: nextActive
+          ? 'This Associate Admin can sign in and access their assigned campus modules again.'
+          : 'Login and dashboard access are blocked until reactivated.',
+        variant: nextActive ? 'success' : 'warning',
+      });
+
+      return { ok: true, record: updated };
+    },
+    []
+  );
+
+  const deleteSchoolAssociateAdmin = useCallback(
+    (id: string): SchoolAssociateAdminActionResult => {
+      if (!isAdminRole(stateRef.current.activeRole)) {
+        return {
+          ok: false,
+          error: 'Only School Principals or Super Admins can remove Campus Associate Admins.',
+        };
+      }
+
+      const existing = stateRef.current.schoolAssociateAdmins.find((a) => a.id === id);
+      if (!existing) {
+        return { ok: false, error: 'School Associate Admin record not found.' };
+      }
+
+      setState((prev) => {
+        if (!isAdminRole(prev.activeRole)) return prev;
+        return {
+          ...prev,
+          schoolAssociateAdmins: prev.schoolAssociateAdmins.filter((a) => a.id !== id),
+          authAccounts: prev.authAccounts.filter(
+            (acc) => acc.id !== existing.id && acc.email.toLowerCase() !== existing.email.toLowerCase()
+          ),
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: `Removed "${existing.name}"`,
+        description:
+          'Portal login removed. Their HR & payroll history remains preserved in the directory.',
+        variant: 'info',
+      });
+
+      return { ok: true, record: existing };
+    },
+    []
+  );
+
+  const addCashLedgerEntry = useCallback(
+    (input: CreateCashLedgerEntryInput): CashLedgerActionResult => {
+      const current = stateRef.current;
+      const allowed =
+        isAdminRole(current.activeRole) ||
+        (current.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+          canAccessCampusModule(current.currentUser, 'expenses'));
+      if (!allowed) {
+        return {
+          ok: false,
+          error: 'You do not have permission to record Daily Expenses or Cash-in-Hand entries.',
+        };
+      }
+
+      const description = String(input.description ?? '').trim();
+      if (!description) {
+        return { ok: false, error: 'Description is required.' };
+      }
+
+      const amountPkr = Math.round(Number(input.amountPkr));
+      if (!Number.isFinite(amountPkr) || amountPkr <= 0) {
+        return { ok: false, error: 'Amount must be greater than PKR 0.' };
+      }
+
+      const type: CashLedgerEntryType = input.type === 'CASH_IN' ? 'CASH_IN' : 'EXPENSE';
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date ?? '').trim())
+        ? String(input.date).trim()
+        : getKarachiTodayIsoDate();
+      const category =
+        String(input.category ?? '').trim() || (type === 'CASH_IN' ? 'Cash in Hand' : 'Misc');
+      const note = String(input.note ?? '').trim() || undefined;
+      const newEntry: CashLedgerEntry = {
+        id: `cl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        tenantId: current.activeSchoolId,
+        date,
+        type,
+        description,
+        category,
+        amountPkr,
+        note,
+        recordedByName: current.currentUser?.name || 'Campus Admin',
+        recordedByRole: current.activeRole,
+        createdAt: new Date().toISOString(),
+      };
+
+      setState((prev) => ({
+        ...prev,
+        cashLedgerEntries: [...prev.cashLedgerEntries, newEntry],
+      }));
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: type === 'CASH_IN' ? 'Cash in Hand Added' : 'Expense Recorded',
+        description: `${description} · ${formatPKR(amountPkr)} saved to campus ledger.`,
+        variant: 'success',
+      });
+
+      return { ok: true, entry: newEntry };
+    },
+    []
+  );
+
+  const updateCashLedgerEntry = useCallback(
+    (id: string, input: UpdateCashLedgerEntryInput): CashLedgerActionResult => {
+      const current = stateRef.current;
+      const allowed =
+        isAdminRole(current.activeRole) ||
+        (current.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+          canAccessCampusModule(current.currentUser, 'expenses'));
+      if (!allowed) {
+        return {
+          ok: false,
+          error: 'You do not have permission to edit Daily Expenses or Cash-in-Hand entries.',
+        };
+      }
+
+      const existing = current.cashLedgerEntries.find(
+        (e) => e.id === id && e.tenantId === current.activeSchoolId
+      );
+      if (!existing) {
+        return { ok: false, error: 'Ledger entry not found for the active campus.' };
+      }
+
+      const description = String(input.description ?? '').trim();
+      if (!description) {
+        return { ok: false, error: 'Description is required.' };
+      }
+
+      const amountPkr = Math.round(Number(input.amountPkr));
+      if (!Number.isFinite(amountPkr) || amountPkr <= 0) {
+        return { ok: false, error: 'Amount must be greater than PKR 0.' };
+      }
+
+      const type: CashLedgerEntryType = input.type === 'CASH_IN' ? 'CASH_IN' : 'EXPENSE';
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date ?? '').trim())
+        ? String(input.date).trim()
+        : existing.date;
+      const category =
+        String(input.category ?? '').trim() || (type === 'CASH_IN' ? 'Cash in Hand' : 'Misc');
+      const note = String(input.note ?? '').trim() || undefined;
+
+      const updated: CashLedgerEntry = {
+        ...existing,
+        date,
+        type,
+        description,
+        category,
+        amountPkr,
+        note,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => ({
+        ...prev,
+        cashLedgerEntries: prev.cashLedgerEntries.map((e) =>
+          e.id === id && e.tenantId === prev.activeSchoolId ? updated : e
+        ),
+      }));
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Ledger Entry Updated',
+        description: `${description} · ${formatPKR(amountPkr)} updated and balance recalculated.`,
+        variant: 'success',
+      });
+
+      return { ok: true, entry: updated };
+    },
+    []
+  );
+
+  const deleteCashLedgerEntry = useCallback((id: string): CashLedgerActionResult => {
+    const current = stateRef.current;
+    const allowed =
+      isAdminRole(current.activeRole) ||
+      (current.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+        canAccessCampusModule(current.currentUser, 'expenses'));
+    if (!allowed) {
+      return {
+        ok: false,
+        error: 'You do not have permission to delete Daily Expenses or Cash-in-Hand entries.',
+      };
+    }
+
+    const existing = current.cashLedgerEntries.find(
+      (e) => e.id === id && e.tenantId === current.activeSchoolId
+    );
+    if (!existing) {
+      return { ok: false, error: 'Ledger entry not found for the active campus.' };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      cashLedgerEntries: prev.cashLedgerEntries.filter(
+        (e) => !(e.id === id && e.tenantId === prev.activeSchoolId)
+      ),
+    }));
+
+    setToast({
+      id: `toast-${Date.now()}`,
+      title: 'Ledger Entry Deleted',
+      description: `Removed "${existing.description}" (${formatPKR(existing.amountPkr)}). Running balance recalculated.`,
+      variant: 'info',
+    });
+
+    return { ok: true, entry: existing };
+  }, []);
+
   /* ---------------- PHASE 3 MUTATIONS ---------------- */
 
   const addStaffMember = useCallback(
@@ -3859,7 +4780,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const normalizedSections =
         normalizedRoleTitle === 'Teacher' ? normalizeAssignedSections(input.assignedSections) : [];
 
-      const allowSalary = canViewFinancials(state.activeRole);
+      const allowSalary =
+        canViewFinancials(state.activeRole) ||
+        canAccessCampusModule(state.currentUser, 'payroll');
       const monthlySalary = allowSalary
         ? Number.isFinite(Number(input.monthlySalary)) && Number(input.monthlySalary) > 0
           ? Math.round(Number(input.monthlySalary))
@@ -3900,9 +4823,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         const emailTaken = prev.authAccounts.some(
           (acc) => acc.email.toLowerCase() === normalizedEmail
         );
-        // Hired Admin Staff ALWAYS receives STAFF_ADMIN (never SCHOOL_ADMIN Principal)
-        const portalRole: UserRole =
-          normalizedRoleTitle === 'Admin Staff' ? 'STAFF_ADMIN' : 'TEACHER';
+        const isAssociateTitle =
+          normalizedRoleTitle === 'Associate Admin' ||
+          normalizedRoleTitle.toLowerCase() === 'admin staff';
+        const portalRole: UserRole = isAssociateTitle ? 'SCHOOL_ASSOCIATE_ADMIN' : 'TEACHER';
 
         const nextAuthAccounts = emailTaken
           ? prev.authAccounts
@@ -3915,6 +4839,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
                 role: portalRole,
                 schoolId: input.schoolId,
                 staffId: newStaff.id,
+                ...(isAssociateTitle
+                  ? {
+                      designation: normalizedRoleTitle,
+                      campusPermissions: [...DEFAULT_SCHOOL_ASSOCIATE_MODULES],
+                      isActive: true,
+                    }
+                  : {}),
                 demoLabel: `${newStaff.name} (${newStaff.roleTitle})`,
                 demoDescription: `${targetCampus?.name ?? 'Campus'} · ${newStaff.department}`,
               },
@@ -3965,16 +4896,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return newStaff;
     },
-    [state.activeRole]
+    [state.activeRole, state.currentUser]
   );
 
   const updateStaffMember = useCallback(
     (staffId: string, input: UpdateStaffInput): boolean => {
-      if (!isAdminRole(state.activeRole)) {
+      if (!isAdminRole(state.activeRole) && !canAccessCampusModule(state.currentUser, 'hr')) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Admins',
-          description: 'Only Campus Admins and Super Admins can edit staff profiles.',
+          description: 'Only Campus Admins and permitted Associate Admins can edit staff profiles.',
           variant: 'warning',
         });
         return false;
@@ -3989,7 +4920,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const normalizedRoleTitle = normalizeStaffRoleName(input.roleTitle) || 'Teacher';
       if (!trimmedName || !trimmedDepartment) return false;
 
-      const allowSalary = canViewFinancials(state.activeRole);
+      const allowSalary =
+        canViewFinancials(state.activeRole) ||
+        canAccessCampusModule(state.currentUser, 'payroll');
       let resolvedSalary = target.monthlySalary;
       if (allowSalary && input.monthlySalary !== undefined) {
         const numericMonthlySalary = Math.round(Number(input.monthlySalary));
@@ -3997,8 +4930,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         resolvedSalary = numericMonthlySalary;
       }
 
+      const isExistingSchoolAssoc = state.schoolAssociateAdmins.some((a) => a.staffId === staffId);
       const syncedPortalRole: UserRole =
-        normalizedRoleTitle === 'Admin Staff' ? 'STAFF_ADMIN' : 'TEACHER';
+        isExistingSchoolAssoc ||
+        normalizedRoleTitle === 'Associate Admin' ||
+        normalizedRoleTitle.toLowerCase() === 'admin staff'
+          ? 'SCHOOL_ASSOCIATE_ADMIN'
+          : 'TEACHER';
 
       setState((prev) => {
         const existingCampusRoles =
@@ -4061,6 +4999,19 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
                 }
               : acc
           ),
+          schoolAssociateAdmins: prev.schoolAssociateAdmins.map((assoc) =>
+            assoc.staffId === staffId
+              ? {
+                  ...assoc,
+                  name: trimmedName,
+                  phone: trimmedPhone,
+                  designation: normalizedRoleTitle,
+                  department: trimmedDepartment,
+                  monthlySalary: allowSalary ? resolvedSalary : assoc.monthlySalary,
+                  updatedAt: new Date().toISOString(),
+                }
+              : assoc
+          ),
           currentUser:
             prev.currentUser &&
             (prev.currentUser.staffId === staffId ||
@@ -4083,7 +5034,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
       return true;
     },
-    [state.activeRole, state.staffMembers]
+    [state.activeRole, state.currentUser, state.staffMembers, state.schoolAssociateAdmins]
   );
 
   const updateStaffClassAssignments = useCallback(
@@ -4092,7 +5043,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       assignedClasses: string[],
       assignedSections?: string[]
     ): boolean => {
-      if (!isAdminRole(state.activeRole)) {
+      if (!isAdminRole(state.activeRole) && !canAccessCampusModule(state.currentUser, 'hr')) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Admins',
@@ -4218,7 +5169,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const allowFee = canViewFinancials(state.activeRole);
+      const allowFee =
+        canViewFinancials(state.activeRole) ||
+        canAccessCampusModule(state.currentUser, 'fees');
       const numericMonthlyFee = allowFee ? Math.round(Number(input.monthlyFee)) : 0;
       if (allowFee && (!Number.isFinite(numericMonthlyFee) || numericMonthlyFee <= 0)) {
         return {
@@ -4383,10 +5336,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       studentId: string,
       input: UpdateStudentDetailsInput
     ): { ok: boolean; error?: string; student?: StudentRecord } => {
-      if (!isAdminRole(state.activeRole)) {
+      if (!isAdminRole(state.activeRole) && !canAccessCampusModule(state.currentUser, 'students')) {
         return {
           ok: false,
-          error: 'Only Principal / School Admins and Super Admins can update student details.',
+          error: 'Only Principal / School Admins, Super Admins, and permitted Associate Admins can update student details.',
         };
       }
 
@@ -4439,7 +5392,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Please select a valid gender.' };
       }
 
-      const allowFee = canViewFinancials(state.activeRole);
+      const allowFee =
+        canViewFinancials(state.activeRole) ||
+        canAccessCampusModule(state.currentUser, 'fees');
       if (allowFee && input.monthlyFee !== undefined) {
         const numericFee = Math.round(Number(input.monthlyFee));
         if (!Number.isFinite(numericFee) || numericFee <= 0) {
@@ -4751,10 +5706,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const updateSchoolAttendanceGeofence = useCallback(
     (schoolId: string, config: AttendanceGeofenceConfig): { ok: boolean; error?: string } => {
-      if (!isAdminRole(state.activeRole)) {
+      if (!isAdminRole(state.activeRole) && !canAccessCampusModule(state.currentUser, 'attendance')) {
         return {
           ok: false,
-          error: 'Only School or Branch Admins can update campus GPS attendance settings.',
+          error: 'Only School/Branch Admins or permitted Associate Admins can update campus GPS attendance settings.',
         };
       }
 
@@ -4803,18 +5758,22 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       options?: { silentToast?: boolean }
     ): SaveStudentAttendanceResult => {
       // Strict role guard: Students cannot save student attendance (Admins & Teachers allowed)
-      if (!isAdminRole(state.activeRole) && state.activeRole !== 'TEACHER') {
+      if (
+        !isAdminRole(state.activeRole) &&
+        state.activeRole !== 'TEACHER' &&
+        !canAccessCampusModule(state.currentUser, 'attendance')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Attendance marking not permitted',
-          description: 'Only Admins and assigned Teachers can mark student attendance.',
+          description: 'Only Admins, permitted Associate Admins, and assigned Teachers can mark student attendance.',
           variant: 'warning',
         });
         return {
           ok: false,
           savedCount: 0,
           blockedCount: entries.length,
-          error: 'Only Admins and assigned Teachers can mark student attendance.',
+          error: 'Only Admins, permitted Associate Admins, and assigned Teachers can mark student attendance.',
         };
       }
 
@@ -5013,8 +5972,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       let blockedReason: string | null = null;
 
       setState((prev) => {
-        if (!isAdminRole(prev.activeRole)) {
-          blockedReason = 'Only Super Admins and School/Branch Admins can decide leave requests.';
+        if (!isAdminRole(prev.activeRole) && !canAccessCampusModule(prev.currentUser, 'leaves')) {
+          blockedReason = 'Only Super Admins, School Principals, and permitted Associate Admins can decide leave requests.';
           return prev;
         }
 
@@ -5295,10 +6254,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const createHomework = useCallback(
     (input: CreateHomeworkInput): CreateHomeworkResult => {
-      if (!isAdminRole(state.activeRole) && state.activeRole !== 'TEACHER') {
+      if (
+        !isAdminRole(state.activeRole) &&
+        state.activeRole !== 'TEACHER' &&
+        !canAccessCampusModule(state.currentUser, 'academics')
+      ) {
         return {
           ok: false,
-          error: 'Only Teachers and Admins can publish homework.',
+          error: 'Only Teachers, Admins, and permitted Associate Admins can publish homework.',
         };
       }
 
@@ -5328,6 +6291,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         staffMembers: state.staffMembers,
         currentUser: state.currentUser,
         campusClasses,
+        allowCampusAssociate: canAccessCampusModule(state.currentUser, 'academics'),
       });
 
       if (state.activeRole === 'TEACHER' && allowedClasses.length === 0) {
@@ -5928,7 +6892,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     (input: AddDriverInput): DriverRecord => {
       const transportType = normalizeDriverTransportType(input.transportType, input.vanType);
       const vanType = toLegacyVanType(transportType);
-      const allowSalary = canViewFinancials(state.activeRole);
+      const allowSalary =
+        canViewFinancials(state.activeRole) ||
+        canAccessCampusModule(state.currentUser, 'payroll');
       const monthlySalary =
         transportType === 'OUTSOURCED'
           ? 0
@@ -5978,7 +6944,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     (driverId: string, updates: UpdateDriverInput) => {
       let updatedName = '';
       let updatedPlate = '';
-      const allowSalary = canViewFinancials(state.activeRole);
+      const allowSalary =
+        canViewFinancials(state.activeRole) ||
+        canAccessCampusModule(state.currentUser, 'payroll');
 
       setState((prev) => ({
         ...prev,
@@ -6069,10 +7037,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const assignStudentToDriver = useCallback(
     (studentId: string, driverId: string | null): { ok: boolean; error?: string } => {
-      if (!isAdminRole(state.activeRole)) {
+      if (!isAdminRole(state.activeRole) && !canAccessCampusModule(state.currentUser, 'transport')) {
         return {
           ok: false,
-          error: 'Only Campus Administration can assign or remove student transport.',
+          error: 'Only Campus Administration or permitted Associate Admins can assign or remove student transport.',
         };
       }
 
@@ -6186,7 +7154,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const removeCustomSubject = useCallback(
     (subjectName: string): boolean => {
-      if (!isAdminRole(state.activeRole)) {
+      if (!isAdminRole(state.activeRole) && !canAccessCampusModule(state.currentUser, 'academics')) {
         return false;
       }
 
@@ -6233,10 +7201,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const addClassSection = useCallback(
     (className: string, sectionName: string): AddClassSectionResult => {
-      if (!canManageSections(state.activeRole)) {
+      if (!canManageSections(state.activeRole) && !canAccessCampusModule(state.currentUser, 'classes')) {
         return {
           ok: false,
-          error: 'Only Principals and Admin Staff can add new class sections.',
+          error: 'Only Principals and permitted Associate Admins can add new class sections.',
         };
       }
 
@@ -6299,10 +7267,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const addSectionToClasses = useCallback(
     (classNames: string[], sectionName: string): AddClassSectionResult => {
-      if (!canManageSections(state.activeRole)) {
+      if (!canManageSections(state.activeRole) && !canAccessCampusModule(state.currentUser, 'classes')) {
         return {
           ok: false,
-          error: 'Only Principals and Admin Staff can add new class sections.',
+          error: 'Only Principals and permitted Associate Admins can add new class sections.',
         };
       }
 
@@ -6374,10 +7342,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const removeClassSection = useCallback(
     (className: string, sectionName: string): RemoveClassSectionResult => {
-      if (!canManageSections(state.activeRole)) {
+      if (!canManageSections(state.activeRole) && !canAccessCampusModule(state.currentUser, 'classes')) {
         return {
           ok: false,
-          error: 'Only Principals and Admin Staff can manage class sections.',
+          error: 'Only Principals and permitted Associate Admins can manage class sections.',
         };
       }
 
@@ -6477,10 +7445,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const addStaffRole = useCallback(
     (roleName: string): AddStaffRoleResult => {
-      if (!canManageStaffRoles(state.activeRole)) {
+      if (!canManageStaffRoles(state.activeRole) && !canAccessCampusModule(state.currentUser, 'hr')) {
         return {
           ok: false,
-          error: 'Only Principals and Admin Staff can add new HR staff roles.',
+          error: 'Only Principals and permitted Associate Admins can add new HR staff roles.',
         };
       }
 
@@ -6552,10 +7520,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const removeStaffRole = useCallback(
     (roleName: string): RemoveStaffRoleResult => {
-      if (!canManageStaffRoles(state.activeRole)) {
+      if (!canManageStaffRoles(state.activeRole) && !canAccessCampusModule(state.currentUser, 'hr')) {
         return {
           ok: false,
-          error: 'Only Principals and Admin Staff can manage HR staff roles.',
+          error: 'Only Principals and permitted Associate Admins can manage HR staff roles.',
         };
       }
 
@@ -6631,12 +7599,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const createFeeSlip = useCallback(
     (input: CreateFeeSlipInput): FeeSlip | null => {
-      // Strict RBAC guard: Only SUPER_ADMIN & SCHOOL_ADMIN (Principal) can generate fee slips (blocks STAFF_ADMIN, STUDENT_PARENT & TEACHER)
-      if (!canViewFinancials(state.activeRole)) {
+      // Strict RBAC guard: Only SUPER_ADMIN, SCHOOL_ADMIN, or delegated Fee Vouchers Associate Admin can generate fee slips
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can generate fee vouchers.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can generate fee vouchers.',
           variant: 'warning',
         });
         return null;
@@ -6748,11 +7720,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   const updateFeeSlipStatus = useCallback(
     (slipId: string, updates: UpdateFeeSlipStatusInput) => {
       // Strict RBAC guard: Only SUPER_ADMIN & SCHOOL_ADMIN (Principal) can modify fee slip payment statuses
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can update fee vouchers.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can update fee vouchers.',
           variant: 'warning',
         });
         return;
@@ -6762,7 +7738,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       let netPayable = 0;
 
       setState((prev) => {
-        if (!canViewFinancials(prev.activeRole)) return prev;
+        if (
+          !canViewFinancials(prev.activeRole) &&
+          !hasAssociatePermission(prev.currentUser, 'fee_slips') &&
+          !canAccessCampusModule(prev.currentUser, 'fees')
+        ) return prev;
         const target = prev.feeSlips.find((s) => s.id === slipId);
         if (!target || target.schoolId !== prev.activeSchoolId) return prev;
 
@@ -6846,11 +7826,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const updateFeeSlipExtraCharges = useCallback(
     (slipId: string, extraCharges: FeeChargeItem[]) => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can edit fee voucher charges.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can edit fee voucher charges.',
           variant: 'warning',
         });
         return;
@@ -6861,7 +7845,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       let nextNet = 0;
 
       setState((prev) => {
-        if (!canViewFinancials(prev.activeRole)) return prev;
+        if (
+          !canViewFinancials(prev.activeRole) &&
+          !hasAssociatePermission(prev.currentUser, 'fee_slips') &&
+          !canAccessCampusModule(prev.currentUser, 'fees')
+        ) return prev;
         const target = prev.feeSlips.find((s) => s.id === slipId);
         if (!target || target.schoolId !== prev.activeSchoolId) return prev;
 
@@ -6911,11 +7899,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const updateFeeSlipLateFee = useCallback(
     (slipId: string, lateFeeAmount: number, isManualOverride = true) => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can edit voucher late fees.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can edit voucher late fees.',
           variant: 'warning',
         });
         return;
@@ -6926,7 +7918,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       let nextNet = 0;
 
       setState((prev) => {
-        if (!canViewFinancials(prev.activeRole)) return prev;
+        if (
+          !canViewFinancials(prev.activeRole) &&
+          !hasAssociatePermission(prev.currentUser, 'fee_slips') &&
+          !canAccessCampusModule(prev.currentUser, 'fees')
+        ) return prev;
         const target = prev.feeSlips.find((s) => s.id === slipId);
         if (!target || target.schoolId !== prev.activeSchoolId) return prev;
 
@@ -6982,11 +7978,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const bulkCreateFeeVouchers = useCallback(
     (input: BulkCreateFeeVouchersInput): BulkCreateFeeVouchersResult => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can bulk generate fee vouchers.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can bulk generate fee vouchers.',
           variant: 'warning',
         });
         return {
@@ -7213,11 +8213,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const updateBankAccountSettings = useCallback(
     (settings: BankAccountSettings): boolean => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can update bank IBAN settings.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can update bank IBAN settings.',
           variant: 'warning',
         });
         return false;
@@ -7256,7 +8260,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveBankIbanMode = useCallback(
     (mode: BankAccountActiveMode): boolean => {
-      if (!canViewFinancials(state.activeRole)) return false;
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) return false;
       const targetSchool =
         state.schools.find((s) => s.id === state.activeSchoolId) ?? state.schools[0];
       const current =
@@ -7291,11 +8299,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const updateLateFeePolicy = useCallback(
     (policy: LateFeePolicy): boolean => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'fee_slips') &&
+        !canAccessCampusModule(state.currentUser, 'fees')
+      ) {
         setToast({
           id: `toast-${Date.now()}`,
           title: 'Action restricted to Principal / Super Admin',
-          description: 'Only Super Admins and School Principals can update the late fee policy.',
+          description: 'Only Super Admins, Principals, and authorized Fee Vouchers associates can update the late fee policy.',
           variant: 'warning',
         });
         return false;
@@ -7332,10 +8344,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     (
       input: UpsertDriverPayslipInput
     ): { ok: boolean; error?: string; record?: DriverPayslipRecord } => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'payroll') &&
+        !canAccessCampusModule(state.currentUser, 'payroll')
+      ) {
         return {
           ok: false,
-          error: 'Driver payslips are restricted strictly to Principal & Super Admin.',
+          error: 'Driver payslips are restricted to Principal, Super Admin, and Payroll associates.',
         };
       }
 
@@ -7440,7 +8456,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       };
 
       setState((prev) => {
-        if (!canViewFinancials(prev.activeRole)) return prev;
+        if (
+          !canViewFinancials(prev.activeRole) &&
+          !hasAssociatePermission(prev.currentUser, 'payroll') &&
+          !canAccessCampusModule(prev.currentUser, 'payroll')
+        ) return prev;
         const found = prev.driverPayslips.some((p) => p.id === nextRecord.id);
         const nextOverrides =
           input.unpaidLeaveDeduction !== undefined
@@ -7492,10 +8512,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     (
       input: UpsertStaffPayslipInput
     ): { ok: boolean; error?: string; record?: StaffPayslipRecord } => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'payroll') &&
+        !canAccessCampusModule(state.currentUser, 'payroll')
+      ) {
         return {
           ok: false,
-          error: 'Payroll records are restricted strictly to Principal & Super Admin.',
+          error: 'Payroll records are restricted to Principal, Super Admin, and Payroll associates.',
         };
       }
 
@@ -7593,7 +8617,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       };
 
       setState((prev) => {
-        if (!canViewFinancials(prev.activeRole)) return prev;
+        if (
+          !canViewFinancials(prev.activeRole) &&
+          !hasAssociatePermission(prev.currentUser, 'payroll') &&
+          !canAccessCampusModule(prev.currentUser, 'payroll')
+        ) return prev;
         const found = prev.staffPayslips.some((p) => p.id === nextRecord.id);
         const nextOverrides =
           input.unpaidLeaveDeduction !== undefined
@@ -7643,7 +8671,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const getEmployeeLeaveDeduction = useCallback(
     (staffId: string, monthKey: string): number => {
-      if (!canViewFinancials(state.activeRole)) return 0;
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'payroll') &&
+        !canAccessCampusModule(state.currentUser, 'payroll')
+      ) return 0;
       const key = buildLeaveDeductionKey(state.activeSchoolId, monthKey, staffId);
       const val = state.leaveDeductionOverrides[key];
       return typeof val === 'number' && Number.isFinite(val) && val >= 0
@@ -7661,10 +8693,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       label?: string;
       silentToast?: boolean;
     }): { ok: boolean; error?: string; amount?: number } => {
-      if (!canViewFinancials(state.activeRole)) {
+      if (
+        !canViewFinancials(state.activeRole) &&
+        !hasAssociatePermission(state.currentUser, 'payroll') &&
+        !canAccessCampusModule(state.currentUser, 'payroll')
+      ) {
         return {
           ok: false,
-          error: 'Leave deductions can only be updated by Principal or Super Admin.',
+          error: 'Leave deductions can only be updated by Principal, Super Admin, or Payroll associates.',
         };
       }
 
@@ -7677,7 +8713,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const nowIso = new Date().toISOString();
 
       setState((prev) => {
-        if (!canViewFinancials(prev.activeRole)) return prev;
+        if (
+          !canViewFinancials(prev.activeRole) &&
+          !hasAssociatePermission(prev.currentUser, 'payroll') &&
+          !canAccessCampusModule(prev.currentUser, 'payroll')
+        ) return prev;
         return {
           ...prev,
           leaveDeductionOverrides: {
@@ -7903,11 +8943,18 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const canAccessFeeSlips =
     canViewFinancials(state.activeRole) ||
-    hasAssociatePermission(state.currentUser, 'fee_slips');
+    hasAssociatePermission(state.currentUser, 'fee_slips') ||
+    canAccessCampusModule(state.currentUser, 'fees');
 
   const canAccessPayroll =
     canViewFinancials(state.activeRole) ||
-    hasAssociatePermission(state.currentUser, 'payroll');
+    hasAssociatePermission(state.currentUser, 'payroll') ||
+    canAccessCampusModule(state.currentUser, 'payroll');
+
+  const canAccessExpenses =
+    isAdminRole(state.activeRole) ||
+    (state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+      canAccessCampusModule(state.currentUser, 'expenses'));
 
   const activeDriverPayslips = useMemo(
     () =>
@@ -7931,6 +8978,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         ? state.feeSlips.filter((slip) => slip.schoolId === activeSchool.id)
         : [],
     [canAccessFeeSlips, state.feeSlips, activeSchool.id]
+  );
+
+  const activeCashLedgerEntries = useMemo(
+    () =>
+      canAccessExpenses
+        ? state.cashLedgerEntries.filter((entry) => entry.tenantId === activeSchool.id)
+        : [],
+    [canAccessExpenses, state.cashLedgerEntries, activeSchool.id]
   );
 
   const scopedTenantPayments = useMemo<TenantPaymentRecord[]>(() => {
@@ -8102,12 +9157,37 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     });
   }, [currentStaffMember, state.activeRole, state.staffPayslips, activeSchool.id]);
 
+  const isSchoolAssociateDeactivated = useMemo(() => {
+    if (state.currentUser?.role !== 'SCHOOL_ASSOCIATE_ADMIN') return false;
+    if (state.currentUser.isActive === false) return true;
+    const match = state.schoolAssociateAdmins.find(
+      (a) =>
+        a.id === state.currentUser?.id ||
+        a.email.toLowerCase() === state.currentUser?.email.toLowerCase()
+    );
+    return match ? match.isActive === false : false;
+  }, [state.currentUser, state.schoolAssociateAdmins]);
+
+  const hasCampusPermission = useCallback(
+    (moduleKey: SchoolAssociateModuleKey): boolean => {
+      if (state.activeRole === 'SUPER_ADMIN' || state.activeRole === 'SCHOOL_ADMIN') {
+        return true;
+      }
+      if (state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+        if (isSchoolAssociateDeactivated) return false;
+        return canAccessCampusModule(state.currentUser, moduleKey);
+      }
+      return false;
+    },
+    [state.activeRole, state.currentUser, isSchoolAssociateDeactivated]
+  );
+
   const isDriverSession = useMemo<boolean>(() => {
     if (
       state.activeRole === 'SUPER_ADMIN' ||
       state.activeRole === 'ASSOCIATE_ADMIN' ||
       state.activeRole === 'SCHOOL_ADMIN' ||
-      state.activeRole === 'STAFF_ADMIN' ||
+      state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' ||
       state.activeRole === 'STUDENT_PARENT'
     ) {
       return false;
@@ -8392,10 +9472,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       teacher: currentStaffMember,
       parentStudentId: currentStudent?.id ?? null,
       parentRollNumber: activeChild?.rollNumber ?? null,
+      allowAllCampusDrivers:
+        canAccessCampusModule(state.currentUser, 'transport') ||
+        canAccessCampusModule(state.currentUser, 'payroll') ||
+        canAccessCampusModule(state.currentUser, 'students'),
     });
   }, [
     isDriverSession,
     state.activeRole,
+    state.currentUser,
     activeSchool.id,
     state.drivers,
     state.students,
@@ -8450,10 +9535,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         state.activeRole === 'SUPER_ADMIN' && state.currentUser?.role === 'SUPER_ADMIN'
           ? state.associateAdmins
           : [],
+      schoolAssociateAdmins: isAdminRole(state.activeRole)
+        ? state.schoolAssociateAdmins.filter((a) => a.schoolId === activeSchool.id)
+        : [],
       isSuperAdminSession,
       isDriverSession,
       isAssociateAccountDeactivated,
+      isSchoolAssociateDeactivated,
       hasPermission,
+      hasCampusPermission,
       isImpersonating,
       loginWithCredentials,
       logout,
@@ -8462,6 +9552,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       updateAssociateAdmin,
       toggleAssociateAdminStatus,
       deleteAssociateAdmin,
+      createSchoolAssociateAdmin,
+      updateSchoolAssociateAdmin,
+      toggleSchoolAssociateAdminStatus,
+      deleteSchoolAssociateAdmin,
+      addCashLedgerEntry,
+      updateCashLedgerEntry,
+      deleteCashLedgerEntry,
       // Core Multi-Tenant State
       schools: state.schools,
       plans: state.plans,
@@ -8511,6 +9608,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         : {},
       feeSlips: canAccessFeeSlips ? state.feeSlips : [],
       activeFeeSlips,
+      cashLedgerEntries: canAccessExpenses ? state.cashLedgerEntries : [],
+      activeCashLedgerEntries,
+      canAccessExpenses,
       activeBankSettings,
       activeLateFeePolicy,
       customSubjectsBySchool: state.customSubjectsBySchool,
@@ -8617,10 +9717,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       getUserDisplayRoleLabel,
       state.authAccounts,
       state.associateAdmins,
+      state.schoolAssociateAdmins,
       isSuperAdminSession,
       isDriverSession,
       isAssociateAccountDeactivated,
+      isSchoolAssociateDeactivated,
       hasPermission,
+      hasCampusPermission,
       isImpersonating,
       loginWithCredentials,
       logout,
@@ -8629,8 +9732,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       updateAssociateAdmin,
       toggleAssociateAdminStatus,
       deleteAssociateAdmin,
+      createSchoolAssociateAdmin,
+      updateSchoolAssociateAdmin,
+      toggleSchoolAssociateAdminStatus,
+      deleteSchoolAssociateAdmin,
+      addCashLedgerEntry,
+      updateCashLedgerEntry,
+      deleteCashLedgerEntry,
       canAccessFeeSlips,
       canAccessPayroll,
+      canAccessExpenses,
       state.schools,
       state.plans,
       activePlans,
@@ -8676,6 +9787,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       state.leaveDeductionOverrides,
       state.feeSlips,
       activeFeeSlips,
+      state.cashLedgerEntries,
+      activeCashLedgerEntries,
       activeBankSettings,
       activeLateFeePolicy,
       state.customSubjectsBySchool,

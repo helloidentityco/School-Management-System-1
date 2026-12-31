@@ -31,9 +31,10 @@ export function BulkVoucherPrintModal({
     activeBankSettings,
     activeLateFeePolicy,
     showToast,
+    hasCampusPermission,
   } = useTenant();
 
-  const canManage = canViewFinancials(activeRole);
+  const canManage = canViewFinancials(activeRole) || hasCampusPermission('fees');
   const activeIsMain = isMainSchool(activeSchool);
 
   useEffect(() => {
@@ -165,7 +166,7 @@ export function BulkVoucherPrintModal({
 
         {/* Scrollable Printable Batch Area */}
         <div className="overflow-y-auto p-4 sm:p-6">
-          <div id="bulk-vouchers-printable-area" className="space-y-6">
+          <div id="bulk-vouchers-printable-area" className="print-paper-surface space-y-6 rounded-xl p-2">
             {vouchers.map((slip) => (
               <div key={slip.id} className="bulk-voucher-page">
                 <div className="no-print mb-1.5 flex items-center justify-between text-[11px] font-semibold text-slate-500">

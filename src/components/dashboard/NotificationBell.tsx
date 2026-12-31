@@ -95,6 +95,7 @@ export function NotificationBell() {
         tenantPayments,
         leaveRequests,
         activeLeaveRequests,
+        currentUser,
         currentStaffMember,
         currentStudent,
       }),
@@ -105,6 +106,7 @@ export function NotificationBell() {
       tenantPayments,
       leaveRequests,
       activeLeaveRequests,
+      currentUser,
       currentStaffMember,
       currentStudent,
     ]
