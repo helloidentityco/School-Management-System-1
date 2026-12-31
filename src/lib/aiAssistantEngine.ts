@@ -1,6 +1,7 @@
 import {
   AuthUser,
   CalendarEvent,
+  CashLedgerEntry,
   ClassSectionsBySchool,
   ClassSectionsMap,
   DEFAULT_CLASS_SECTIONS,
@@ -13,6 +14,7 @@ import {
   HomeworkItem,
   LeaveRequest,
   LessonPlan,
+  SchoolAssociateModuleKey,
   StaffMember,
   StaffPayslipRecord,
   StaffRolesBySchool,
@@ -92,6 +94,8 @@ export interface AiAssistantContextSnapshot {
   staffPayslips?: StaffPayslipRecord[];
   driverPayslips?: DriverPayslipRecord[];
   feeSlips?: FeeSlip[];
+  cashLedgerEntries?: CashLedgerEntry[];
+  allowedCampusModules?: SchoolAssociateModuleKey[];
 }
 
 export interface AiAssistantResponse {
@@ -129,6 +133,7 @@ interface NormalizedSnapshot {
   staffPayslips: StaffPayslipRecord[];
   driverPayslips: DriverPayslipRecord[];
   feeSlips: FeeSlip[];
+  cashLedgerEntries: CashLedgerEntry[];
 }
 
 function scopeArrayBySchool<T extends { schoolId?: string }>(
@@ -278,6 +283,12 @@ function normalizeSnapshot(snapshot: AiAssistantContextSnapshot): NormalizedSnap
     staffPayslips,
     driverPayslips,
     feeSlips: scopeArrayBySchool<FeeSlip>(snapshot.feeSlips, schoolId),
+    cashLedgerEntries: Array.isArray(snapshot.cashLedgerEntries)
+      ? snapshot.cashLedgerEntries.filter(
+          (e): e is CashLedgerEntry =>
+            Boolean(e && typeof e === 'object' && (!schoolId || !e.tenantId || e.tenantId === schoolId))
+        )
+      : [],
   };
 }
 
@@ -364,7 +375,7 @@ function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));
 }
 
-function isFinancialQuery(q: string): boolean {
+export function isFinancialQuery(q: string): boolean {
   // Explicitly allow "paid leave" / "unpaid leave" / "leave balance" HR queries when no money terms are present
   const hasMoneyTerm = matchesAny(q, [
     /\bsalar(?:y|ies)\b/,
@@ -382,6 +393,8 @@ function isFinancialQuery(q: string): boolean {
     /\bvouchers?\b/,
     /\bchallans?\b/,
     /\bdues\b/,
+    /\bbaqaya\b/,
+    /\bqist\b/,
     /\bcollection(?:s)?\b/,
     /\bcollected\b/,
     /\brevenue\b/,
@@ -390,6 +403,7 @@ function isFinancialQuery(q: string): boolean {
     /\bkamai\b/,
     /\bpais(?:a|e|ay)\b/,
     /\brupees?\b/,
+    /\brupay\b/,
     /\bpkr\b/,
     /\bbudget\b/,
     /\bprofit\b/,
@@ -398,6 +412,12 @@ function isFinancialQuery(q: string): boolean {
     /\bdeductions?\b/,
     /\bfinancial(?:s)?\b/,
     /\bfinance\b/,
+    /\bexpenses?\b/,
+    /\bdaily\s*expenses?\b/,
+    /\bkharch(?:a|e|ay|oon)?\b/,
+    /\bpetty\s*cash\b/,
+    /\bcash\s*in\s*hand\b/,
+    /\bhard\s*cash\b/,
     /\baccount\s*balance\b/,
     /\bbalance\s*due\b/,
     /\bunpaid\b(?!\s+leaves?\b)/,
@@ -405,12 +425,153 @@ function isFinancialQuery(q: string): boolean {
 
   if (hasMoneyTerm) return true;
 
-  // Catch "how much ... earn / paid / charge / cost"
-  if (/\bhow\s+much\b.*\b(?:earn|earning|paid|cost|charge|owe|owing)\b/.test(q)) {
+  // Catch "how much ... earn / paid / charge / cost / spend"
+  if (/\bhow\s+much\b.*\b(?:earn|earning|paid|cost|charge|owe|owing|spend|spent)\b/.test(q)) {
     return true;
   }
 
   return false;
+}
+
+function detectRomanUrdu(q: string): boolean {
+  return matchesAny(q, [
+    /\b(?:assalam|assalamu|aoa|salam|salaam|walaikum)\b/,
+    /\b(?:mujh\s*s[ey]|mujhse|mujhe|aap|tum|hum|mera|meri|mere|apna|apni|hamara|hamari)\b/,
+    /\b(?:baat\s*kr|baat\s*kar|kr\s*skt[ey]|kar\s*sakt[ey]|btao|batao|bataiye|bataen)\b/,
+    /\b(?:kya|kyun|kaise|kaisi|kahan|kitn[aei]|kab|kon|kaun)\b/,
+    /\b(?:haal|theek|shukriya|meherbani|madad|ji\s*bilkul|haan|han|nahi|nai)\b/,
+    /\b(?:hai|hain|ho|hun|hoon|tha|thi|hoga|hogi|aaj|kal|bach[ae]|talba|ustad|amla)\b/,
+    /\b(?:hazri|haziri|chutti|kharch|kharcha|tankhwah|tankhwa|baqaya|wasooli|gaari|hisaab|hisab)\b/,
+  ]);
+}
+
+function extractFriendlyFirstName(fullName?: string | null): string {
+  const cleaned = (fullName || '').trim();
+  if (!cleaned) return '';
+  const parts = cleaned.split(/\s+/);
+  if (/^(dr|mr|mrs|ms|miss|prof|sir|madam)\.?$/i.test(parts[0]) && parts[1]) {
+    return `${parts[0]} ${parts[1]}`;
+  }
+  return parts[0];
+}
+
+function isExplicitOverviewRequest(q: string): boolean {
+  return matchesAny(q, [
+    /\boverview\b/,
+    /\bsummary\b/,
+    /\breport\b/,
+    /\bstatus\b/,
+    /\bstats\b/,
+    /\bdashboard\b/,
+    /\bkpi\b/,
+    /\baaj\s*ki\s*report\b/,
+    /\bschool\s*ka\s*haal\b/,
+  ]);
+}
+
+function isGreetingOrSmallTalk(q: string): boolean {
+  if (isExplicitOverviewRequest(q)) return false;
+  if (
+    matchesAny(q, [
+      /\b(?:attendance|hazri|haziri|absent|present|late|fee|fees|challan|voucher|dues|payroll|salary|tankhwah|expense|expenses|kharcha|petty\s*cash|cash\s*in\s*hand|transport|driver|van|gaari|leave|chutti|marks|homework|exam|lesson|staff|ustad|student|talba|bachay|calendar|event|draft|notice|letter|agenda|remarks)\b/,
+    ])
+  ) {
+    return false;
+  }
+
+  return matchesAny(q, [
+    /^(?:hi|hey|hello|heyy|hlo|yo|salam|salaam|aoa|assalam(?:\s*o\s*alaikum)?|assalamu\s*alaikum|good\s*(?:morning|afternoon|evening))[\s!?.]*$/,
+    /\b(?:salam|assalam|assalamu|aoa|salaam)\b/,
+    /\b(?:how\s+are\s+you|how\s+r\s+u|what'?s\s+up|kya\s+haal|kaise\s+ho|kaisi\s+ho|theek\s+ho)\b/,
+    /\b(?:mujh\s*s[ey]\s*baat|mujhse\s*baat|baat\s*kr|baat\s*kar|can\s+you\s+talk|talk\s+to\s+me|let'?s\s+chat|chat\s+with\s+me)\b/,
+    /\b(?:who\s+are\s+you|tum\s+kon\s+ho|aap\s+kon\s+ho|what\s+can\s+you\s+do|kya\s+kar\s+sakt[ey])\b/,
+    /\b(?:help|madad|thanks|thank\s+you|shukriya|jazakallah|ok|okay|nice|great|cool|good\s+job|bye|allah\s*hafiz)\b/,
+  ]);
+}
+
+function buildWarmConversationalReply(
+  q: string,
+  data: NormalizedSnapshot,
+  personName?: string | null
+): AiAssistantResponse {
+  const isUrdu = detectRomanUrdu(q);
+  const firstName = extractFriendlyFirstName(personName || data.activeUser?.name);
+  const isThanks = matchesAny(q, [/\bthanks\b/, /\bthank\s+you\b/, /\bshukriya\b/, /\bjazakallah\b/]);
+  const isBye = matchesAny(q, [/\bbye\b/, /\ballah\s*hafiz\b/, /\bgoodbye\b/]);
+  const isSalam = matchesAny(q, [/\b(?:salam|salaam|assalam|assalamu|aoa)\b/]);
+
+  if (data.activeRole === 'STUDENT_PARENT') {
+    const prompts = getSuggestedPromptsForRole('STUDENT_PARENT', false);
+    const greetName = firstName ? ` ${firstName}` : '';
+    if (isThanks) {
+      return {
+        replyText: isUrdu
+          ? `Khush amdeed${greetName}! Koi bhi attendance, homework, exam marks, ya school event ka sawal ho to bejhijhak poochhein.`
+          : `You're welcome${greetName}! Ask me anytime about your attendance, homework, published exam marks, or upcoming school events.`,
+        suggestedFollowUps: prompts,
+      };
+    }
+    if (isBye) {
+      return {
+        replyText: isUrdu
+          ? `Allah Hafiz${greetName}! Parhai mein mehnat jaari rakhein — jab bhi madad chahiye ho main hazir hoon.`
+          : `Take care${greetName}! Feel free to come back anytime for your academic updates.`,
+        suggestedFollowUps: prompts,
+      };
+    }
+    return {
+      replyText: isUrdu
+        ? `${isSalam ? 'Wa Alaikum Assalam' : 'Ji bilkul'}${greetName}! Main aapka **Identity Academic Guide** hoon. Aap mujh se apni **Attendance**, **Pending Homework**, **Published Exam Marks**, ya **Upcoming School Events** ke baare mein baat kar sakte hain. Bataiye aaj kya dekhna hai?`
+        : `${isSalam ? 'Wa Alaikum Assalam' : 'Hello'}${greetName}! I'm your **Identity Academic Guide**. I can happily help you check your **Attendance**, **Pending Homework**, **Published Exam Marks**, or **Upcoming School Events**. What would you like to check today?`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  const greetName = firstName ? ` ${firstName}` : '';
+  const prompts = getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(0, 4);
+
+  if (isThanks) {
+    return {
+      replyText: isUrdu
+        ? `Aapka bahut shukriya${greetName}! Aur koi campus update ya draft chahiye ho to zaroor bataiyega.`
+        : `You're very welcome${greetName}! Let me know anytime if you need another campus update or draft.`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  if (isBye) {
+    return {
+      replyText: isUrdu
+        ? `Allah Hafiz${greetName}! Aapka din acha guzre — jab bhi madad chahiye ho main yahan hoon.`
+        : `Goodbye${greetName}! Have a great day ahead, and I'm here whenever you need help.`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  if (data.activeRole === 'TEACHER') {
+    return {
+      replyText: isUrdu
+        ? `${isSalam ? 'Wa Alaikum Assalam' : 'Ji bilkul'}${greetName}! Main aapka **Identity Classroom Co-Pilot** hoon. Bataiye aaj main aapki kya madad kar sakta hoon — class attendance, homework/lesson plans, marks status, ya parents ke liye polite remarks draft karna ho?`
+        : `${isSalam ? 'Wa Alaikum Assalam' : 'Hello'}${greetName}! I'm your **Identity Classroom Co-Pilot**. How can I help you today? I can check your class attendance, homework or lesson plans, marks status, or draft parent remarks.`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  if (data.activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+    return {
+      replyText: isUrdu
+        ? `${isSalam ? 'Wa Alaikum Assalam' : 'Ji bilkul'}${greetName}! Main aapka **Identity AI Assistant** hoon (${data.schoolName}). Bataiye aaj main aapki kya madad kar sakta hoon — attendance, leaves, transport, classes, ya koi office reminder draft karna ho?`
+        : `${isSalam ? 'Wa Alaikum Assalam' : 'Hello'}${greetName}! I'm your **Identity AI Assistant** for ${data.schoolName}. How can I help you today with your authorized modules — like attendance, leaves, transport, or office drafts?`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  return {
+    replyText: isUrdu
+      ? `${isSalam ? 'Wa Alaikum Assalam' : 'Ji bilkul'}${greetName}! Main aapka **Identity AI Assistant** hoon. Aap mujh se Roman Urdu ya English mein aaraam se baat kar sakte hain — bataiye aaj kya madad karoon? (Maslan attendance, pending fees, payroll, cash-in-hand expenses, ya parent notice draft karna ho.)`
+      : `${isSalam ? 'Wa Alaikum Assalam' : 'Hello'}${greetName}! I'm your **Identity AI Assistant** for ${data.schoolName}. I'd be happy to chat and help — ask me about attendance, fees, payroll, daily expenses, transport, or any notice you'd like to draft.`,
+    suggestedFollowUps: prompts,
+  };
 }
 
 function isDraftIntent(q: string): boolean {
@@ -1262,6 +1423,11 @@ function handleTeacherQuery(
         }`
       : 'No classes assigned yet';
 
+  // Friendly greeting / small talk (NO unsolicited classroom overview dump)
+  if (isGreetingOrSmallTalk(q)) {
+    return buildWarmConversationalReply(q, data, teacherName);
+  }
+
   // Block unassigned class/section probing explicitly
   const requestedClasses = extractRequestedClassesFromQuery(q);
   const unassignedRequestedClass = requestedClasses.find(
@@ -1555,6 +1721,11 @@ function handleAdminOrStaffQuery(
   q: string,
   data: NormalizedSnapshot
 ): AiAssistantResponse {
+  // 0. Natural greeting / small talk (NO unsolicited Executive Summary dump!)
+  if (isGreetingOrSmallTalk(q)) {
+    return buildWarmConversationalReply(q, data, data.activeUser?.name);
+  }
+
   // 1. Drafting intents first (respecting financial permissions inside buildAdminDraftResponse)
   if (isDraftIntent(q)) {
     const draftRes = buildAdminDraftResponse(q, data);
@@ -1572,6 +1743,9 @@ function handleAdminOrStaffQuery(
       /\bvoucher\b/,
       /\bchallan\b/,
       /\bdues\b/,
+      /\bbaqaya\b/,
+      /\bqist\b/,
+      /\bhisab\b/,
       /\bcollection\b/,
       /\bcollected\b/,
       /\brevenue\b/,
@@ -1662,6 +1836,58 @@ function handleAdminOrStaffQuery(
       suggestedFollowUps: [
         'How much is pending fee dues?',
         'Show transport fleet & driver summary',
+        "Give me today's school overview",
+      ],
+    };
+  }
+
+  // 3b. Daily Expenses & Petty Cash (Cash-in-Hand) Summary (PKR)
+  if (
+    data.canFinancial &&
+    matchesAny(q, [
+      /\bexpenses?\b/,
+      /\bdaily\s*expenses?\b/,
+      /\bkharch(?:a|e|ay|oon)?\b/,
+      /\bpetty\s*cash\b/,
+      /\bcash\s*in\s*hand\b/,
+      /\bhard\s*cash\b/,
+      /\bcash\s*ledger\b/,
+    ])
+  ) {
+    let totalCashIn = 0;
+    let totalExpenses = 0;
+    for (const entry of data.cashLedgerEntries) {
+      if (entry.type === 'CASH_IN') {
+        totalCashIn += Math.max(0, Math.round(Number(entry.amountPkr) || 0));
+      } else {
+        totalExpenses += Math.max(0, Math.round(Number(entry.amountPkr) || 0));
+      }
+    }
+    const netBalance = totalCashIn - totalExpenses;
+    const recent = [...data.cashLedgerEntries]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 4)
+      .map(
+        (e) =>
+          `${formatIsoDateReadable(e.date)} · ${e.type === 'CASH_IN' ? 'Cash In' : 'Expense'}: ${e.description} (${formatPKR(e.amountPkr)})`
+      )
+      .join('\n  – ');
+
+    const lines = [
+      `**Daily Expenses & Petty Cash (Cash-in-Hand) — ${data.schoolName}**`,
+      `• Total Cash-in-Hand Added: **${formatPKR(totalCashIn)}**`,
+      `• Total Daily Expenses Logged: **${formatPKR(totalExpenses)}**`,
+      `• Available Cash-in-Hand Balance: **${formatPKR(netBalance)}** (${formatNumber(data.cashLedgerEntries.length)} ledger entries)`,
+    ];
+    if (recent) {
+      lines.push(`• Recent Entries:\n  – ${recent}`);
+    }
+
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        'How much is pending fee dues?',
+        'Summarize staff & School Van payroll',
         "Give me today's school overview",
       ],
     };
@@ -1835,7 +2061,7 @@ function handleAdminOrStaffQuery(
   }
 
   // 7. Staff & Custom HR Roles (Office Boy, Watchman, Clerk, etc.)
-  if (matchesAny(q, [/\bstaff\b/, /\bemployee/, /\bhr\b/, /\broles?\b/, /\bdesignation/, /\bteacher/, /\boffice\s*boy\b/, /\bwatchman\b/, /\bguard\b/, /\bclerk\b/, /\blibrarian\b/, /\baccountant\b/, /\bamla\b/])) {
+  if (matchesAny(q, [/\bstaff\b/, /\bemployee/, /\bhr\b/, /\broles?\b/, /\bdesignation/, /\bteacher/, /\bustad\b/, /\boffice\s*boy\b/, /\bwatchman\b/, /\bguard\b/, /\bclerk\b/, /\blibrarian\b/, /\baccountant\b/, /\bamla\b/])) {
     const roleCounts = new Map<string, number>();
     for (const r of data.staffRoles) {
       roleCounts.set(r, 0);
@@ -1886,7 +2112,7 @@ function handleAdminOrStaffQuery(
   }
 
   // 8. Students, Classes & Dynamic Sections
-  if (matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/])) {
+  if (matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/, /\btalba\b/])) {
     const sectionSummary = summarizeCampusSections(data.classSectionsMap, data.students);
     const byClass = new Map<string, number>();
     for (const stu of data.students) {
@@ -1946,9 +2172,16 @@ function handleAdminOrStaffQuery(
   if (data.canFinancial) {
     const payroll = summarizePayroll(data);
     const slipStats = summarizeFeeSlips(data.feeSlips);
+    const totalCashIn = data.cashLedgerEntries
+      .filter((e) => e.type === 'CASH_IN')
+      .reduce((sum, e) => sum + Math.max(0, Math.round(Number(e.amountPkr) || 0)), 0);
+    const totalExp = data.cashLedgerEntries
+      .filter((e) => e.type !== 'CASH_IN')
+      .reduce((sum, e) => sum + Math.max(0, Math.round(Number(e.amountPkr) || 0)), 0);
     lines.push(
       `• Monthly Payroll Roll (Staff + School Vans): **${formatPKR(payroll.totalMonthlyPayrollRoll)}**`,
-      `• Fee Vouchers (${formatNumber(slipStats.totalSlips)}): Collected **${formatPKR(slipStats.totalPaid)}** · Pending Dues **${formatPKR(slipStats.totalBalanceDue)}**`
+      `• Fee Vouchers (${formatNumber(slipStats.totalSlips)}): Collected **${formatPKR(slipStats.totalPaid)}** · Pending Dues **${formatPKR(slipStats.totalBalanceDue)}**`,
+      `• Daily Expenses Ledger: Cash-in-Hand Balance **${formatPKR(totalCashIn - totalExp)}** (In: ${formatPKR(totalCashIn)} · Out: ${formatPKR(totalExp)})`
     );
   }
 
@@ -1962,13 +2195,13 @@ function handleAdminOrStaffQuery(
  * STRICT STUDENT / PARENT ACADEMIC-ONLY HANDLER (HARD 4-MODULE ALLOWLIST)
  * ========================================================================== */
 
-const STUDENT_FEE_BLOCK_MESSAGE =
+export const STUDENT_FEE_BLOCK_MESSAGE =
   'Fee status and financial records are not available in the Student Portal AI Assistant. Please contact your school administration office for fee inquiries.';
 
-const STUDENT_NON_ACADEMIC_BLOCK_MESSAGE =
+export const STUDENT_NON_ACADEMIC_BLOCK_MESSAGE =
   'I can only assist with your own **Attendance**, **Homework**, **Published Exam Marks**, and **Academic Calendar / Events** inside the Student Portal. For staff, transport, leave, billing, or other school inquiries, please contact your school administration office.';
 
-function isStudentParentFinancialQuery(q: string): boolean {
+export function isStudentParentFinancialQuery(q: string): boolean {
   if (isFinancialQuery(q)) return true;
   return matchesAny(q, [
     /\bpayment\b/,
@@ -1988,15 +2221,17 @@ function isStudentParentFinancialQuery(q: string): boolean {
     /\bkitni\s*fee\b/,
     /\bfee\s*status\b/,
     /\baccount\b/,
+    /\bhisab\b/,
     /\bexpenses?\b/,
     /\bdaily\s*expenses?\b/,
+    /\bkharch(?:a|e|ay|oon)?\b/,
     /\bpetty\s*cash\b/,
     /\bcash\s*in\s*hand\b/,
     /\bhard\s*cash\b/,
   ]);
 }
 
-function isStudentParentBlockedTopicQuery(q: string): boolean {
+export function isStudentParentBlockedTopicQuery(q: string): boolean {
   return matchesAny(q, [
     /\bstaff\b/,
     /\bemployee\b/,
@@ -2324,8 +2559,11 @@ function handleStudentParentQuery(
   }
 
   // Default greeting / academic overview for STUDENT_PARENT (strictly 4 allowed modules only)
-  const isGreeting = matchesAny(q, [/\bhi\b/, /\bhello\b/, /\bsalam\b/, /\bassalam\b/, /\bhelp\b/, /\bsummary\b/, /\boverview\b/]);
-  if (!isGreeting) {
+  if (isGreetingOrSmallTalk(q)) {
+    return buildWarmConversationalReply(q, data, student.name);
+  }
+  const isOverview = isExplicitOverviewRequest(q);
+  if (!isOverview) {
     return {
       replyText: STUDENT_NON_ACADEMIC_BLOCK_MESSAGE,
       suggestedFollowUps: studentPrompts,
@@ -2355,6 +2593,49 @@ function handleStudentParentQuery(
 /* ============================================================================
  * MAIN ENTRY POINT
  * ========================================================================== */
+
+/**
+ * Deterministic Pre-LLM Policy Gate.
+ * Runs BEFORE any Gemini API call so blocked financial, admin, or peer-student queries
+ * never leave the browser or touch the LLM.
+ */
+export function checkPreLlmPolicyBlock(
+  query: string,
+  snapshot: AiAssistantContextSnapshot
+): AiAssistantResponse | null {
+  const data = normalizeSnapshot(snapshot);
+  const q = normalizeQuery(query);
+  if (!q) return null;
+
+  if (data.activeRole === 'STUDENT_PARENT') {
+    const studentPrompts = getSuggestedPromptsForRole('STUDENT_PARENT', false);
+    if (isStudentParentFinancialQuery(q)) {
+      return {
+        replyText: STUDENT_FEE_BLOCK_MESSAGE,
+        suggestedFollowUps: studentPrompts,
+      };
+    }
+    if (isStudentParentBlockedTopicQuery(q)) {
+      return {
+        replyText: STUDENT_NON_ACADEMIC_BLOCK_MESSAGE,
+        suggestedFollowUps: studentPrompts,
+      };
+    }
+    return null;
+  }
+
+  if (!data.canFinancial && isFinancialQuery(q)) {
+    return {
+      replyText:
+        data.activeRole === 'TEACHER'
+          ? 'Financial, salary, payroll, and student fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. As a classroom co-pilot, I can help with your assigned classes’ attendance, homework, lesson plans, marks status, or parent remarks.'
+          : 'Financial, salary, payroll, and fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. I cannot access or disclose any salary, payslip, fee revenue, or pending dues figures.',
+      suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, false).slice(0, 4),
+    };
+  }
+
+  return null;
+}
 
 export function generateEduCoreAiResponse(
   query: string,

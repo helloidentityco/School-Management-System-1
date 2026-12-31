@@ -4,18 +4,28 @@ import {
   Check,
   Copy,
   FileText,
+  RotateCcw,
   Send,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import {
   AiAssistantContextSnapshot,
-  generateEduCoreAiResponse,
   getSuggestedPromptsForRole,
 } from '../../lib/aiAssistantEngine';
-import { UserRole, canViewFinancials } from '../../lib/types';
+import {
+  AiResponseSource,
+  AssistantHistoryTurn,
+  askIdentityAssistant,
+  fetchGeminiStatus,
+} from '../../lib/geminiAssistantService';
+import {
+  SCHOOL_ASSOCIATE_MODULES,
+  SchoolAssociateModuleKey,
+  UserRole,
+  canViewFinancials,
+} from '../../lib/types';
 
 interface ChatMessage {
   id: string;
@@ -25,6 +35,8 @@ interface ChatMessage {
   copyableDraft?: string;
   draftTitle?: string;
   suggestedFollowUps?: string[];
+  source?: AiResponseSource;
+  fallbackReason?: 'missing_key' | 'offline_or_error';
 }
 
 function getRoleModeBadgeLabel(role: UserRole): string {
@@ -190,6 +202,7 @@ export function EduCoreAiAssistant() {
     activeDriverPayslips,
     activeStaffPayslips,
     activeFeeSlips,
+    activeCashLedgerEntries,
   } = useTenant();
 
   const isStudentParent = activeRole === 'STUDENT_PARENT';
@@ -221,18 +234,35 @@ export function EduCoreAiAssistant() {
   const [inputValue, setInputValue] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [engineStatus, setEngineStatus] = useState<'checking' | 'gemini' | 'local'>('checking');
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const thinkingTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const activeRequestIdRef = useRef(0);
+  const storageKeyRef = useRef(storageKey);
+
+  useEffect(() => {
+    storageKeyRef.current = storageKey;
+  }, [storageKey]);
+
+  // Check Gemini API availability from server route (never reads or exposes key in browser)
+  useEffect(() => {
+    if (isHiddenSession) return;
+    let cancelled = false;
+    fetchGeminiStatus().then((status) => {
+      if (!cancelled) {
+        setEngineStatus(status.configured ? 'gemini' : 'local');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isHiddenSession, isOpen]);
 
   // Reload isolated chat history whenever campus, role, or logged-in user changes
   useEffect(() => {
-    if (thinkingTimerRef.current !== null) {
-      window.clearTimeout(thinkingTimerRef.current);
-      thinkingTimerRef.current = null;
-    }
+    activeRequestIdRef.current += 1;
     setIsThinking(false);
     setInputValue('');
     setCopiedMessageId(null);
@@ -281,9 +311,7 @@ export function EduCoreAiAssistant() {
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
-      if (thinkingTimerRef.current !== null) {
-        window.clearTimeout(thinkingTimerRef.current);
-      }
+      activeRequestIdRef.current += 1;
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -348,10 +376,18 @@ export function EduCoreAiAssistant() {
         staffPayslips: [],
         driverPayslips: [],
         feeSlips: [],
+        cashLedgerEntries: [],
+        allowedCampusModules: [],
         payroll: [],
         payslips: [],
       };
     }
+
+    const allowedCampusModules: SchoolAssociateModuleKey[] = isCampusAssociate
+      ? SCHOOL_ASSOCIATE_MODULES.filter((mod) => hasCampusPermission(mod.key)).map(
+          (mod) => mod.key
+        )
+      : SCHOOL_ASSOCIATE_MODULES.map((mod) => mod.key);
 
     const allowStudents = !isCampusAssociate || hasCampusPermission('students');
     const allowHr = !isCampusAssociate || hasCampusPermission('hr');
@@ -392,6 +428,8 @@ export function EduCoreAiAssistant() {
       staffPayslips: canFinancial ? activeStaffPayslips : [],
       driverPayslips: canFinancial ? activeDriverPayslips : [],
       feeSlips: canFinancial ? activeFeeSlips : [],
+      cashLedgerEntries: canFinancial ? activeCashLedgerEntries : [],
+      allowedCampusModules,
     };
   }, [
     isStudentParent,
@@ -424,6 +462,7 @@ export function EduCoreAiAssistant() {
     activeStaffPayslips,
     activeDriverPayslips,
     activeFeeSlips,
+    activeCashLedgerEntries,
   ]);
 
   const suggestedPrompts = useMemo(
@@ -443,25 +482,29 @@ export function EduCoreAiAssistant() {
         timestamp: new Date().toISOString(),
       };
 
+      const historyAtSend: AssistantHistoryTurn[] = messages.slice(-10).map((m) => ({
+        role: m.sender,
+        text: m.text,
+      }));
       const snapshotAtSend = snapshot;
       const keyAtSend = storageKey;
+      const requestId = activeRequestIdRef.current + 1;
+      activeRequestIdRef.current = requestId;
 
       setMessages((prev) => [...prev, userMessage]);
       setInputValue('');
       setIsThinking(true);
 
-      if (thinkingTimerRef.current !== null) {
-        window.clearTimeout(thinkingTimerRef.current);
-      }
-
-      thinkingTimerRef.current = window.setTimeout(() => {
-        thinkingTimerRef.current = null;
-        // Abort safely if campus/role/user changed mid-response
-        if (keyAtSend !== storageKey) {
-          setIsThinking(false);
+      void askIdentityAssistant(trimmed, snapshotAtSend, historyAtSend).then((aiResult) => {
+        // Abort safely if campus/role/user changed or user started a New Chat mid-response
+        if (requestId !== activeRequestIdRef.current || keyAtSend !== storageKeyRef.current) {
           return;
         }
-        const aiResult = generateEduCoreAiResponse(trimmed, snapshotAtSend);
+        if (aiResult.source === 'gemini') {
+          setEngineStatus('gemini');
+        } else if (aiResult.source === 'local-fallback') {
+          setEngineStatus('local');
+        }
         const assistantMessage: ChatMessage = {
           id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           sender: 'assistant',
@@ -470,12 +513,14 @@ export function EduCoreAiAssistant() {
           copyableDraft: aiResult.copyableDraft,
           draftTitle: aiResult.draftTitle,
           suggestedFollowUps: aiResult.suggestedFollowUps,
+          source: aiResult.source,
+          fallbackReason: aiResult.fallbackReason,
         };
         setMessages((prev) => [...prev, assistantMessage]);
         setIsThinking(false);
-      }, 180);
+      });
     },
-    [isThinking, isHiddenSession, snapshot, storageKey]
+    [isThinking, isHiddenSession, messages, snapshot, storageKey]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -484,10 +529,7 @@ export function EduCoreAiAssistant() {
   };
 
   const handleClearChat = () => {
-    if (thinkingTimerRef.current !== null) {
-      window.clearTimeout(thinkingTimerRef.current);
-      thinkingTimerRef.current = null;
-    }
+    activeRequestIdRef.current += 1;
     setIsThinking(false);
     setMessages([]);
     setCopiedMessageId(null);
@@ -582,6 +624,24 @@ export function EduCoreAiAssistant() {
                       ? `${currentStudent.name} (${currentStudent.className})`
                       : activeDisplayRoleLabel}
                   </p>
+                  <div className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/95">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        engineStatus === 'gemini'
+                          ? 'bg-[#B4F73E]'
+                          : engineStatus === 'checking'
+                          ? 'animate-pulse bg-sky-300'
+                          : 'bg-amber-300'
+                      }`}
+                    />
+                    <span>
+                      {engineStatus === 'gemini'
+                        ? 'Gemini AI Connected'
+                        : engineStatus === 'checking'
+                        ? 'Connecting...'
+                        : 'Local Campus Engine'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -590,12 +650,12 @@ export function EduCoreAiAssistant() {
                   type="button"
                   onClick={handleClearChat}
                   disabled={messages.length === 0 && !isThinking}
-                  title="Clear Chat"
-                  aria-label="Clear Chat"
-                  className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F]"
+                  title="New Chat"
+                  aria-label="New Chat"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B8F00F] whitespace-nowrap"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Clear</span>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">New Chat</span>
                 </button>
                 <button
                   type="button"
@@ -685,9 +745,16 @@ export function EduCoreAiAssistant() {
                         )}
                       </div>
 
-                      <span className="mt-1 px-1 text-[10px] text-slate-400 tabular-nums dark:text-[#6F82A8]">
-                        {isUser ? 'You' : 'Identity AI'}
-                        {msg.timestamp ? ` · ${formatMessageTime(msg.timestamp)}` : ''}
+                      <span className="mt-1 inline-flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-slate-400 tabular-nums dark:text-[#6F82A8]">
+                        <span>
+                          {isUser ? 'You' : 'Identity AI'}
+                          {msg.timestamp ? ` · ${formatMessageTime(msg.timestamp)}` : ''}
+                        </span>
+                        {!isUser && msg.source === 'local-fallback' && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                            Offline / Local Campus Mode
+                          </span>
+                        )}
                       </span>
 
                       {/* Suggested Follow-Ups under Latest Assistant Message */}
@@ -725,6 +792,8 @@ export function EduCoreAiAssistant() {
                     <span>
                       {isStudentParent
                         ? 'Checking your academic records...'
+                        : engineStatus === 'gemini'
+                        ? 'Thinking with Gemini AI...'
                         : 'Checking live campus data...'}
                     </span>
                   </div>
