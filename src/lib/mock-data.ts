@@ -19,6 +19,7 @@ import {
   StaffMember,
   StudentAttendanceRecord,
   StudentRecord,
+  SupportTicket,
   TeacherClassSlot,
   TenantPaymentRecord,
   offsetIsoDate,
@@ -2809,7 +2810,69 @@ export const INITIAL_FEE_SLIPS: FeeSlip[] = [
   },
 ];
 
-
-
-
-
+export const INITIAL_SUPPORT_TICKETS: SupportTicket[] = [
+  {
+    id: 'sup-101',
+    ticketCode: 'SUP-1001',
+    schoolId: 'sch-al-huda-main',
+    schoolName: 'Al-Huda International School',
+    campusName: 'Al-Huda International School',
+    submittedById: 'usr-principal-alhuda',
+    submittedByName: 'Dr. Ayesha Siddiqui',
+    submittedByEmail: 'admin@alhuda.edu.pk',
+    category: 'Data & Setup Help',
+    priority: 'Normal',
+    subject: 'Custom 3-copy A4 fee voucher logo placement',
+    description:
+      'Assalam-o-Alaikum team, could you verify our school header alignment on the 3-copy A4 Fee Voucher print sheet? We want our dual bank account numbers and due-date grace period clearly visible on Bank, School, and Parent copies.',
+    status: 'Resolved',
+    createdAt: 'Dec 18, 2026, 10:15 AM',
+    updatedAt: 'Dec 19, 2026, 02:40 PM',
+    replies: [
+      {
+        id: 'rep-101-1',
+        authorRole: 'SUPER_ADMIN',
+        authorName: 'Salman Farooq',
+        message:
+          'Walaikum Assalam Dr. Ayesha! We verified your 3-copy A4 print layout and aligned the dual IBAN failover block plus the 1st–10th grace period note across all three copies. Please test a print preview from Fee Vouchers and let us know if you need any further adjustment.',
+        createdAt: 'Dec 18, 2026, 04:20 PM',
+      },
+      {
+        id: 'rep-101-2',
+        authorRole: 'SCHOOL_ADMIN',
+        authorName: 'Dr. Ayesha Siddiqui',
+        message:
+          'Checked the A4 print preview — looks crisp and clean on white paper. Thank you for the quick support!',
+        createdAt: 'Dec 19, 2026, 02:40 PM',
+      },
+    ],
+  },
+  {
+    id: 'sup-102',
+    ticketCode: 'SUP-1002',
+    schoolId: 'sch-al-huda-main',
+    schoolName: 'Al-Huda International School',
+    campusName: 'Al-Huda International School',
+    submittedById: 'usr-principal-alhuda',
+    submittedByName: 'Dr. Ayesha Siddiqui',
+    submittedByEmail: 'admin@alhuda.edu.pk',
+    category: 'New Feature / Customization',
+    priority: 'Urgent',
+    subject: 'Custom daily absent alert summary for WhatsApp broadcast',
+    description:
+      'We would like a one-click daily absent student summary grouped by class and section so our morning coordinator can notify parents promptly on WhatsApp around 09:30 AM PKT. Can your team scope this customization for our Main Campus and branches?',
+    status: 'In Progress',
+    createdAt: 'Dec 28, 2026, 09:45 AM',
+    updatedAt: 'Dec 29, 2026, 11:30 AM',
+    replies: [
+      {
+        id: 'rep-102-1',
+        authorRole: 'SUPER_ADMIN',
+        authorName: 'Salman Farooq',
+        message:
+          'Received Dr. Ayesha — our product team is scoping a class-wise copyable WhatsApp absent notice template tied to Student Attendance. We will share a preview build with Al-Huda International School shortly.',
+        createdAt: 'Dec 29, 2026, 11:30 AM',
+      },
+    ],
+  },
+];

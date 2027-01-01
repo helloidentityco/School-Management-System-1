@@ -17,6 +17,7 @@ import {
   INITIAL_STAFF_MEMBERS,
   INITIAL_STUDENTS,
   INITIAL_STUDENT_ATTENDANCE,
+  INITIAL_SUPPORT_TICKETS,
   INITIAL_TENANT_PAYMENTS,
 } from '../lib/mock-data';
 import {
@@ -213,6 +214,16 @@ import {
   sortStaffRoleLabels,
   suggestNextFeeSlipNumber,
   suggestStudentLoginId,
+  CreateSupportTicketInput,
+  SupportTicket,
+  SupportTicketActionResult,
+  SupportTicketReply,
+  SupportTicketStatus,
+  formatSupportTimestampPKT,
+  isValidSupportTicketCategory,
+  isValidSupportTicketPriority,
+  isValidSupportTicketStatus,
+  suggestNextSupportTicketCode,
   toLegacyVanType,
 } from '../lib/types';
 import { MAX_HOMEWORK_PDF_BYTES, isValidPdfDataUrl } from '../lib/pdf-utils';
@@ -304,6 +315,8 @@ interface PersistedTenantState {
   cashLedgerCategoriesBySchool: CashLedgerCategoriesBySchool;
   // Student Homework PDF Submissions keyed by `${homeworkId}_${studentId}`
   studentSubmissions: StudentSubmissionsMap;
+  // Direct Support & Custom Requests (strictly SCHOOL_ADMIN & SUPER_ADMIN)
+  supportTickets: SupportTicket[];
 }
 
 interface RegisterOptions {
@@ -662,6 +675,14 @@ interface TenantContextValue {
   // Campus-Scoped Dynamic HR Staff Roles Actions (SUPER_ADMIN / SCHOOL_ADMIN / STAFF_ADMIN)
   addStaffRole: (roleName: string) => AddStaffRoleResult;
   removeStaffRole: (roleName: string) => RemoveStaffRoleResult;
+  // Direct Support & Custom Requests Actions (strictly SCHOOL_ADMIN & SUPER_ADMIN)
+  supportTickets: SupportTicket[];
+  createSupportTicket: (input: CreateSupportTicketInput) => SupportTicketActionResult;
+  replyToSupportTicket: (ticketId: string, message: string) => SupportTicketActionResult;
+  updateSupportTicketStatus: (
+    ticketId: string,
+    status: SupportTicketStatus
+  ) => SupportTicketActionResult;
   dismissToast: () => void;
   showToast: (toast: Omit<ToastMessage, 'id'>) => void;
   resetDemoData: () => void;
@@ -978,6 +999,7 @@ const DEFAULT_STATE: PersistedTenantState = {
   cashLedgerEntries: INITIAL_CASH_LEDGER_ENTRIES,
   cashLedgerCategoriesBySchool: {},
   studentSubmissions: {},
+  supportTickets: INITIAL_SUPPORT_TICKETS,
 };
 
 function syncExpiredStatuses(schools: School[]): School[] {
@@ -2265,6 +2287,86 @@ function loadInitialState(): PersistedTenantState {
       cashLedgerEntries,
       cashLedgerCategoriesBySchool,
       studentSubmissions,
+      supportTickets: Array.isArray(parsed.supportTickets)
+        ? parsed.supportTickets
+            .filter(
+              (item): item is SupportTicket =>
+                Boolean(
+                  item &&
+                    typeof item === 'object' &&
+                    typeof (item as SupportTicket).id === 'string' &&
+                    typeof (item as SupportTicket).schoolId === 'string' &&
+                    typeof (item as SupportTicket).subject === 'string'
+                )
+            )
+            .map((raw): SupportTicket => {
+              const replies: SupportTicketReply[] = Array.isArray(raw.replies)
+                ? raw.replies
+                    .filter(
+                      (r): r is SupportTicketReply =>
+                        Boolean(
+                          r &&
+                            typeof r === 'object' &&
+                            typeof r.id === 'string' &&
+                            typeof r.message === 'string' &&
+                            (r.authorRole === 'SCHOOL_ADMIN' || r.authorRole === 'SUPER_ADMIN')
+                        )
+                    )
+                    .map((r) => ({
+                      id: r.id,
+                      authorRole: r.authorRole,
+                      authorName: typeof r.authorName === 'string' ? r.authorName : 'Support Team',
+                      message: r.message,
+                      createdAt:
+                        typeof r.createdAt === 'string' && r.createdAt.trim()
+                          ? r.createdAt
+                          : formatSupportTimestampPKT(),
+                    }))
+                : [];
+              return {
+                id: raw.id,
+                ticketCode:
+                  typeof raw.ticketCode === 'string' && raw.ticketCode.trim()
+                    ? raw.ticketCode
+                    : 'SUP-1000',
+                schoolId: raw.schoolId,
+                schoolName:
+                  typeof raw.schoolName === 'string' && raw.schoolName.trim()
+                    ? raw.schoolName
+                    : 'Campus',
+                campusName:
+                  typeof raw.campusName === 'string' && raw.campusName.trim()
+                    ? raw.campusName
+                    : typeof raw.schoolName === 'string'
+                    ? raw.schoolName
+                    : 'Campus',
+                submittedById:
+                  typeof raw.submittedById === 'string' ? raw.submittedById : 'principal',
+                submittedByName:
+                  typeof raw.submittedByName === 'string' && raw.submittedByName.trim()
+                    ? raw.submittedByName
+                    : 'Principal',
+                submittedByEmail:
+                  typeof raw.submittedByEmail === 'string' ? raw.submittedByEmail : '',
+                category: isValidSupportTicketCategory(raw.category)
+                  ? raw.category
+                  : 'General Inquiry',
+                priority: isValidSupportTicketPriority(raw.priority) ? raw.priority : 'Normal',
+                subject: raw.subject,
+                description: typeof raw.description === 'string' ? raw.description : '',
+                status: isValidSupportTicketStatus(raw.status) ? raw.status : 'Open',
+                createdAt:
+                  typeof raw.createdAt === 'string' && raw.createdAt.trim()
+                    ? raw.createdAt
+                    : formatSupportTimestampPKT(),
+                updatedAt:
+                  typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+                    ? raw.updatedAt
+                    : formatSupportTimestampPKT(),
+                replies,
+              };
+            })
+        : INITIAL_SUPPORT_TICKETS,
     };
   } catch {
     return DEFAULT_STATE;
@@ -9838,6 +9940,185 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     });
   }, [state.currentUser, state.activeRole, currentStaffMember]);
 
+  const canAccessSupportDesk =
+    state.activeRole === 'SUPER_ADMIN' || state.activeRole === 'SCHOOL_ADMIN';
+
+  const scopedSupportTickets = useMemo<SupportTicket[]>(() => {
+    if (!canAccessSupportDesk) return [];
+    if (state.activeRole === 'SUPER_ADMIN') {
+      return state.supportTickets;
+    }
+    const allowedSchoolIds = new Set<string>([activeSchool.id]);
+    if (!activeSchool.parentSchoolId) {
+      for (const s of state.schools) {
+        if (s.parentSchoolId === activeSchool.id) {
+          allowedSchoolIds.add(s.id);
+        }
+      }
+    }
+    return state.supportTickets.filter((t) => allowedSchoolIds.has(t.schoolId));
+  }, [
+    canAccessSupportDesk,
+    state.activeRole,
+    state.supportTickets,
+    state.schools,
+    activeSchool.id,
+    activeSchool.parentSchoolId,
+  ]);
+
+  const createSupportTicket = useCallback(
+    (input: CreateSupportTicketInput): SupportTicketActionResult => {
+      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
+        return { ok: false, error: 'Only Principals and Super Admin can submit support requests.' };
+      }
+      const subject = input.subject.trim();
+      const description = input.description.trim();
+      if (!subject || !description) {
+        return { ok: false, error: 'Subject and request details are required.' };
+      }
+      const category = isValidSupportTicketCategory(input.category)
+        ? input.category
+        : 'General Inquiry';
+      const priority = isValidSupportTicketPriority(input.priority) ? input.priority : 'Normal';
+      const timestamp = formatSupportTimestampPKT(new Date());
+      const rootSchool = activeSchool.parentSchoolId
+        ? state.schools.find((s) => s.id === activeSchool.parentSchoolId) ?? activeSchool
+        : activeSchool;
+      const ticketCode = suggestNextSupportTicketCode(stateRef.current.supportTickets);
+      const newTicket: SupportTicket = {
+        id: `sup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ticketCode,
+        schoolId: activeSchool.id,
+        schoolName: rootSchool.name,
+        campusName: activeSchool.name,
+        submittedById: state.currentUser?.id ?? 'principal',
+        submittedByName: state.currentUser?.name ?? activeSchool.adminName ?? 'Principal',
+        submittedByEmail: state.currentUser?.email ?? activeSchool.adminEmail ?? '',
+        category,
+        priority,
+        subject,
+        description,
+        status: 'Open',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        replies: [],
+      };
+      setState((prev) => ({
+        ...prev,
+        supportTickets: [newTicket, ...prev.supportTickets],
+      }));
+      showToast({
+        title: `Request ${ticketCode} submitted`,
+        description: `Your ${category.toLowerCase()} request has been sent to the Identity Support Desk.`,
+        variant: 'success',
+      });
+      return { ok: true, ticket: newTicket };
+    },
+    [state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
+  );
+
+  const replyToSupportTicket = useCallback(
+    (ticketId: string, rawMessage: string): SupportTicketActionResult => {
+      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
+        return { ok: false, error: 'Unauthorized to reply to support requests.' };
+      }
+      const message = rawMessage.trim();
+      if (!message) {
+        return { ok: false, error: 'Reply message cannot be empty.' };
+      }
+      const target = stateRef.current.supportTickets.find((t) => t.id === ticketId);
+      if (!target) {
+        return { ok: false, error: 'Support ticket not found.' };
+      }
+      if (state.activeRole === 'SCHOOL_ADMIN') {
+        const isOwn =
+          target.schoolId === activeSchool.id ||
+          (!activeSchool.parentSchoolId &&
+            state.schools.some(
+              (s) => s.id === target.schoolId && s.parentSchoolId === activeSchool.id
+            ));
+        if (!isOwn) {
+          return { ok: false, error: 'You can only reply to your own school’s requests.' };
+        }
+      }
+      const timestamp = formatSupportTimestampPKT(new Date());
+      const reply: SupportTicketReply = {
+        id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        authorRole: state.activeRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN',
+        authorName:
+          state.currentUser?.name ||
+          (state.activeRole === 'SUPER_ADMIN' ? 'Identity Support Team' : 'Principal'),
+        message,
+        createdAt: timestamp,
+      };
+      const updatedTicket: SupportTicket = {
+        ...target,
+        updatedAt: timestamp,
+        replies: [...target.replies, reply],
+      };
+      setState((prev) => ({
+        ...prev,
+        supportTickets: prev.supportTickets.map((t) =>
+          t.id === ticketId ? updatedTicket : t
+        ),
+      }));
+      showToast({
+        title: `Reply added to ${target.ticketCode}`,
+        description: 'The conversation thread has been updated.',
+        variant: 'success',
+      });
+      return { ok: true, ticket: updatedTicket };
+    },
+    [state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
+  );
+
+  const updateSupportTicketStatus = useCallback(
+    (ticketId: string, nextStatus: SupportTicketStatus): SupportTicketActionResult => {
+      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
+        return { ok: false, error: 'Unauthorized to update support ticket status.' };
+      }
+      if (!isValidSupportTicketStatus(nextStatus)) {
+        return { ok: false, error: 'Invalid ticket status.' };
+      }
+      const target = stateRef.current.supportTickets.find((t) => t.id === ticketId);
+      if (!target) {
+        return { ok: false, error: 'Support ticket not found.' };
+      }
+      if (state.activeRole === 'SCHOOL_ADMIN') {
+        const isOwn =
+          target.schoolId === activeSchool.id ||
+          (!activeSchool.parentSchoolId &&
+            state.schools.some(
+              (s) => s.id === target.schoolId && s.parentSchoolId === activeSchool.id
+            ));
+        if (!isOwn) {
+          return { ok: false, error: 'You can only update your own school’s requests.' };
+        }
+        if (nextStatus !== 'Resolved') {
+          return { ok: false, error: 'Principals may mark their tickets as Resolved.' };
+        }
+      }
+      const updatedTicket: SupportTicket = {
+        ...target,
+        status: nextStatus,
+        updatedAt: formatSupportTimestampPKT(new Date()),
+      };
+      setState((prev) => ({
+        ...prev,
+        supportTickets: prev.supportTickets.map((t) =>
+          t.id === ticketId ? updatedTicket : t
+        ),
+      }));
+      showToast({
+        title: `${target.ticketCode} marked ${nextStatus}`,
+        description: 'Ticket status has been saved.',
+        variant: 'info',
+      });
+      return { ok: true, ticket: updatedTicket };
+    },
+    [state.activeRole, state.schools, activeSchool, showToast]
+  );
+
   const value = useMemo<TenantContextValue>(
     () => ({
       currentUser: state.currentUser,
@@ -9944,6 +10225,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       campusStaffRoles,
       studentSubmissions: state.studentSubmissions,
       activeStudentSubmissions,
+      supportTickets: scopedSupportTickets,
+      createSupportTicket,
+      replyToSupportTicket,
+      updateSupportTicketStatus,
       openBillingModal,
       closeBillingModal,
       openAddChildModal,
@@ -10125,6 +10410,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       campusStaffRoles,
       state.studentSubmissions,
       activeStudentSubmissions,
+      scopedSupportTickets,
+      createSupportTicket,
+      replyToSupportTicket,
+      updateSupportTicketStatus,
       openBillingModal,
       closeBillingModal,
       openAddChildModal,

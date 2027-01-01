@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Layers,
   LayoutDashboard,
+  LifeBuoy,
   LucideIcon,
   NotebookPen,
   ShieldCheck,
@@ -135,6 +136,13 @@ export function getNavigationForRole(
           label: 'Associate Admins',
           href: '/dashboard/associate-admins',
           icon: ShieldCheck,
+          section: 'Platform',
+        },
+        {
+          id: 'support',
+          label: 'Support Desk',
+          href: '/dashboard/support',
+          icon: LifeBuoy,
           section: 'Platform',
         },
         {
@@ -532,6 +540,13 @@ export function getNavigationForRole(
           label: 'Subscription Plans',
           href: '/dashboard/billing',
           icon: CreditCard,
+          section: 'Workspace',
+        },
+        {
+          id: 'support',
+          label: 'Support & Requests',
+          href: '/dashboard/support',
+          icon: LifeBuoy,
           section: 'Workspace',
         }
       );

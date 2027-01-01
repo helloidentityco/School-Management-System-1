@@ -1,6 +1,9 @@
 import {
   AiAssistantContextSnapshot,
   AiAssistantResponse,
+  buildBranchNetworkOverview,
+  buildSubscriptionOverview,
+  buildSupportSummary,
   checkPreLlmPolicyBlock,
   generateEduCoreAiResponse,
   getSuggestedPromptsForRole,
@@ -655,6 +658,24 @@ export function buildRoleScopedContextPayload(
           amountPkr: e.amountPkr,
         })),
     };
+  }
+
+  // Multi-Branch Network Overview — strictly Root Main Campus SCHOOL_ADMIN (!parentSchoolId) and SUPER_ADMIN
+  const branchNetwork = buildBranchNetworkOverview(snapshot);
+  if (branchNetwork) {
+    payload.branchNetwork = branchNetwork;
+  }
+
+  // Subscription Plan & Feature Comparison — strictly SCHOOL_ADMIN and SUPER_ADMIN
+  const subscriptionOverview = buildSubscriptionOverview(snapshot);
+  if (subscriptionOverview) {
+    payload.subscriptionOverview = subscriptionOverview;
+  }
+
+  // Direct Support & Custom Requests Summary — strictly SCHOOL_ADMIN and SUPER_ADMIN
+  const supportSummary = buildSupportSummary(snapshot);
+  if (supportSummary) {
+    payload.supportSummary = supportSummary;
   }
 
   return payload;

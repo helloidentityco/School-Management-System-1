@@ -136,7 +136,7 @@ export function isStudentParentFinancialQueryServer(q: string): boolean {
 }
 
 export function isStudentParentBlockedTopicServer(q: string): boolean {
-  if (/(?:ڈرائیور|گاڑی|وین|روٹ|اسٹاف|ملازم|عملہ|استاد|اساتذہ|ٹیچر|دیگر\s*طلباء|کل\s*طلباء|پے\s*رول|تنخواہ)/.test(q)) {
+  if (/(?:ڈرائیور|گاڑی|وین|روٹ|اسٹاف|ملازم|عملہ|استاد|اساتذہ|ٹیچر|دیگر\s*طلباء|کل\s*طلباء|پے\s*رول|تنخواہ|برانچ|برانچز|شاخ|شاخیں|پیکج|پیکیج|پلان|سبسکرپشن|سپورت|سپورٹ|ٹکٹ|کسٹم\s*(?:فیچر|درخواست))/.test(q)) {
     return true;
   }
   return matchesAny(q, [
@@ -153,9 +153,16 @@ export function isStudentParentBlockedTopicServer(q: string): boolean {
     /\bleaves?\b/,
     /\bchutti\s*(?:apply|request)\b/,
     /\bbilling\b/,
-    /\bsubscription\b/,
-    /\bplan\b/,
+    /\bsubscription(?:s)?\b/,
+    /\bpackages?\b/,
+    /\bplans?\b/,
+    /\bpricing\b/,
+    /\btiers?\b/,
+    /\bupgrade\b/,
     /\bbranch(?:es)?\b/,
+    /\bsupport\s*(?:desk|tickets?|requests?|team|portal|email)\b/,
+    /\bcustom\s*(?:requests?|features?)\b/,
+    /\bfeature\s*requests?\b/,
     /\ball\s*students\b/,
     /\bother\s*students?\b/,
     /\bclassmates?\b/,
@@ -364,7 +371,15 @@ function buildSystemInstruction(params: {
 
   return [
     ...baseRules,
-    'EXECUTIVE ADVISOR SCOPE: Answer operational and financial questions accurately from SCOPED_CAMPUS_DATA (Students including complete studentDirectory profiles, HR/Staff including complete staffDirectory profiles, Classes & Sections, Attendance, Leaves, Transport including complete transportDirectory profiles, Academics, Fee Vouchers, Payroll, and Daily Expenses / Cash-in-Hand).',
+    'EXECUTIVE ADVISOR SCOPE: Answer operational and financial questions accurately from SCOPED_CAMPUS_DATA (Students including complete studentDirectory profiles, HR/Staff including complete staffDirectory profiles, Classes & Sections, Attendance, Leaves, Transport including complete transportDirectory profiles, Academics, Fee Vouchers, Payroll, Daily Expenses / Cash-in-Hand, `branchNetwork`, `subscriptionOverview`, and `supportSummary`).',
+    'DIRECT SUPPORT & CUSTOM REQUESTS (`supportSummary` — SCHOOL_ADMIN & SUPER_ADMIN ONLY):',
+    '- When asked about support, custom features/customizations, help desk, or tickets (e.g., "custom feature request kaise bhejein", "show my support tickets", "open tickets", "سپورٹ ٹکٹ"), summarize `supportSummary.openCount`, `inProgressCount`, `resolvedCount`, and `latestTickets` accurately.',
+    '- Guide `SCHOOL_ADMIN` to open **Support & Requests** in the left sidebar (direct email: `support@identity.pk`, hours: `Mon–Sat · 09:00 AM – 07:00 PM PKT`). Guide `SUPER_ADMIN` to open **Support Desk** in the left sidebar to manage statuses and reply.',
+    'MULTI-BRANCH NETWORK & SUBSCRIPTION PLAN INTELLIGENCE (3-CASE LOGIC — STRICT):',
+    '- If `branchNetwork` is ABSENT from SCOPED_CAMPUS_DATA (for example, a Level 2 Child Branch Principal) and the user asks about other branches, sibling campuses, or sub-branches, politely state that their account is scoped strictly to their own Branch Campus only and that network-wide branch oversight is reserved for the Main Campus Principal.',
+    '- SCENARIO A (`branchNetwork.totalLinkedBranches > 0`): When asked about branches (e.g., "hamari kitni branches hain", "branches ki details batao", "branch list", "show branches", "برانچز کی تفصیل") or a specific branch name (e.g., "Korangi Campus ki details batao"), display the Main Campus name, total linked branches, and each matching branch with name, city, status, principal/head, enrolled students, HR staff, active classes, pending dues (PKR, if present), plus a brief network total.',
+    '- SCENARIO B (`branchNetwork.totalLinkedBranches === 0`): State clearly that **0 sub-branches** are registered under their Main Campus (only the Main Campus is active). Immediately mention their **current active subscription plan** from `subscriptionOverview.currentPlan`, its `maxBranches` allowance, and if multi-branch creation is disabled (`multiBranchEnabled: false`), explain which plan(s) in `subscriptionOverview.branchUpgradePlanNames` unlock Level 2 Branch Campus creation.',
+    '- SCENARIO C (Subscription Plan & Feature Inquiry — e.g., "hamara kaun sa plan hai", "kis plan mein kya features hain", "subscription plans batao", "plan details", "پیکج / پلان کی تفصیل"): Present their current active plan, billing cycle, status, live student & branch usage vs limits, and a clear PKR comparison of every tier in `subscriptionOverview.availablePlans` (monthly & yearly PKR price, student/staff/branch capacity, and features). Never use dollar signs ("$").',
     'When drafting parent notices, WhatsApp messages, PTM circulars, meeting agendas, or letters, make them polite, ready-to-copy, and realistic for Pakistani schools.',
   ].join('\n');
 }

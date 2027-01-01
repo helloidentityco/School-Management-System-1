@@ -69,6 +69,7 @@ function DashboardShellInner() {
     isTenantLocked,
     tenantLockStatus,
     tenantPayments,
+    supportTickets,
     sidebarCollapsed,
     setSidebarCollapsed,
     toast,
@@ -97,6 +98,10 @@ function DashboardShellInner() {
     }
   );
   const activeIsMain = isMainSchool(activeSchool);
+  const openSupportCount =
+    activeRole === 'SUPER_ADMIN'
+      ? supportTickets.filter((t) => t.status === 'Open' || t.status === 'In Progress').length
+      : 0;
   const isSubscriptionRoute =
     location.pathname === '/dashboard/subscription' ||
     location.pathname === '/dashboard/subscription/' ||
@@ -196,7 +201,12 @@ function DashboardShellInner() {
                             : 'text-slate-400 group-hover:text-[#0B1E5B] dark:text-[#6F82A8] dark:group-hover:text-[#B4F73E]'
                         }`}
                       />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
+                      {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
+                      {!collapsed && item.id === 'support' && openSupportCount > 0 && (
+                        <span className="ml-auto shrink-0 rounded-full bg-[#B4F73E] px-2 py-0.5 text-[10px] font-bold text-[#04071A] tabular-nums">
+                          {openSupportCount}
+                        </span>
+                      )}
                     </>
                   )}
                 </NavLink>

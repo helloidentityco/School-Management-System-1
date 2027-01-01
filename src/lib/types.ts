@@ -3550,6 +3550,7 @@ export function getRoutePermissionRequirement(pathname: string): RoutePermission
   if (normalized.startsWith('/dashboard/leaves')) return 'leaves';
   if (normalized.startsWith('/dashboard/transport')) return 'transport';
   if (normalized.startsWith('/dashboard/expenses')) return 'SUPER_ADMIN_ONLY';
+  if (normalized.startsWith('/dashboard/support')) return 'SUPER_ADMIN_ONLY';
   return null;
 }
 
@@ -3829,6 +3830,9 @@ export function getSchoolAssociateRouteRequirement(
   if (normalized.startsWith('/dashboard/expenses')) {
     return 'expenses';
   }
+  if (normalized.startsWith('/dashboard/support')) {
+    return 'PRINCIPAL_ONLY';
+  }
   return null;
 }
 
@@ -4061,5 +4065,124 @@ export function computeCashLedgerStatement(
     hasAttributeFilters,
   };
 }
+
+/* ============================================================================
+ * DIRECT SUPPORT & CUSTOM REQUESTS (STRICTLY SCHOOL_ADMIN & SUPER_ADMIN)
+ * ========================================================================== */
+
+export type SupportTicketCategory =
+  | 'New Feature / Customization'
+  | 'Technical Issue'
+  | 'Data & Setup Help'
+  | 'Billing & Subscription'
+  | 'General Inquiry';
+
+export const SUPPORT_TICKET_CATEGORIES: readonly SupportTicketCategory[] = [
+  'New Feature / Customization',
+  'Technical Issue',
+  'Data & Setup Help',
+  'Billing & Subscription',
+  'General Inquiry',
+] as const;
+
+export type SupportTicketPriority = 'Normal' | 'Urgent';
+
+export type SupportTicketStatus = 'Open' | 'In Progress' | 'Resolved';
+
+export interface SupportTicketReply {
+  id: string;
+  authorRole: 'SCHOOL_ADMIN' | 'SUPER_ADMIN';
+  authorName: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  ticketCode: string;
+  schoolId: string;
+  schoolName: string;
+  campusName: string;
+  submittedById: string;
+  submittedByName: string;
+  submittedByEmail: string;
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  subject: string;
+  description: string;
+  status: SupportTicketStatus;
+  createdAt: string;
+  updatedAt: string;
+  replies: SupportTicketReply[];
+}
+
+export interface CreateSupportTicketInput {
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  subject: string;
+  description: string;
+}
+
+export interface SupportTicketActionResult {
+  ok: boolean;
+  error?: string;
+  ticket?: SupportTicket;
+}
+
+export const SUPPORT_DESK_EMAIL = 'support@identity.pk';
+export const SUPPORT_DESK_HOURS = 'Mon–Sat · 09:00 AM – 07:00 PM PKT';
+
+export function formatSupportTimestampPKT(date: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Karachi',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+  }
+}
+
+export function suggestNextSupportTicketCode(tickets: readonly SupportTicket[]): string {
+  let maxSeq = 1000;
+  for (const t of tickets) {
+    const match = (t.ticketCode || '').match(/SUP-(\d+)/i);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    }
+  }
+  return `SUP-${maxSeq + 1}`;
+}
+
+export function isValidSupportTicketCategory(raw: unknown): raw is SupportTicketCategory {
+  return (
+    typeof raw === 'string' &&
+    (SUPPORT_TICKET_CATEGORIES as readonly string[]).includes(raw)
+  );
+}
+
+export function isValidSupportTicketStatus(raw: unknown): raw is SupportTicketStatus {
+  return raw === 'Open' || raw === 'In Progress' || raw === 'Resolved';
+}
+
+export function isValidSupportTicketPriority(raw: unknown): raw is SupportTicketPriority {
+  return raw === 'Normal' || raw === 'Urgent';
+}
+
 
 

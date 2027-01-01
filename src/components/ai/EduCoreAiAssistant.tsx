@@ -22,7 +22,6 @@ import {
   AssistantHistoryTurn,
   VoiceAudioInput,
   askIdentityAssistant,
-  fetchGeminiStatus,
 } from '../../lib/geminiAssistantService';
 import {
   SCHOOL_ASSOCIATE_MODULES,
@@ -271,6 +270,11 @@ export function EduCoreAiAssistant() {
     activeRole,
     activeDisplayRoleLabel,
     activeSchool,
+    schools,
+    plans,
+    students: allTenantStudents,
+    staffMembers: allTenantStaffMembers,
+    feeSlips: allTenantFeeSlips,
     currentUser,
     currentStaffMember,
     currentStudent,
@@ -296,6 +300,7 @@ export function EduCoreAiAssistant() {
     activeStaffPayslips,
     activeFeeSlips,
     activeCashLedgerEntries,
+    supportTickets,
   } = useTenant();
 
   const isStudentParent = activeRole === 'STUDENT_PARENT';
@@ -327,10 +332,6 @@ export function EduCoreAiAssistant() {
   const [inputValue, setInputValue] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
-  const [engineStatus, setEngineStatus] = useState<
-    'checking' | 'gemini' | 'key-missing' | 'api-fallback'
-  >('checking');
-  const [engineDiagnostic, setEngineDiagnostic] = useState<string>('');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -402,21 +403,6 @@ export function EduCoreAiAssistant() {
     setRecordingSeconds(0);
     recordingSecondsRef.current = 0;
   }, []);
-
-  // Check Gemini API availability from server route (never reads or exposes key in browser)
-  useEffect(() => {
-    if (isHiddenSession) return;
-    let cancelled = false;
-    fetchGeminiStatus().then((status) => {
-      if (!cancelled) {
-        setEngineStatus(status.status);
-        setEngineDiagnostic(status.diagnostic || '');
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isHiddenSession, isOpen]);
 
   // Reload isolated chat history whenever campus, role, or logged-in user changes
   useEffect(() => {
@@ -597,6 +583,20 @@ export function EduCoreAiAssistant() {
     const allowAcademics = !isCampusAssociate || hasCampusPermission('academics');
     const allowCalendar = !isCampusAssociate || hasCampusPermission('calendar');
 
+    const isLeadership = activeRole === 'SUPER_ADMIN' || activeRole === 'SCHOOL_ADMIN';
+    const isRootMainPrincipal =
+      activeRole === 'SUPER_ADMIN' ||
+      (activeRole === 'SCHOOL_ADMIN' && !activeSchool.parentSchoolId);
+
+    const networkSchools = isRootMainPrincipal
+      ? activeRole === 'SUPER_ADMIN'
+        ? schools
+        : schools.filter(
+            (s) => s.id === activeSchool.id || s.parentSchoolId === activeSchool.id
+          )
+      : undefined;
+    const allowedSchoolIds = networkSchools ? new Set(networkSchools.map((s) => s.id)) : null;
+
     return {
       activeRole,
       activeDisplayRoleLabel,
@@ -604,6 +604,23 @@ export function EduCoreAiAssistant() {
       schoolId: activeSchool.id,
       schoolName: activeSchool.name,
       schoolCity: activeSchool.city,
+      activeSchool: isLeadership ? activeSchool : undefined,
+      schools: networkSchools,
+      plans: isLeadership ? plans : undefined,
+      supportTickets: isLeadership ? supportTickets : undefined,
+      allStudents:
+        isRootMainPrincipal && allowedSchoolIds
+          ? allTenantStudents.filter((s) => allowedSchoolIds.has(s.schoolId))
+          : undefined,
+      allStaffMembers:
+        isRootMainPrincipal && allowedSchoolIds
+          ? allTenantStaffMembers.filter((m) => allowedSchoolIds.has(m.schoolId))
+          : undefined,
+      allFeeSlips:
+        isRootMainPrincipal && canFinancial && allowedSchoolIds
+          ? allTenantFeeSlips.filter((sl) => allowedSchoolIds.has(sl.schoolId))
+          : undefined,
+      allClassSectionsBySchool: isRootMainPrincipal ? classSectionsBySchool : undefined,
       activeUser: currentUser,
       currentStaffMember,
       students: allowStudents ? activeStudents : [],
@@ -637,9 +654,12 @@ export function EduCoreAiAssistant() {
     activeRole,
     activeDisplayRoleLabel,
     canFinancial,
-    activeSchool.id,
-    activeSchool.name,
-    activeSchool.city,
+    activeSchool,
+    schools,
+    plans,
+    allTenantStudents,
+    allTenantStaffMembers,
+    allTenantFeeSlips,
     currentUser,
     currentStaffMember,
     currentStudent,
@@ -662,6 +682,7 @@ export function EduCoreAiAssistant() {
     activeDriverPayslips,
     activeFeeSlips,
     activeCashLedgerEntries,
+    supportTickets,
   ]);
 
   const suggestedPrompts = useMemo(
@@ -699,22 +720,6 @@ export function EduCoreAiAssistant() {
         // Abort safely if campus/role/user changed or user started a New Chat mid-response
         if (requestId !== activeRequestIdRef.current || keyAtSend !== storageKeyRef.current) {
           return;
-        }
-        if (aiResult.source === 'gemini') {
-          setEngineStatus('gemini');
-          setEngineDiagnostic('');
-        } else if (aiResult.source === 'local-fallback') {
-          if (aiResult.fallbackReason === 'missing_key') {
-            setEngineStatus('key-missing');
-            setEngineDiagnostic(
-              aiResult.diagnostic || 'Server AI API key is not configured'
-            );
-          } else {
-            setEngineStatus('api-fallback');
-            setEngineDiagnostic(
-              aiResult.diagnostic || 'Live AI endpoint unreachable; running local engine'
-            );
-          }
         }
         const assistantMessage: ChatMessage = {
           id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -792,23 +797,6 @@ export function EduCoreAiAssistant() {
 
       if (requestId !== activeRequestIdRef.current || keyAtSend !== storageKeyRef.current) {
         return;
-      }
-
-      if (aiResult.source === 'gemini') {
-        setEngineStatus('gemini');
-        setEngineDiagnostic('');
-      } else if (aiResult.source === 'local-fallback') {
-        if (aiResult.fallbackReason === 'missing_key') {
-          setEngineStatus('key-missing');
-          setEngineDiagnostic(
-            aiResult.diagnostic || 'Server AI API key is not configured'
-          );
-        } else {
-          setEngineStatus('api-fallback');
-          setEngineDiagnostic(
-            aiResult.diagnostic || 'Live AI endpoint unreachable; running local engine'
-          );
-        }
       }
 
       const resolvedTranscript = aiResult.transcript?.trim();
@@ -1150,35 +1138,6 @@ export function EduCoreAiAssistant() {
                       ? `${currentStudent.name} (${currentStudent.className})`
                       : activeDisplayRoleLabel}
                   </p>
-                  <div
-                    title={
-                      engineStatus === 'gemini'
-                        ? 'Live Gemini AI connected via server endpoint'
-                        : engineStatus === 'checking'
-                        ? 'Checking live AI endpoint availability'
-                        : engineDiagnostic || 'Using deterministic local campus engine'
-                    }
-                    className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/95"
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        engineStatus === 'gemini'
-                          ? 'bg-[#B4F73E]'
-                          : engineStatus === 'checking'
-                          ? 'animate-pulse bg-sky-300'
-                          : 'bg-amber-300'
-                      }`}
-                    />
-                    <span>
-                      {engineStatus === 'gemini'
-                        ? 'Gemini AI Connected'
-                        : engineStatus === 'checking'
-                        ? 'Connecting...'
-                        : engineStatus === 'key-missing'
-                        ? 'Key Missing · Local Mode'
-                        : 'API Fallback · Local Mode'}
-                    </span>
-                  </div>
                 </div>
               </div>
 
@@ -1320,11 +1279,6 @@ export function EduCoreAiAssistant() {
                             )}
                           </button>
                         )}
-                        {!isUser && msg.source === 'local-fallback' && (
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                            Offline / Local Campus Mode
-                          </span>
-                        )}
                       </div>
 
                       {/* Suggested Follow-Ups under Latest Assistant Message */}
@@ -1362,8 +1316,6 @@ export function EduCoreAiAssistant() {
                     <span>
                       {isStudentParent
                         ? 'Checking your academic records...'
-                        : engineStatus === 'gemini'
-                        ? 'Thinking with Gemini AI...'
                         : 'Checking live campus data...'}
                     </span>
                   </div>

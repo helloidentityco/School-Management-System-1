@@ -25,6 +25,7 @@ import { ClassesSectionsPage } from './pages/ClassesSectionsPage';
 import { AssociateAdminsPage } from './pages/AssociateAdminsPage';
 import { SchoolAssociateAdminsPage } from './pages/SchoolAssociateAdminsPage';
 import { DailyExpensesPage } from './pages/DailyExpensesPage';
+import { SupportRequestsPage } from './pages/SupportRequestsPage';
 
 import {
   AssociatePermissionKey,
@@ -84,6 +85,14 @@ function PrincipalFinancialRoute({
     return <>{children}</>;
   }
 
+  return <Navigate to="/dashboard" replace />;
+}
+
+function SupportRouteGuard({ children }: { children: React.ReactNode }) {
+  const { activeRole, isDriverSession } = useTenant();
+  if (!isDriverSession && (activeRole === 'SCHOOL_ADMIN' || activeRole === 'SUPER_ADMIN')) {
+    return <>{children}</>;
+  }
   return <Navigate to="/dashboard" replace />;
 }
 
@@ -167,6 +176,14 @@ export default function App() {
                 <PrincipalFinancialRoute campusPermission="expenses">
                   <DailyExpensesPage />
                 </PrincipalFinancialRoute>
+              }
+            />
+            <Route
+              path="support"
+              element={
+                <SupportRouteGuard>
+                  <SupportRequestsPage />
+                </SupportRouteGuard>
               }
             />
           </Route>
