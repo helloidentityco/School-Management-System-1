@@ -19,10 +19,27 @@ import {
   SUPPORT_DESK_HOURS,
   SUPPORT_TICKET_CATEGORIES,
   SupportTicket,
+  SupportTicketAuthorRole,
   SupportTicketCategory,
   SupportTicketPriority,
   SupportTicketStatus,
+  getAssociateFirstAllowedRoute,
+  hasSupportPermission,
 } from '../lib/types';
+
+function getSupportAuthorRoleLabel(role?: SupportTicketAuthorRole): string {
+  switch (role) {
+    case 'SUPER_ADMIN':
+      return 'Platform Support Team';
+    case 'ASSOCIATE_ADMIN':
+      return 'Platform Associate';
+    case 'SCHOOL_ASSOCIATE_ADMIN':
+      return 'Associate Admin';
+    case 'SCHOOL_ADMIN':
+    default:
+      return 'Principal';
+  }
+}
 
 type StatusFilter = 'ALL' | SupportTicketStatus;
 type PriorityFilter = 'ALL' | SupportTicketPriority;
@@ -73,6 +90,7 @@ async function copyEmailToClipboard(text: string): Promise<boolean> {
 export function SupportRequestsPage() {
   const {
     activeRole,
+    currentUser,
     activeSchool,
     schools,
     isDriverSession,
@@ -82,10 +100,11 @@ export function SupportRequestsPage() {
     updateSupportTicketStatus,
   } = useTenant();
 
-  // Defense-in-depth RBAC guard: strictly SCHOOL_ADMIN and SUPER_ADMIN only
-  const isSuperAdmin = activeRole === 'SUPER_ADMIN';
-  const isPrincipal = activeRole === 'SCHOOL_ADMIN';
-  const isAllowed = !isDriverSession && (isSuperAdmin || isPrincipal);
+  // Defense-in-depth RBAC guard: SCHOOL_ADMIN, SUPER_ADMIN, or Associate Admins with 'support' permission
+  const isPlatformSupport = activeRole === 'SUPER_ADMIN' || activeRole === 'ASSOCIATE_ADMIN';
+  const isSchoolSubmitter =
+    activeRole === 'SCHOOL_ADMIN' || activeRole === 'SCHOOL_ASSOCIATE_ADMIN';
+  const isAllowed = !isDriverSession && hasSupportPermission(currentUser);
 
   const [emailCopied, setEmailCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -135,13 +154,18 @@ export function SupportRequestsPage() {
   const filteredTickets = useMemo(() => {
     return supportTickets.filter((t) => {
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
-      if (isSuperAdmin && priorityFilter !== 'ALL' && t.priority !== priorityFilter) return false;
-      if (isSuperAdmin && schoolFilter !== 'ALL' && t.schoolId !== schoolFilter) return false;
+      if (isPlatformSupport && priorityFilter !== 'ALL' && t.priority !== priorityFilter)
+        return false;
+      if (isPlatformSupport && schoolFilter !== 'ALL' && t.schoolId !== schoolFilter) return false;
       return true;
     });
-  }, [supportTickets, statusFilter, priorityFilter, schoolFilter, isSuperAdmin]);
+  }, [supportTickets, statusFilter, priorityFilter, schoolFilter, isPlatformSupport]);
 
   if (!isAllowed) {
+    if (activeRole === 'ASSOCIATE_ADMIN') {
+      const firstAllowed = getAssociateFirstAllowedRoute(currentUser?.associatePermissions);
+      return <Navigate to={firstAllowed === '/login' ? '/dashboard' : firstAllowed} replace />;
+    }
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -229,10 +253,10 @@ export function SupportRequestsPage() {
           </div>
           <div>
             <h1 className="font-display text-xl font-bold tracking-tight text-[#081C5C] sm:text-2xl dark:text-[#F8FAFC]">
-              {isSuperAdmin ? 'Platform Support Desk' : 'Support & Custom Requests'}
+              {isPlatformSupport ? 'Platform Support Desk' : 'Support & Custom Requests'}
             </h1>
             <p className="mt-1 text-xs text-slate-600 sm:text-sm dark:text-[#A3B3D3]">
-              {isSuperAdmin
+              {isPlatformSupport
                 ? 'Cross-school inbox for feature customizations, setup assistance, billing help, and technical escalations.'
                 : `${activeSchool.name} · Direct Platform Support`}
             </p>
@@ -266,8 +290,8 @@ export function SupportRequestsPage() {
         </div>
       </div>
 
-      {/* Direct Support Channel Card + (Principal-Only) New Request Form */}
-      {isPrincipal ? (
+      {/* Direct Support Channel Card + (School Submitter) New Request Form */}
+      {isSchoolSubmitter ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Direct Support Channel Card */}
           <div className="lg:col-span-4 space-y-4">
@@ -321,8 +345,8 @@ export function SupportRequestsPage() {
               <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#A3E635]/25 bg-[#A3E635]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-white/90">
                 <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A3E635]" />
                 <span>
-                  Only Principals and Super Admin can view or submit support tickets. Teachers,
-                  Drivers, Associates, and Student Portals have no access to this module.
+                  Access is restricted to Principals, Super Admin, and authorized Associate Admins.
+                  Teachers, Drivers, and Student Portals have no access to this module.
                 </span>
               </div>
             </div>
@@ -509,7 +533,7 @@ export function SupportRequestsPage() {
           })}
         </div>
 
-        {isSuperAdmin && (
+        {isPlatformSupport && (
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Filter by priority"
@@ -547,7 +571,7 @@ export function SupportRequestsPage() {
               No support tickets match the selected filter
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-[#889BC2]">
-              {isPrincipal
+              {isSchoolSubmitter
                 ? 'Submit a new request above whenever your campus needs customizations or help.'
                 : 'Adjust the status, priority, or school filter to view other inquiries.'}
             </p>
@@ -592,14 +616,15 @@ export function SupportRequestsPage() {
                       <strong className="text-slate-700 dark:text-[#E2E8F0]">
                         {ticket.campusName || ticket.schoolName}
                       </strong>{' '}
-                      · Submitted by {ticket.submittedByName} ({ticket.submittedByEmail}) ·{' '}
+                      · Submitted by {ticket.submittedByName} ({getSupportAuthorRoleLabel(ticket.submittedByRole)}
+                      {ticket.submittedByEmail ? ` · ${ticket.submittedByEmail}` : ''}) ·{' '}
                       {ticket.createdAt}
                     </p>
                   </div>
 
                   {/* Status Controls */}
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {isSuperAdmin ? (
+                    {isPlatformSupport ? (
                       <select
                         aria-label={`Update status for ${ticket.ticketCode}`}
                         value={ticket.status}
@@ -646,7 +671,9 @@ export function SupportRequestsPage() {
                   ) : (
                     <div className="space-y-2.5">
                       {ticket.replies.map((reply) => {
-                        const isFromOwner = reply.authorRole === 'SUPER_ADMIN';
+                        const isFromOwner =
+                          reply.authorRole === 'SUPER_ADMIN' ||
+                          reply.authorRole === 'ASSOCIATE_ADMIN';
                         return (
                           <div
                             key={reply.id}
@@ -660,7 +687,7 @@ export function SupportRequestsPage() {
                               <span className="font-bold text-[#081C5C] dark:text-[#A3E635]">
                                 {reply.authorName}{' '}
                                 <span className="font-medium text-slate-500 dark:text-[#889BC2]">
-                                  · {isFromOwner ? 'Platform Support Team' : 'Principal'}
+                                  · {getSupportAuthorRoleLabel(reply.authorRole)}
                                 </span>
                               </span>
                               <span className="text-[11px] text-slate-400 dark:text-[#6F82A8]">
@@ -674,8 +701,8 @@ export function SupportRequestsPage() {
                     </div>
                   )}
 
-                  {/* Inline Reply Box (Super Admin can always reply; Principal can reply while Open / In Progress) */}
-                  {(isSuperAdmin || ticket.status !== 'Resolved') && (
+                  {/* Inline Reply Box (Platform Support can always reply; Campus submitters can reply while Open / In Progress) */}
+                  {(isPlatformSupport || ticket.status !== 'Resolved') && (
                     <div className="mt-3 space-y-2 border-t border-[#E2E8F0] pt-3 dark:border-[#4F75FF]/20">
                       <textarea
                         rows={2}
@@ -692,7 +719,7 @@ export function SupportRequestsPage() {
                           }
                         }}
                         placeholder={
-                          isSuperAdmin
+                          isPlatformSupport
                             ? 'Write an official Identity Support Team reply...'
                             : 'Add a follow-up note or clarification...'
                         }
@@ -710,7 +737,7 @@ export function SupportRequestsPage() {
                           className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#081C5C] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0023BC] dark:bg-[#A3E635] dark:text-[#04071A] dark:hover:bg-[#b6f249]"
                         >
                           <Send className="h-3 w-3" />
-                          <span>{isSuperAdmin ? 'Send Official Reply' : 'Post Follow-Up'}</span>
+                          <span>{isPlatformSupport ? 'Send Official Reply' : 'Post Follow-Up'}</span>
                         </button>
                       </div>
                     </div>

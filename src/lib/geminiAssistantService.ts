@@ -245,6 +245,35 @@ export function buildRoleScopedContextPayload(
   const allowFeeDetails = allowFinancial || (isCampusAssociate && allowedSet.has('fees'));
   const allowPayrollDetails = allowFinancial || (isCampusAssociate && allowedSet.has('payroll'));
 
+  const isRootMainPrincipal =
+    snapshot.activeRole === 'SUPER_ADMIN' ||
+    (snapshot.activeRole === 'SCHOOL_ADMIN' && !snapshot.activeSchool?.parentSchoolId);
+
+  const schoolNameById = new Map<string, string>();
+  if (snapshot.activeSchool?.id && snapshot.activeSchool.name) {
+    schoolNameById.set(snapshot.activeSchool.id, snapshot.activeSchool.name);
+  } else if (schoolId && snapshot.schoolName) {
+    schoolNameById.set(schoolId, snapshot.schoolName);
+  }
+  if (isRootMainPrincipal && Array.isArray(snapshot.schools)) {
+    for (const s of snapshot.schools) {
+      if (s?.id && s?.name) {
+        schoolNameById.set(s.id, s.name);
+      }
+    }
+  }
+  const resolveCampusName = (sid?: string): string =>
+    (sid && schoolNameById.get(sid)) || snapshot.schoolName || 'Active Campus';
+
+  const extractOptionalDriverMeta = (d: object, keys: string[]): string | undefined => {
+    const rec = d as Record<string, unknown>;
+    for (const key of keys) {
+      const val = rec[key];
+      if (typeof val === 'string' && val.trim()) return val.trim();
+    }
+    return undefined;
+  };
+
   const payload: Record<string, unknown> = {
     schoolName: snapshot.schoolName,
     schoolCity: snapshot.schoolCity,
@@ -253,19 +282,36 @@ export function buildRoleScopedContextPayload(
   };
 
   if (canMod('students')) {
-    const rawStudents = snapshot.students ?? [];
+    const rawStudents =
+      isRootMainPrincipal && Array.isArray(snapshot.allStudents) && snapshot.allStudents.length > 0
+        ? snapshot.allStudents
+        : snapshot.students ?? [];
     const scopedStudents = isTeacher
       ? rawStudents.filter((s) => isStudentAssignedToTeacher(s, snapshot.currentStaffMember ?? null))
       : rawStudents;
+    const activeCampusStudents = isRootMainPrincipal
+      ? scopedStudents.filter((s) => !schoolId || s.schoolId === schoolId)
+      : scopedStudents;
     const byClass: Record<string, number> = {};
-    for (const s of scopedStudents) {
+    for (const s of activeCampusStudents) {
       const cls = normalizeClassLabel(s.className);
       byClass[cls] = (byClass[cls] ?? 0) + 1;
     }
 
-    const driverById = new Map((snapshot.drivers ?? []).map((d) => [d.id, d]));
+    const driverPool =
+      isRootMainPrincipal && Array.isArray(snapshot.allDrivers) && snapshot.allDrivers.length > 0
+        ? snapshot.allDrivers
+        : snapshot.drivers ?? [];
+    const driverById = new Map(driverPool.map((d) => [d.id, d]));
+
+    const stuAttPool =
+      isRootMainPrincipal &&
+      Array.isArray(snapshot.allStudentAttendance) &&
+      snapshot.allStudentAttendance.length > 0
+        ? snapshot.allStudentAttendance
+        : snapshot.studentAttendance ?? [];
     const stuAttById = new Map<string, { present: number; absent: number; late: number; leave: number }>();
-    for (const rec of snapshot.studentAttendance ?? []) {
+    for (const rec of stuAttPool) {
       const agg = stuAttById.get(rec.studentId) ?? { present: 0, absent: 0, late: 0, leave: 0 };
       if (rec.status === 'Present') agg.present += 1;
       else if (rec.status === 'Absent') agg.absent += 1;
@@ -274,12 +320,16 @@ export function buildRoleScopedContextPayload(
       stuAttById.set(rec.studentId, agg);
     }
 
+    const feePool =
+      isRootMainPrincipal && Array.isArray(snapshot.allFeeSlips) && snapshot.allFeeSlips.length > 0
+        ? snapshot.allFeeSlips
+        : snapshot.feeSlips ?? [];
     const feeByStudentId = new Map<
       string,
       { totalVouchers: number; paidPkr: number; pendingDuesPkr: number }
     >();
     if (allowFeeDetails && !isTeacher) {
-      for (const slip of snapshot.feeSlips ?? []) {
+      for (const slip of feePool) {
         const key = slip.studentId || '';
         if (!key) continue;
         const totals = calculateFeeSlipTotals({
@@ -297,7 +347,7 @@ export function buildRoleScopedContextPayload(
       }
     }
 
-    const studentDirectory = scopedStudents.slice(0, 100).map((s) => {
+    const studentDirectory = scopedStudents.slice(0, isRootMainPrincipal ? 250 : 100).map((s) => {
       const att = stuAttById.get(s.id);
       const assignedDriver = s.assignedDriverId ? driverById.get(s.assignedDriverId) : undefined;
       const base: Record<string, unknown> = {
@@ -309,6 +359,8 @@ export function buildRoleScopedContextPayload(
         fatherName: s.fatherName || s.parentName || undefined,
         contactPhone: s.contactPhone || s.phone || undefined,
         status: s.status || 'Active',
+        schoolId: s.schoolId || schoolId,
+        campusName: resolveCampusName(s.schoolId || schoolId),
         ...(att ? { attendanceSummary: att } : {}),
       };
 
@@ -336,17 +388,19 @@ export function buildRoleScopedContextPayload(
     });
 
     payload.students = {
-      totalEnrolled: scopedStudents.length,
+      totalEnrolled: activeCampusStudents.length,
+      ...(isRootMainPrincipal ? { networkTotalEnrolled: scopedStudents.length } : {}),
       byClass,
-      studentList: scopedStudents.slice(0, 40).map((s) => ({
+      studentList: activeCampusStudents.slice(0, 40).map((s) => ({
         name: s.name,
         className: normalizeClassLabel(s.className),
         section: s.section,
+        campusName: resolveCampusName(s.schoolId || schoolId),
       })),
       studentDirectory,
       ...(allowFeeDetails && !isTeacher
         ? {
-            expectedMonthlyTuitionRollPkr: scopedStudents.reduce(
+            expectedMonthlyTuitionRollPkr: activeCampusStudents.reduce(
               (sum, s) => sum + Math.max(0, Math.round(Number(s.monthlyFee) || 0)),
               0
             ),
@@ -360,16 +414,30 @@ export function buildRoleScopedContextPayload(
   }
 
   if (canMod('hr') && !isTeacher) {
-    const staff = snapshot.staffMembers ?? [];
+    const staff =
+      isRootMainPrincipal &&
+      Array.isArray(snapshot.allStaffMembers) &&
+      snapshot.allStaffMembers.length > 0
+        ? snapshot.allStaffMembers
+        : snapshot.staffMembers ?? [];
+    const activeCampusStaff = isRootMainPrincipal
+      ? staff.filter((m) => !schoolId || m.schoolId === schoolId)
+      : staff;
     const roleCounts: Record<string, number> = {};
-    for (const m of staff) {
+    for (const m of activeCampusStaff) {
       const r = normalizeStaffRoleName(m.roleTitle) || 'Staff';
       roleCounts[r] = (roleCounts[r] ?? 0) + 1;
     }
 
+    const staffPayslipPool =
+      isRootMainPrincipal &&
+      Array.isArray(snapshot.allStaffPayslips) &&
+      snapshot.allStaffPayslips.length > 0
+        ? snapshot.allStaffPayslips
+        : snapshot.staffPayslips ?? [];
     const latestStaffPayslipById = new Map<string, { payMonth: string; status: string; netPayablePkr: number }>();
     if (allowPayrollDetails) {
-      for (const ps of snapshot.staffPayslips ?? []) {
+      for (const ps of staffPayslipPool) {
         const prev = latestStaffPayslipById.get(ps.staffId);
         if (!prev || String(ps.payMonth || '') >= prev.payMonth) {
           latestStaffPayslipById.set(ps.staffId, {
@@ -381,7 +449,7 @@ export function buildRoleScopedContextPayload(
       }
     }
 
-    const staffDirectory = staff.slice(0, 80).map((m) => {
+    const staffDirectory = staff.slice(0, isRootMainPrincipal ? 200 : 80).map((m) => {
       const latestSlip = latestStaffPayslipById.get(m.id);
       const entry: Record<string, unknown> = {
         staffCode: m.id,
@@ -392,6 +460,8 @@ export function buildRoleScopedContextPayload(
         email: m.email || undefined,
         joiningDate: m.joiningDate ? formatIsoDateReadable(m.joiningDate) : undefined,
         status: m.status,
+        schoolId: m.schoolId || schoolId,
+        campusName: resolveCampusName(m.schoolId || schoolId),
         shiftTiming:
           m.shiftStartTime && m.shiftEndTime ? `${m.shiftStartTime} – ${m.shiftEndTime}` : undefined,
         assignedClasses: Array.isArray(m.assignedClasses) && m.assignedClasses.length > 0
@@ -409,9 +479,10 @@ export function buildRoleScopedContextPayload(
     });
 
     payload.hrAndStaff = {
-      totalStaff: staff.length,
-      activeCount: staff.filter((m) => m.status === 'Active').length,
-      onLeaveCount: staff.filter((m) => m.status === 'On Leave').length,
+      totalStaff: activeCampusStaff.length,
+      ...(isRootMainPrincipal ? { networkTotalStaff: staff.length } : {}),
+      activeCount: activeCampusStaff.filter((m) => m.status === 'Active').length,
+      onLeaveCount: activeCampusStaff.filter((m) => m.status === 'On Leave').length,
       configuredRoles: snapshot.campusStaffRoles ?? [],
       headcountByRole: roleCounts,
       staffDirectory,
@@ -479,40 +550,62 @@ export function buildRoleScopedContextPayload(
   }
 
   if (canMod('transport') && !isTeacher) {
-    const drivers = snapshot.drivers ?? [];
-    const schoolVans = drivers.filter(
+    const drivers =
+      isRootMainPrincipal && Array.isArray(snapshot.allDrivers) && snapshot.allDrivers.length > 0
+        ? snapshot.allDrivers
+        : snapshot.drivers ?? [];
+    const activeCampusDrivers = isRootMainPrincipal
+      ? drivers.filter((d) => !schoolId || d.schoolId === schoolId)
+      : drivers;
+    const schoolVans = activeCampusDrivers.filter(
       (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
     );
-    const outsourced = drivers.filter(
+    const outsourced = activeCampusDrivers.filter(
       (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'OUTSOURCED'
     );
-    const allStudents = snapshot.students ?? [];
-    const transportDirectory = drivers.slice(0, 50).map((d) => {
+    const allStudents =
+      isRootMainPrincipal && Array.isArray(snapshot.allStudents) && snapshot.allStudents.length > 0
+        ? snapshot.allStudents
+        : snapshot.students ?? [];
+    const transportDirectory = drivers.slice(0, isRootMainPrincipal ? 120 : 50).map((d) => {
       const isSchoolVan = normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN';
       const linkedCount =
         allStudents.filter((s) => s.assignedDriverId === d.id).length ||
         d.assignedStudentsCount ||
         0;
+      const cnic = extractOptionalDriverMeta(d, ['cnic', 'driverCnic']);
+      const licenseNumber = extractOptionalDriverMeta(d, ['licenseNumber', 'licenseNo', 'drivingLicense']);
       const entry: Record<string, unknown> = {
+        id: d.id,
+        name: d.driverName,
         driverName: d.driverName,
+        phone: d.contactNo || undefined,
         driverPhone: d.contactNo || undefined,
+        ...(cnic ? { cnic } : {}),
+        ...(licenseNumber ? { licenseNumber } : {}),
         vanName: d.vanName,
+        vanNumber: d.vehicleNumber,
         vehicleNumber: d.vehicleNumber,
         vehicleType: isSchoolVan ? 'School Van' : 'Outsourced',
+        route: d.routeArea || undefined,
         routeName: d.routeArea || undefined,
         assignedStudentsCount: linkedCount,
         status: d.status,
+        schoolId: d.schoolId || schoolId,
+        campusName: resolveCampusName(d.schoolId || schoolId),
       };
       if (allowPayrollDetails) {
-        entry.monthlySalaryOrRatePkr = isSchoolVan
-          ? Math.max(0, Math.round(Number(d.monthlySalary) || 0))
-          : 0;
+        const rate = isSchoolVan ? Math.max(0, Math.round(Number(d.monthlySalary) || 0)) : 0;
+        entry.monthlySalaryPkr = rate;
+        entry.ratePkr = rate;
+        entry.monthlySalaryOrRatePkr = rate;
       }
       return entry;
     });
 
     payload.transport = {
-      totalDrivers: drivers.length,
+      totalDrivers: activeCampusDrivers.length,
+      ...(isRootMainPrincipal ? { networkTotalDrivers: drivers.length } : {}),
       schoolVansCount: schoolVans.length,
       outsourcedCount: outsourced.length,
       fleetSample: transportDirectory,

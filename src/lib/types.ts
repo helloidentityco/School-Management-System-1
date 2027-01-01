@@ -3263,7 +3263,8 @@ export type AssociatePermissionKey =
   | 'payroll'
   | 'attendance_employees'
   | 'leaves'
-  | 'transport';
+  | 'transport'
+  | 'support';
 
 export type AssociatePermissionGroup = 'Platform' | 'Academics' | 'Operations';
 
@@ -3311,6 +3312,13 @@ export const ASSOCIATE_PERMISSION_MODULES: readonly AssociatePermissionModule[] 
     description: 'Manage bank, JazzCash, and EasyPaisa receiving account details',
     group: 'Platform',
     route: '/dashboard/billing',
+  },
+  {
+    key: 'support',
+    label: 'Support & Requests',
+    description: 'Submit & manage platform support tickets',
+    group: 'Platform',
+    route: '/dashboard/support',
   },
   // Academics
   {
@@ -3550,7 +3558,7 @@ export function getRoutePermissionRequirement(pathname: string): RoutePermission
   if (normalized.startsWith('/dashboard/leaves')) return 'leaves';
   if (normalized.startsWith('/dashboard/transport')) return 'transport';
   if (normalized.startsWith('/dashboard/expenses')) return 'SUPER_ADMIN_ONLY';
-  if (normalized.startsWith('/dashboard/support')) return 'SUPER_ADMIN_ONLY';
+  if (normalized.startsWith('/dashboard/support')) return 'support';
   return null;
 }
 
@@ -3574,7 +3582,8 @@ export type SchoolAssociateModuleKey =
   | 'calendar'
   | 'fees'
   | 'payroll'
-  | 'expenses';
+  | 'expenses'
+  | 'support';
 
 export type SchoolAssociateModuleGroup = 'Academics' | 'Operations' | 'Financial';
 
@@ -3643,6 +3652,13 @@ export const SCHOOL_ASSOCIATE_MODULES: readonly SchoolAssociateModuleMeta[] = [
     description: 'School vans, driver profiles, routes, and student transport assignments',
     group: 'Operations',
     routes: ['/dashboard/transport'],
+  },
+  {
+    key: 'support',
+    label: 'Support & Requests',
+    description: 'Submit & manage platform support tickets',
+    group: 'Operations',
+    routes: ['/dashboard/support'],
   },
   {
     key: 'fees',
@@ -3831,7 +3847,7 @@ export function getSchoolAssociateRouteRequirement(
     return 'expenses';
   }
   if (normalized.startsWith('/dashboard/support')) {
-    return 'PRINCIPAL_ONLY';
+    return 'support';
   }
   return null;
 }
@@ -4089,9 +4105,15 @@ export type SupportTicketPriority = 'Normal' | 'Urgent';
 
 export type SupportTicketStatus = 'Open' | 'In Progress' | 'Resolved';
 
+export type SupportTicketAuthorRole =
+  | 'SCHOOL_ADMIN'
+  | 'SUPER_ADMIN'
+  | 'SCHOOL_ASSOCIATE_ADMIN'
+  | 'ASSOCIATE_ADMIN';
+
 export interface SupportTicketReply {
   id: string;
-  authorRole: 'SCHOOL_ADMIN' | 'SUPER_ADMIN';
+  authorRole: SupportTicketAuthorRole;
   authorName: string;
   message: string;
   createdAt: string;
@@ -4106,6 +4128,7 @@ export interface SupportTicket {
   submittedById: string;
   submittedByName: string;
   submittedByEmail: string;
+  submittedByRole?: SupportTicketAuthorRole;
   category: SupportTicketCategory;
   priority: SupportTicketPriority;
   subject: string;
@@ -4114,6 +4137,32 @@ export interface SupportTicket {
   createdAt: string;
   updatedAt: string;
   replies: SupportTicketReply[];
+}
+
+/**
+ * Single source of truth for Support & Requests access:
+ * - `SUPER_ADMIN` & `SCHOOL_ADMIN` always return `true`
+ * - `ASSOCIATE_ADMIN` returns `true` ONLY when active AND `associatePermissions` includes `'support'`
+ * - `SCHOOL_ASSOCIATE_ADMIN` returns `true` ONLY when active AND `campusPermissions` includes `'support'`
+ * - All other roles (`TEACHER`, `DRIVER`, `STUDENT_PARENT`) return `false`
+ */
+export function hasSupportPermission(
+  user:
+    | Pick<AuthUser, 'role' | 'associatePermissions' | 'campusPermissions' | 'isActive'>
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN') return true;
+  if (user.role === 'ASSOCIATE_ADMIN') {
+    if (user.isActive === false) return false;
+    return Array.isArray(user.associatePermissions) && user.associatePermissions.includes('support');
+  }
+  if (user.role === 'SCHOOL_ASSOCIATE_ADMIN') {
+    if (user.isActive === false) return false;
+    return Array.isArray(user.campusPermissions) && user.campusPermissions.includes('support');
+  }
+  return false;
 }
 
 export interface CreateSupportTicketInput {

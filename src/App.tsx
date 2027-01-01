@@ -31,7 +31,9 @@ import {
   AssociatePermissionKey,
   SchoolAssociateModuleKey,
   canViewFinancials,
+  getAssociateFirstAllowedRoute,
   hasAnyAssociateBillingPermission,
+  hasSupportPermission,
 } from './lib/types';
 
 function ProtectedDashboardRoute() {
@@ -89,9 +91,13 @@ function PrincipalFinancialRoute({
 }
 
 function SupportRouteGuard({ children }: { children: React.ReactNode }) {
-  const { activeRole, isDriverSession } = useTenant();
-  if (!isDriverSession && (activeRole === 'SCHOOL_ADMIN' || activeRole === 'SUPER_ADMIN')) {
+  const { activeRole, currentUser, isDriverSession } = useTenant();
+  if (!isDriverSession && hasSupportPermission(currentUser)) {
     return <>{children}</>;
+  }
+  if (activeRole === 'ASSOCIATE_ADMIN') {
+    const firstAllowed = getAssociateFirstAllowedRoute(currentUser?.associatePermissions);
+    return <Navigate to={firstAllowed === '/login' ? '/dashboard' : firstAllowed} replace />;
   }
   return <Navigate to="/dashboard" replace />;
 }

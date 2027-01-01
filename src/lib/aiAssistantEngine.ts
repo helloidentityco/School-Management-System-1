@@ -34,6 +34,7 @@ import {
   formatNumber,
   formatPKR,
   getTodayIsoDate,
+  hasSupportPermission,
   isLeaveApproved,
   isStudentAssignedToTeacher,
   normalizeAssignedClasses,
@@ -110,8 +111,92 @@ export interface AiAssistantContextSnapshot {
   allStudents?: StudentRecord[];
   allStaffMembers?: StaffMember[];
   allFeeSlips?: FeeSlip[];
+  allDrivers?: DriverRecord[];
+  allStudentAttendance?: StudentAttendanceRecord[];
+  allEmployeeAttendance?: EmployeeAttendanceRecord[];
+  allStaffPayslips?: StaffPayslipRecord[];
+  allDriverPayslips?: DriverPayslipRecord[];
+  allCashLedgerEntries?: CashLedgerEntry[];
   allClassSectionsBySchool?: ClassSectionsBySchool;
   supportTickets?: SupportTicket[];
+}
+
+export interface BranchDriverEntry {
+  id: string;
+  name: string;
+  driverName: string;
+  phone: string;
+  contactNo: string;
+  cnic?: string;
+  licenseNumber?: string;
+  vanName: string;
+  vehicleNumber: string;
+  vehicleType: 'School Van' | 'Outsourced';
+  routeName: string;
+  route: string;
+  assignedStudentsCount: number;
+  status: string;
+  monthlySalaryPkr?: number;
+  ratePkr?: number;
+  schoolId: string;
+  campusName: string;
+}
+
+export interface BranchStudentEntry {
+  id: string;
+  admissionNo: string;
+  name: string;
+  gender?: string;
+  className: string;
+  section: string;
+  fatherName?: string;
+  motherName?: string;
+  guardianName?: string;
+  contactPhone?: string;
+  guardianEmail?: string;
+  portalLoginId?: string;
+  admissionDate?: string;
+  status: string;
+  assignedTransport?: string;
+  monthlyFeePkr?: number;
+  pendingDuesPkr?: number;
+  schoolId: string;
+  campusName: string;
+}
+
+export interface BranchStaffEntry {
+  id: string;
+  name: string;
+  role: string;
+  department?: string;
+  phone?: string;
+  email?: string;
+  joiningDate?: string;
+  shiftTiming?: string;
+  assignedClasses?: string[];
+  leaveBalance?: number;
+  status: string;
+  monthlySalaryPkr?: number;
+  latestPayrollStatus?: string;
+  schoolId: string;
+  campusName: string;
+}
+
+export interface BranchTodayAttendanceSummary {
+  students: {
+    markedCount: number;
+    present: number;
+    absent: number;
+    late: number;
+    leave: number;
+  };
+  employees: {
+    markedCount: number;
+    present: number;
+    absent: number;
+    halfDay: number;
+    onLeave: number;
+  };
 }
 
 export interface BranchNetworkBranchSummary {
@@ -123,8 +208,17 @@ export interface BranchNetworkBranchSummary {
   principalOrHead: string;
   totalStudents: number;
   totalStaff: number;
+  totalDrivers: number;
   activeClassesCount: number;
+  classes: string[];
+  todayAttendanceSummary: BranchTodayAttendanceSummary;
   pendingFeeDuesPkr?: number;
+  monthlyExpensesPkr?: number;
+  totalExpensesPkr?: number;
+  payrollTotalPkr?: number;
+  drivers: BranchDriverEntry[];
+  students: BranchStudentEntry[];
+  staff: BranchStaffEntry[];
 }
 
 export interface BranchNetworkOverview {
@@ -134,6 +228,7 @@ export interface BranchNetworkOverview {
   totalLinkedBranches: number;
   networkTotalStudents: number;
   networkTotalStaff: number;
+  networkTotalDrivers: number;
   networkPendingFeeDuesPkr?: number;
   branches: BranchNetworkBranchSummary[];
 }
@@ -218,6 +313,53 @@ function computePendingDuesForSchool(feeSlips: FeeSlip[] | undefined, schoolId: 
   return total;
 }
 
+function extractOptionalStringField(record: object, keys: string[]): string | undefined {
+  const rec = record as Record<string, unknown>;
+  for (const key of keys) {
+    const val = rec[key];
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return undefined;
+}
+
+function listActiveClassLabelsForSchool(
+  school: School,
+  allClassSections?: ClassSectionsBySchool
+): string[] {
+  const campusMap = allClassSections?.[school.id];
+  if (!campusMap || typeof campusMap !== 'object') return [];
+  const labels: string[] = [];
+  for (const [cls, sections] of Object.entries(campusMap)) {
+    if (Array.isArray(sections) && sections.length > 0) {
+      labels.push(`${normalizeClassLabel(cls)} (${sortSectionLabels(sections).join(', ')})`);
+    }
+  }
+  return labels;
+}
+
+function computeBranchExpensesTotals(
+  entries: CashLedgerEntry[] | undefined,
+  schoolId: string,
+  monthPrefix: string
+): { monthlyExpensesPkr: number; totalExpensesPkr: number } {
+  if (!Array.isArray(entries)) {
+    return { monthlyExpensesPkr: 0, totalExpensesPkr: 0 };
+  }
+  let monthly = 0;
+  let total = 0;
+  for (const e of entries) {
+    if (e.tenantId !== schoolId || e.type === 'CASH_IN') continue;
+    const amt = Math.max(0, Math.round(Number(e.amountPkr) || 0));
+    total += amt;
+    if (typeof e.date === 'string' && e.date.startsWith(monthPrefix)) {
+      monthly += amt;
+    }
+  }
+  return { monthlyExpensesPkr: monthly, totalExpensesPkr: total };
+}
+
 /**
  * Strictly builds multi-branch network overview ONLY for:
  * - Root Main Campus `SCHOOL_ADMIN` (`!activeSchool.parentSchoolId`)
@@ -238,32 +380,240 @@ export function buildBranchNetworkOverview(
     return undefined;
   }
 
+  const today = getTodayIsoDate();
+  const currentMonthPrefix = today.slice(0, 7);
   const schools = Array.isArray(snapshot.schools) ? snapshot.schools : [];
   const activeSchoolId = activeSchool?.id || snapshot.schoolId || '';
   const allowFinancial =
     roleCanViewFinancials(role) &&
     (snapshot.canViewFinancials === undefined ? true : Boolean(snapshot.canViewFinancials));
 
-  const studentsSource = Array.isArray(snapshot.allStudents) ? snapshot.allStudents : undefined;
-  const staffSource = Array.isArray(snapshot.allStaffMembers) ? snapshot.allStaffMembers : undefined;
-  const feeSlipsSource = allowFinancial && Array.isArray(snapshot.allFeeSlips)
-    ? snapshot.allFeeSlips
-    : undefined;
-  const sectionsBySchool = snapshot.allClassSectionsBySchool;
+  const studentsSource = Array.isArray(snapshot.allStudents)
+    ? snapshot.allStudents
+    : Array.isArray(snapshot.students)
+    ? snapshot.students
+    : [];
+  const staffSource = Array.isArray(snapshot.allStaffMembers)
+    ? snapshot.allStaffMembers
+    : Array.isArray(snapshot.staffMembers)
+    ? snapshot.staffMembers
+    : [];
+  const driversSource = Array.isArray(snapshot.allDrivers)
+    ? snapshot.allDrivers
+    : Array.isArray(snapshot.drivers)
+    ? snapshot.drivers
+    : [];
+  const studentAttendanceSource = Array.isArray(snapshot.allStudentAttendance)
+    ? snapshot.allStudentAttendance
+    : Array.isArray(snapshot.studentAttendance)
+    ? snapshot.studentAttendance
+    : [];
+  const employeeAttendanceSource = Array.isArray(snapshot.allEmployeeAttendance)
+    ? snapshot.allEmployeeAttendance
+    : Array.isArray(snapshot.employeeAttendance)
+    ? snapshot.employeeAttendance
+    : [];
+  const feeSlipsSource =
+    allowFinancial && Array.isArray(snapshot.allFeeSlips)
+      ? snapshot.allFeeSlips
+      : allowFinancial && Array.isArray(snapshot.feeSlips)
+      ? snapshot.feeSlips
+      : undefined;
+  const staffPayslipsSource =
+    allowFinancial && Array.isArray(snapshot.allStaffPayslips)
+      ? snapshot.allStaffPayslips
+      : allowFinancial && Array.isArray(snapshot.staffPayslips)
+      ? snapshot.staffPayslips
+      : [];
+  const cashLedgerSource =
+    allowFinancial && Array.isArray(snapshot.allCashLedgerEntries)
+      ? snapshot.allCashLedgerEntries
+      : allowFinancial && Array.isArray(snapshot.cashLedgerEntries)
+      ? snapshot.cashLedgerEntries
+      : undefined;
+  const sectionsBySchool =
+    snapshot.allClassSectionsBySchool ??
+    (snapshot.classSectionsBySchool &&
+    typeof snapshot.classSectionsBySchool === 'object' &&
+    !Object.values(snapshot.classSectionsBySchool).every((v) => Array.isArray(v))
+      ? (snapshot.classSectionsBySchool as ClassSectionsBySchool)
+      : undefined);
+
+  const hasAllStudentsProp = Array.isArray(snapshot.allStudents);
+  const hasAllStaffProp = Array.isArray(snapshot.allStaffMembers);
+  const hasAllDriversProp = Array.isArray(snapshot.allDrivers);
+
+  const latestStaffPayslipById = new Map<string, { payMonth: string; status: string; netPayablePkr: number }>();
+  if (allowFinancial) {
+    for (const ps of staffPayslipsSource) {
+      const prev = latestStaffPayslipById.get(ps.staffId);
+      if (!prev || String(ps.payMonth || '') >= prev.payMonth) {
+        latestStaffPayslipById.set(ps.staffId, {
+          payMonth: String(ps.payMonth || ''),
+          status: String(ps.status || 'Pending'),
+          netPayablePkr: computePayslipNetPayable(ps.baseSalary, ps.bonus, ps.deductions),
+        });
+      }
+    }
+  }
 
   const targetSchools =
     role === 'SUPER_ADMIN'
       ? schools.filter((s) => s.id !== activeSchoolId)
       : schools.filter((s) => Boolean(activeSchoolId) && s.parentSchoolId === activeSchoolId);
 
+  const buildPendingByStudent = (branchId: string): Map<string, number> => {
+    const map = new Map<string, number>();
+    if (!feeSlipsSource) return map;
+    for (const slip of feeSlipsSource) {
+      if (slip.schoolId !== branchId || !slip.studentId) continue;
+      const totals = calculateFeeSlipTotals({
+        tuitionFee: slip.tuitionFee ?? 0,
+        transportFee: slip.transportFee ?? 0,
+        otherCharges: slip.otherCharges ?? 0,
+        discount: slip.discount ?? 0,
+        paidAmount: slip.paidAmount ?? 0,
+      });
+      map.set(slip.studentId, (map.get(slip.studentId) ?? 0) + totals.balanceDue);
+    }
+    return map;
+  };
+
   const branches: BranchNetworkBranchSummary[] = targetSchools.map((branch) => {
-    const totalStudents = studentsSource
-      ? studentsSource.filter((s) => s.schoolId === branch.id).length
-      : Math.max(0, Math.round(Number(branch.stats?.studentsCount) || 0));
-    const totalStaff = staffSource
-      ? staffSource.filter((m) => m.schoolId === branch.id).length
-      : Math.max(0, Math.round(Number(branch.stats?.staffCount) || 0));
-    const activeClassesCount = countActiveClassesForSchool(branch, sectionsBySchool);
+    const branchStudentsRaw = studentsSource.filter((s) => s.schoolId === branch.id);
+    const branchStaffRaw = staffSource.filter((m) => m.schoolId === branch.id);
+    const branchDriversRaw = driversSource.filter((d) => d.schoolId === branch.id);
+    const driverById = new Map(branchDriversRaw.map((d) => [d.id, d]));
+    const pendingByStudent = buildPendingByStudent(branch.id);
+
+    const classes = listActiveClassLabelsForSchool(branch, sectionsBySchool);
+    const activeClassesCount =
+      classes.length > 0 ? classes.length : countActiveClassesForSchool(branch, sectionsBySchool);
+
+    const branchStuToday = studentAttendanceSource.filter(
+      (r) => r.schoolId === branch.id && r.date === today
+    );
+    const branchEmpToday = employeeAttendanceSource.filter(
+      (r) => r.schoolId === branch.id && r.date === today
+    );
+
+    const drivers: BranchDriverEntry[] = branchDriversRaw.map((d) => {
+      const isSchoolVan = normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN';
+      const linkedCount =
+        branchStudentsRaw.filter((s) => s.assignedDriverId === d.id).length ||
+        d.assignedStudentsCount ||
+        0;
+      const cnic = extractOptionalStringField(d, ['cnic', 'driverCnic']);
+      const licenseNumber = extractOptionalStringField(d, ['licenseNumber', 'licenseNo', 'drivingLicense']);
+      const route = d.routeArea || '—';
+      const salary = isSchoolVan ? Math.max(0, Math.round(Number(d.monthlySalary) || 0)) : 0;
+      return {
+        id: d.id,
+        name: d.driverName,
+        driverName: d.driverName,
+        phone: d.contactNo || '—',
+        contactNo: d.contactNo || '—',
+        ...(cnic ? { cnic } : {}),
+        ...(licenseNumber ? { licenseNumber } : {}),
+        vanName: d.vanName || '—',
+        vehicleNumber: d.vehicleNumber || '—',
+        vehicleType: isSchoolVan ? 'School Van' : 'Outsourced',
+        routeName: route,
+        route,
+        assignedStudentsCount: linkedCount,
+        status: d.status || 'Active',
+        ...(allowFinancial ? { monthlySalaryPkr: salary, ratePkr: salary } : {}),
+        schoolId: branch.id,
+        campusName: branch.name,
+      };
+    });
+
+    const students: BranchStudentEntry[] = branchStudentsRaw.map((s) => {
+      const assignedDriver = s.assignedDriverId ? driverById.get(s.assignedDriverId) : undefined;
+      return {
+        id: s.id,
+        admissionNo: s.admissionNo,
+        name: s.name,
+        ...(s.gender ? { gender: s.gender } : {}),
+        className: normalizeClassLabel(s.className),
+        section: s.section,
+        ...(s.fatherName || s.parentName ? { fatherName: s.fatherName || s.parentName } : {}),
+        ...(s.motherName ? { motherName: s.motherName } : {}),
+        ...(s.guardianName ? { guardianName: s.guardianName } : {}),
+        ...(s.contactPhone || s.phone ? { contactPhone: s.contactPhone || s.phone } : {}),
+        ...(s.guardianEmail || s.parentEmail
+          ? { guardianEmail: s.guardianEmail || s.parentEmail }
+          : {}),
+        ...(s.loginId ? { portalLoginId: s.loginId } : {}),
+        ...(s.admissionDate ? { admissionDate: formatIsoDateReadable(s.admissionDate) } : {}),
+        status: s.status || 'Active',
+        ...(assignedDriver
+          ? {
+              assignedTransport: `${assignedDriver.vanName} (${assignedDriver.driverName}${
+                assignedDriver.routeArea ? ` · ${assignedDriver.routeArea}` : ''
+              })`,
+            }
+          : {}),
+        ...(allowFinancial
+          ? {
+              monthlyFeePkr: Math.max(0, Math.round(Number(s.monthlyFee) || 0)),
+              pendingDuesPkr: pendingByStudent.get(s.id) ?? 0,
+            }
+          : {}),
+        schoolId: branch.id,
+        campusName: branch.name,
+      };
+    });
+
+    const staff: BranchStaffEntry[] = branchStaffRaw.map((m) => {
+      const latestSlip = latestStaffPayslipById.get(m.id);
+      return {
+        id: m.id,
+        name: m.name,
+        role: normalizeStaffRoleName(m.roleTitle) || 'Staff',
+        ...(m.department ? { department: m.department } : {}),
+        ...(m.phone ? { phone: m.phone } : {}),
+        ...(m.email ? { email: m.email } : {}),
+        ...(m.joiningDate ? { joiningDate: formatIsoDateReadable(m.joiningDate) } : {}),
+        ...(m.shiftStartTime && m.shiftEndTime
+          ? { shiftTiming: `${m.shiftStartTime} – ${m.shiftEndTime}` }
+          : {}),
+        ...(Array.isArray(m.assignedClasses) && m.assignedClasses.length > 0
+          ? { assignedClasses: m.assignedClasses }
+          : {}),
+        ...(typeof m.leaveBalance === 'number' ? { leaveBalance: m.leaveBalance } : {}),
+        status: m.status || 'Active',
+        ...(allowFinancial
+          ? {
+              monthlySalaryPkr: Math.max(0, Math.round(Number(m.monthlySalary) || 0)),
+              ...(latestSlip
+                ? {
+                    latestPayrollStatus: `${latestSlip.status} (${latestSlip.payMonth} · PKR ${latestSlip.netPayablePkr.toLocaleString('en-US')})`,
+                  }
+                : {}),
+            }
+          : {}),
+        schoolId: branch.id,
+        campusName: branch.name,
+      };
+    });
+
+    const totalStudents = hasAllStudentsProp
+      ? branchStudentsRaw.length
+      : Math.max(branchStudentsRaw.length, Math.round(Number(branch.stats?.studentsCount) || 0));
+    const totalStaff = hasAllStaffProp
+      ? branchStaffRaw.length
+      : Math.max(branchStaffRaw.length, Math.round(Number(branch.stats?.staffCount) || 0));
+    const totalDrivers = hasAllDriversProp ? branchDriversRaw.length : drivers.length;
+
+    const staffPayrollRoll = branchStaffRaw.reduce(
+      (sum, m) => sum + Math.max(0, Math.round(Number(m.monthlySalary) || 0)),
+      0
+    );
+    const driverPayrollRoll = branchDriversRaw
+      .filter((d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN')
+      .reduce((sum, d) => sum + Math.max(0, Math.round(Number(d.monthlySalary) || 0)), 0);
+    const expTotals = computeBranchExpensesTotals(cashLedgerSource, branch.id, currentMonthPrefix);
 
     const summary: BranchNetworkBranchSummary = {
       id: branch.id,
@@ -274,22 +624,53 @@ export function buildBranchNetworkOverview(
       principalOrHead: branch.adminName || '—',
       totalStudents,
       totalStaff,
+      totalDrivers,
       activeClassesCount,
+      classes,
+      todayAttendanceSummary: {
+        students: {
+          markedCount: branchStuToday.length,
+          present: branchStuToday.filter((r) => r.status === 'Present').length,
+          absent: branchStuToday.filter((r) => r.status === 'Absent').length,
+          late: branchStuToday.filter((r) => r.status === 'Late').length,
+          leave: branchStuToday.filter((r) => r.status === 'Leave').length,
+        },
+        employees: {
+          markedCount: branchEmpToday.length,
+          present: branchEmpToday.filter((r) => r.status === 'Present').length,
+          absent: branchEmpToday.filter((r) => r.status === 'Absent').length,
+          halfDay: branchEmpToday.filter((r) => r.status === 'Half Day').length,
+          onLeave: branchEmpToday.filter((r) => r.status === 'On Leave').length,
+        },
+      },
+      drivers,
+      students,
+      staff,
     };
 
-    if (allowFinancial && feeSlipsSource) {
-      summary.pendingFeeDuesPkr = computePendingDuesForSchool(feeSlipsSource, branch.id);
+    if (allowFinancial) {
+      if (feeSlipsSource) {
+        summary.pendingFeeDuesPkr = computePendingDuesForSchool(feeSlipsSource, branch.id);
+      }
+      if (cashLedgerSource) {
+        summary.monthlyExpensesPkr = expTotals.monthlyExpensesPkr;
+        summary.totalExpensesPkr = expTotals.totalExpensesPkr;
+      }
+      summary.payrollTotalPkr = staffPayrollRoll + driverPayrollRoll;
     }
 
     return summary;
   });
 
-  const mainStudents = studentsSource
+  const mainStudents = hasAllStudentsProp
     ? studentsSource.filter((s) => s.schoolId === activeSchoolId).length
     : (snapshot.students ?? []).length;
-  const mainStaff = staffSource
+  const mainStaff = hasAllStaffProp
     ? staffSource.filter((m) => m.schoolId === activeSchoolId).length
     : (snapshot.staffMembers ?? []).length;
+  const mainDrivers = hasAllDriversProp
+    ? driversSource.filter((d) => d.schoolId === activeSchoolId).length
+    : (snapshot.drivers ?? []).length;
   const mainPending =
     allowFinancial && feeSlipsSource
       ? computePendingDuesForSchool(feeSlipsSource, activeSchoolId)
@@ -299,6 +680,8 @@ export function buildBranchNetworkOverview(
     mainStudents + branches.reduce((sum, b) => sum + b.totalStudents, 0);
   const networkTotalStaff =
     mainStaff + branches.reduce((sum, b) => sum + b.totalStaff, 0);
+  const networkTotalDrivers =
+    mainDrivers + branches.reduce((sum, b) => sum + b.totalDrivers, 0);
   const networkPendingFeeDuesPkr =
     allowFinancial && feeSlipsSource
       ? (mainPending ?? 0) + branches.reduce((sum, b) => sum + (b.pendingFeeDuesPkr ?? 0), 0)
@@ -311,6 +694,7 @@ export function buildBranchNetworkOverview(
     totalLinkedBranches: branches.length,
     networkTotalStudents,
     networkTotalStaff,
+    networkTotalDrivers,
     ...(networkPendingFeeDuesPkr !== undefined ? { networkPendingFeeDuesPkr } : {}),
     branches,
   };
@@ -436,24 +820,54 @@ export interface SupportSummary {
   latestTickets: SupportSummaryTicket[];
 }
 
+function canSnapshotAccessSupport(snapshot: AiAssistantContextSnapshot): boolean {
+  const role = snapshot.activeRole;
+  if (role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN') return true;
+  if (role === 'SCHOOL_ASSOCIATE_ADMIN') {
+    if (snapshot.activeUser) {
+      return hasSupportPermission({
+        role,
+        campusPermissions: snapshot.activeUser.campusPermissions,
+        associatePermissions: snapshot.activeUser.associatePermissions,
+        isActive: snapshot.activeUser.isActive,
+      });
+    }
+    return (
+      Array.isArray(snapshot.allowedCampusModules) &&
+      snapshot.allowedCampusModules.includes('support')
+    );
+  }
+  if (role === 'ASSOCIATE_ADMIN') {
+    return hasSupportPermission(snapshot.activeUser ?? null);
+  }
+  return false;
+}
+
 /**
  * Strictly builds Direct Support & Custom Requests summary ONLY for:
  * - `SCHOOL_ADMIN` (Principal — scoped to own campus + linked child branches)
  * - `SUPER_ADMIN` (Platform owner — all schools)
- * Returns `undefined` for `TEACHER`, `DRIVER`, `STUDENT_PARENT`, `SCHOOL_ASSOCIATE_ADMIN`, and `ASSOCIATE_ADMIN`.
+ * - `SCHOOL_ASSOCIATE_ADMIN` (ONLY when `'support'` is checked — strictly own campus only)
+ * - `ASSOCIATE_ADMIN` (ONLY when `'support'` is checked — all schools)
+ * Returns `undefined` for unchecked/inactive Associate Admins, `TEACHER`, `DRIVER`, and `STUDENT_PARENT`.
  */
 export function buildSupportSummary(
   snapshot: AiAssistantContextSnapshot
 ): SupportSummary | undefined {
   const role = snapshot.activeRole;
-  if (role !== 'SUPER_ADMIN' && role !== 'SCHOOL_ADMIN') {
+  if (!canSnapshotAccessSupport(snapshot)) {
     return undefined;
   }
 
   const rawTickets = Array.isArray(snapshot.supportTickets) ? snapshot.supportTickets : [];
   let scopedTickets = rawTickets;
 
-  if (role === 'SCHOOL_ADMIN') {
+  if (role === 'SCHOOL_ASSOCIATE_ADMIN') {
+    const activeSchoolId = snapshot.activeSchool?.id || snapshot.schoolId || '';
+    scopedTickets = activeSchoolId
+      ? rawTickets.filter((t) => t.schoolId === activeSchoolId)
+      : [];
+  } else if (role === 'SCHOOL_ADMIN') {
     const activeSchoolId = snapshot.activeSchool?.id || snapshot.schoolId || '';
     const isRootMain = !snapshot.activeSchool?.parentSchoolId;
     const allowedIds = new Set<string>();
@@ -1342,14 +1756,29 @@ function tryHandleEntityDetailLookup(
     ? false
     : data.canFinancial || (isCampusAssociate && allowedMods.has('payroll'));
 
+  const isRootLeadership =
+    !options.isTeacher &&
+    (data.activeRole === 'SUPER_ADMIN' ||
+      (data.activeRole === 'SCHOOL_ADMIN' && !rawSnapshot.activeSchool?.parentSchoolId));
+
   const candidates = {
     students: canStudents
       ? options.isTeacher
         ? options.teacherStudents ?? []
+        : isRootLeadership && Array.isArray(rawSnapshot.allStudents) && rawSnapshot.allStudents.length > 0
+        ? rawSnapshot.allStudents
         : data.students
       : [],
-    staff: canHr ? data.staffMembers : [],
-    drivers: canTransport ? data.drivers : [],
+    staff: canHr
+      ? isRootLeadership && Array.isArray(rawSnapshot.allStaffMembers) && rawSnapshot.allStaffMembers.length > 0
+        ? rawSnapshot.allStaffMembers
+        : data.staffMembers
+      : [],
+    drivers: canTransport
+      ? isRootLeadership && Array.isArray(rawSnapshot.allDrivers) && rawSnapshot.allDrivers.length > 0
+        ? rawSnapshot.allDrivers
+        : data.drivers
+      : [],
   };
 
   if (
@@ -2850,35 +3279,438 @@ function formatBranchCardLine(
     showFinancials && typeof b.pendingFeeDuesPkr === 'number'
       ? ` · ${isUrdu ? 'Baqaya Fees' : 'Pending Dues'}: **${formatPKR(b.pendingFeeDuesPkr)}**`
       : '';
-  return `• **${b.name}** (${b.city} · ${b.status}${b.campusLevel === 'Main Campus' ? ' · Main Campus' : ''})\n  – ${isUrdu ? 'Principal/Head' : 'Head'}: ${b.principalOrHead} · Students: **${formatNumber(b.totalStudents)}** · Staff: **${formatNumber(b.totalStaff)}** · Classes: **${formatNumber(b.activeClassesCount)}**${duesPart}`;
+  return `• **${b.name}** (${b.city} · ${b.status}${b.campusLevel === 'Main Campus' ? ' · Main Campus' : ''})\n  – ${isUrdu ? 'Principal/Head' : 'Head'}: ${b.principalOrHead} · Students: **${formatNumber(b.totalStudents)}** · Staff: **${formatNumber(b.totalStaff)}** · Drivers: **${formatNumber(b.totalDrivers)}** · Classes: **${formatNumber(b.activeClassesCount)}**${duesPart}`;
+}
+
+const GENERIC_BRANCH_TOKENS = new Set([
+  'campus',
+  'branch',
+  'school',
+  'academy',
+  'college',
+  'international',
+  'public',
+  'high',
+  'model',
+  'education',
+  'system',
+  'main',
+  'head',
+  'the',
+  'and',
+  'for',
+  'city',
+]);
+
+function findMatchingBranchInText(
+  text: string,
+  branches: BranchNetworkBranchSummary[]
+): BranchNetworkBranchSummary | undefined {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized || branches.length === 0) return undefined;
+
+  // 1. Exact full branch name match
+  const exact = branches.find((b) => {
+    const full = b.name.trim().toLowerCase();
+    return full.length >= 4 && normalized.includes(full);
+  });
+  if (exact) return exact;
+
+  // 2. Distinctive token match (e.g., "korangi", "gulshan", or any newly created branch name)
+  let best: { branch: BranchNetworkBranchSummary; score: number } | null = null;
+  for (const b of branches) {
+    const tokens = b.name
+      .trim()
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((tok) => tok.length >= 3 && !GENERIC_BRANCH_TOKENS.has(tok));
+    let score = 0;
+    for (const tok of tokens) {
+      if (new RegExp(`\\b${escapeRegExp(tok)}\\b`, 'i').test(normalized)) {
+        score += tok.length;
+      }
+    }
+    if (score > 0 && (!best || score > best.score)) {
+      best = { branch: b, score };
+    }
+  }
+  return best?.branch;
+}
+
+interface BranchTopicIntent {
+  drivers: boolean;
+  students: boolean;
+  staff: boolean;
+  attendance: boolean;
+  fees: boolean;
+  payroll: boolean;
+  expenses: boolean;
+  classes: boolean;
+}
+
+function detectBranchTopics(q: string): BranchTopicIntent {
+  return {
+    drivers:
+      /(?:ڈرائیور|گاڑی|وین|روٹ|ٹرانسپورٹ|بس)/.test(q) ||
+      matchesAny(q, [
+        /\bdrivers?\b/,
+        /\bdrive\b/,
+        /\bvans?\b/,
+        /\bbus(?:es)?\b/,
+        /\bgaari\b/,
+        /\broute(?:s)?\b/,
+        /\btransport\b/,
+        /\bvehicle(?:s)?\b/,
+        /\bfleet\b/,
+      ]),
+    students:
+      /(?:طلباء|طالب|بچے|داخلہ)/.test(q) ||
+      matchesAny(q, [
+        /\bstudents?\b/,
+        /\btalba\b/,
+        /\bbach(?:a|ay|e|on)\b/,
+        /\bpupils?\b/,
+        /\benroll(?:ment|ed)?\b/,
+        /\badmissions?\b/,
+      ]),
+    staff:
+      /(?:اسٹاف|اساتذہ|استاد|ٹیچر|عملہ|ملازم)/.test(q) ||
+      matchesAny(q, [
+        /\bstaff\b/,
+        /\bteachers?\b/,
+        /\bustad\b/,
+        /\bemployees?\b/,
+        /\bfaculty\b/,
+        /\bhr\b/,
+      ]),
+    attendance:
+      /(?:حاضری|غیر\s*حاضر)/.test(q) ||
+      matchesAny(q, [
+        /\battendance\b/,
+        /\bhazri\b/,
+        /\bhaazri\b/,
+        /\bpresent\b/,
+        /\babsent\b/,
+      ]),
+    fees:
+      /(?:فیس|چالان|واؤچر|بقایا|وصولی)/.test(q) ||
+      matchesAny(q, [
+        /\bfees?\b/,
+        /\bchallans?\b/,
+        /\bvouchers?\b/,
+        /\bdues\b/,
+        /\bbaqaya\b/,
+        /\btuition\b/,
+        /\bcollection\b/,
+      ]),
+    payroll:
+      /(?:تنخواہ|پے\s*رول)/.test(q) ||
+      matchesAny(q, [
+        /\bpayroll\b/,
+        /\bsalar(?:y|ies)\b/,
+        /\bpayslips?\b/,
+        /\btankhw(?:a|ah)\b/,
+      ]),
+    expenses:
+      /(?:خرچہ|خرچے|اخراجات|نقدی)/.test(q) ||
+      matchesAny(q, [
+        /\bexpenses?\b/,
+        /\bkharch(?:a|e|ay|oon)?\b/,
+        /\bpetty\s*cash\b/,
+        /\bcash\s*in\s*hand\b/,
+        /\bledger\b/,
+      ]),
+    classes:
+      /(?:کلاس|کلاسز|سیکشن)/.test(q) ||
+      matchesAny(q, [/\bclass(?:es)?\b/, /\bsections?\b/]),
+  };
+}
+
+function hasAnyBranchTopic(topics: BranchTopicIntent): boolean {
+  return (
+    topics.drivers ||
+    topics.students ||
+    topics.staff ||
+    topics.attendance ||
+    topics.fees ||
+    topics.payroll ||
+    topics.expenses ||
+    topics.classes
+  );
+}
+
+function formatBranchDetailReply(
+  b: BranchNetworkBranchSummary,
+  topics: BranchTopicIntent,
+  isUrdu: boolean,
+  canFinancial: boolean
+): AiAssistantResponse {
+  const anyTopic = hasAnyBranchTopic(topics);
+  const sections: string[] = [];
+
+  if (!anyTopic) {
+    const lines = [
+      `**${b.name}** (${b.campusLevel}) — ${isUrdu ? 'Mukammal Branch Details' : 'Complete Branch Overview'}`,
+      `• **${isUrdu ? 'Shehar (City)' : 'City'}**: ${b.city}`,
+      `• **Status**: ${b.status}`,
+      `• **Principal / Head**: ${b.principalOrHead}`,
+      `• **${isUrdu ? 'Enrolled Students' : 'Enrolled Students'}**: **${formatNumber(b.totalStudents)}**`,
+      `• **HR Staff**: **${formatNumber(b.totalStaff)}**`,
+      `• **Drivers / Vans**: **${formatNumber(b.totalDrivers)}**`,
+      `• **Active Classes**: **${formatNumber(b.activeClassesCount)}**${
+        b.classes.length > 0 ? ` (${b.classes.slice(0, 6).join(', ')}${b.classes.length > 6 ? '…' : ''})` : ''
+      }`,
+      `• **${isUrdu ? 'Aaj ki Student Attendance' : "Today's Student Attendance"}**: ${
+        b.todayAttendanceSummary.students.markedCount > 0
+          ? `${b.todayAttendanceSummary.students.present} Present · ${b.todayAttendanceSummary.students.absent} Absent · ${b.todayAttendanceSummary.students.late} Late · ${b.todayAttendanceSummary.students.leave} Leave`
+          : isUrdu
+          ? 'Abhi mark nahi hui'
+          : 'Not marked yet'
+      }`,
+    ];
+    if (canFinancial) {
+      if (typeof b.pendingFeeDuesPkr === 'number') {
+        lines.push(`• **Pending Fee Dues**: **${formatPKR(b.pendingFeeDuesPkr)}**`);
+      }
+      if (typeof b.payrollTotalPkr === 'number') {
+        lines.push(`• **Monthly Payroll Roll**: **${formatPKR(b.payrollTotalPkr)}**`);
+      }
+      if (typeof b.monthlyExpensesPkr === 'number') {
+        lines.push(
+          `• **Expenses**: **${formatPKR(b.monthlyExpensesPkr)}** this month${
+            typeof b.totalExpensesPkr === 'number' && b.totalExpensesPkr !== b.monthlyExpensesPkr
+              ? ` (${formatPKR(b.totalExpensesPkr)} total recorded)`
+              : ''
+          }`
+        );
+      }
+    }
+    return {
+      replyText: lines.join('\n'),
+      suggestedFollowUps: [
+        `${b.name} ke drivers dikhao`,
+        `${b.name} ke students batao`,
+        `${b.name} ka staff record do`,
+        'Hamari kitni branches hain?',
+      ],
+    };
+  }
+
+  sections.push(
+    `**${b.name}** (${b.city} · ${b.status}) — ${isUrdu ? 'Branch Data Report' : 'Branch Data Report'}`
+  );
+
+  if (topics.drivers) {
+    if (b.drivers.length === 0) {
+      sections.push(
+        isUrdu
+          ? `\n**Drivers & Transport (0)**: **${b.name}** mein abhi koi driver ya van register nahi hai.`
+          : `\n**Drivers & Transport (0)**: No drivers or vans are currently registered for **${b.name}**.`
+      );
+    } else {
+      sections.push(
+        `\n**Drivers & Transport (${formatNumber(b.drivers.length)}) — ${b.name}:**`
+      );
+      for (const d of b.drivers) {
+        const parts = [
+          `• **${d.driverName}** (${d.status}) — ${d.vehicleType}: **${d.vanName}** (${d.vehicleNumber})`,
+          `  – Phone: ${d.phone} · Route: ${d.routeName} · Students: **${formatNumber(d.assignedStudentsCount)}**`,
+        ];
+        if (d.cnic) parts[1] += ` · CNIC: ${d.cnic}`;
+        if (d.licenseNumber) parts[1] += ` · License: ${d.licenseNumber}`;
+        if (canFinancial && typeof d.monthlySalaryPkr === 'number') {
+          parts[1] += ` · Salary: **${formatPKR(d.monthlySalaryPkr)}/mo**`;
+        }
+        sections.push(parts.join('\n'));
+      }
+    }
+  }
+
+  if (topics.students) {
+    if (b.students.length === 0) {
+      sections.push(
+        isUrdu
+          ? `\n**Students (0)**: **${b.name}** mein abhi koi student record nahi hai.`
+          : `\n**Students (0)**: No student records are currently enrolled at **${b.name}**.`
+      );
+    } else {
+      sections.push(
+        `\n**Students (${formatNumber(b.students.length)}) — ${b.name}:**`
+      );
+      for (const s of b.students.slice(0, 30)) {
+        let line = `• **${s.name}** (${s.admissionNo}) — ${s.className} ${s.section} · ${s.status}`;
+        const meta: string[] = [];
+        if (s.fatherName) meta.push(`Father: ${s.fatherName}`);
+        if (s.contactPhone) meta.push(`Phone: ${s.contactPhone}`);
+        if (s.assignedTransport) meta.push(`Van: ${s.assignedTransport}`);
+        if (canFinancial && typeof s.monthlyFeePkr === 'number') {
+          meta.push(`Monthly Fee: **${formatPKR(s.monthlyFeePkr)}**`);
+        }
+        if (canFinancial && typeof s.pendingDuesPkr === 'number' && s.pendingDuesPkr > 0) {
+          meta.push(`Pending: **${formatPKR(s.pendingDuesPkr)}**`);
+        }
+        if (meta.length > 0) line += `\n  – ${meta.join(' · ')}`;
+        sections.push(line);
+      }
+      if (b.students.length > 30) {
+        sections.push(
+          isUrdu
+            ? `*...aur ${formatNumber(b.students.length - 30)} mazeed students.*`
+            : `*...and ${formatNumber(b.students.length - 30)} more students.*`
+        );
+      }
+    }
+  }
+
+  if (topics.staff) {
+    if (b.staff.length === 0) {
+      sections.push(
+        isUrdu
+          ? `\n**Teachers & Staff (0)**: **${b.name}** mein abhi koi staff record nahi hai.`
+          : `\n**Teachers & Staff (0)**: No staff records are currently registered at **${b.name}**.`
+      );
+    } else {
+      sections.push(
+        `\n**Teachers & Staff (${formatNumber(b.staff.length)}) — ${b.name}:**`
+      );
+      for (const m of b.staff.slice(0, 30)) {
+        let line = `• **${m.name}** — ${m.role} (${m.status})`;
+        const meta: string[] = [];
+        if (m.department) meta.push(m.department);
+        if (m.phone) meta.push(`Phone: ${m.phone}`);
+        if (m.email) meta.push(m.email);
+        if (m.assignedClasses && m.assignedClasses.length > 0) {
+          meta.push(`Classes: ${m.assignedClasses.join(', ')}`);
+        }
+        if (canFinancial && typeof m.monthlySalaryPkr === 'number') {
+          meta.push(`Salary: **${formatPKR(m.monthlySalaryPkr)}/mo**`);
+        }
+        if (meta.length > 0) line += `\n  – ${meta.join(' · ')}`;
+        sections.push(line);
+      }
+      if (b.staff.length > 30) {
+        sections.push(
+          isUrdu
+            ? `*...aur ${formatNumber(b.staff.length - 30)} mazeed staff members.*`
+            : `*...and ${formatNumber(b.staff.length - 30)} more staff members.*`
+        );
+      }
+    }
+  }
+
+  if (topics.attendance) {
+    const sa = b.todayAttendanceSummary.students;
+    const ea = b.todayAttendanceSummary.employees;
+    sections.push(`\n**${isUrdu ? 'Aaj ki Attendance' : "Today's Attendance"} — ${b.name}:**`);
+    sections.push(
+      `• **Students**: ${
+        sa.markedCount > 0
+          ? `**${sa.present}** Present · **${sa.absent}** Absent · **${sa.late}** Late · **${sa.leave}** Leave (${sa.markedCount} marked)`
+          : isUrdu
+          ? 'Aaj abhi mark nahi hui'
+          : 'Not marked yet today'
+      }`
+    );
+    sections.push(
+      `• **Staff**: ${
+        ea.markedCount > 0
+          ? `**${ea.present}** Present · **${ea.absent}** Absent · **${ea.halfDay}** Half Day · **${ea.onLeave}** On Leave (${ea.markedCount} marked)`
+          : isUrdu
+          ? 'Aaj abhi mark nahi hui'
+          : 'Not marked yet today'
+      }`
+    );
+  }
+
+  if (topics.fees && canFinancial) {
+    sections.push(`\n**Fee Dues — ${b.name}:**`);
+    sections.push(
+      `• **Pending Fee Dues**: **${formatPKR(b.pendingFeeDuesPkr ?? 0)}**`
+    );
+    const studentsWithDues = b.students
+      .filter((s) => (s.pendingDuesPkr ?? 0) > 0)
+      .sort((a, c) => (c.pendingDuesPkr ?? 0) - (a.pendingDuesPkr ?? 0))
+      .slice(0, 8);
+    for (const s of studentsWithDues) {
+      sections.push(
+        `  – ${s.name} (${s.className} ${s.section}): **${formatPKR(s.pendingDuesPkr ?? 0)}**`
+      );
+    }
+  }
+
+  if (topics.payroll && canFinancial) {
+    sections.push(`\n**Payroll Summary — ${b.name}:**`);
+    sections.push(
+      `• **Total Monthly Payroll Roll (Staff + School Vans)**: **${formatPKR(b.payrollTotalPkr ?? 0)}**`
+    );
+  }
+
+  if (topics.expenses && canFinancial) {
+    sections.push(`\n**Daily Expenses — ${b.name}:**`);
+    sections.push(
+      `• **This Month Expenses**: **${formatPKR(b.monthlyExpensesPkr ?? 0)}** · **Total Recorded Expenses**: **${formatPKR(b.totalExpensesPkr ?? 0)}**`
+    );
+  }
+
+  if (topics.classes) {
+    sections.push(`\n**Classes & Sections (${formatNumber(b.activeClassesCount)}) — ${b.name}:**`);
+    if (b.classes.length > 0) {
+      sections.push(`• ${b.classes.join(', ')}`);
+    } else {
+      sections.push(
+        isUrdu
+          ? '• Abhi koi class/section configure nahi hai.'
+          : '• No classes/sections configured yet.'
+      );
+    }
+  }
+
+  return {
+    replyText: sections.join('\n'),
+    suggestedFollowUps: [
+      `${b.name} ki details batao`,
+      `${b.name} ke students batao`,
+      `${b.name} ke drivers dikhao`,
+      'Hamari kitni branches hain?',
+    ],
+  };
 }
 
 function tryHandleBranchAndPlanQuery(
   q: string,
   rawSnapshot: AiAssistantContextSnapshot,
   data: NormalizedSnapshot,
-  isUrdu: boolean
+  isUrdu: boolean,
+  history: AiHistoryTurnLike[] = []
 ): AiAssistantResponse | null {
   const branchNetwork = buildBranchNetworkOverview(rawSnapshot);
   const subscriptionOverview = buildSubscriptionOverview(rawSnapshot);
   const asksBranch = isBranchNetworkQuery(q);
   const asksPlan = isSubscriptionPlanQuery(q);
+  const topics = detectBranchTopics(q);
 
-  // Check if the user mentions a specific linked branch by name (e.g., "Korangi Campus ki details batao")
-  const matchedSpecificBranch = branchNetwork
-    ? branchNetwork.branches.find((b) => {
-        const full = b.name.trim().toLowerCase();
-        if (full.length >= 4 && q.includes(full)) return true;
-        const meaningfulTokens = full
-          .split(/[^a-z0-9]+/)
-          .filter(
-            (tok) =>
-              tok.length >= 4 &&
-              !['campus', 'branch', 'school', 'academy', 'main', 'the'].includes(tok)
-          );
-        return meaningfulTokens.some((tok) => new RegExp(`\\b${escapeRegExp(tok)}\\b`, 'i').test(q));
-      })
+  // Match specific linked branch by full or partial token (e.g., "korangi", "gulshan", or any new branch name)
+  let matchedSpecificBranch = branchNetwork
+    ? findMatchingBranchInText(q, branchNetwork.branches)
     : undefined;
+
+  // Support pronoun/follow-up questions referencing a previously discussed branch
+  if (
+    !matchedSpecificBranch &&
+    branchNetwork &&
+    branchNetwork.branches.length > 0 &&
+    (hasAnyBranchTopic(topics) || hasPronounReference(q)) &&
+    /\b(?:unke|unki|unka|un|us|uski|uska|wahan|that\s+branch|same\s+branch|this\s+branch)\b/i.test(q) &&
+    history.length > 0
+  ) {
+    for (let i = history.length - 1; i >= Math.max(0, history.length - 6); i -= 1) {
+      const histBranch = findMatchingBranchInText(history[i]?.text || '', branchNetwork.branches);
+      if (histBranch) {
+        matchedSpecificBranch = histBranch;
+        break;
+      }
+    }
+  }
 
   if (!asksBranch && !asksPlan && !matchedSpecificBranch) {
     return null;
@@ -2908,30 +3740,30 @@ function tryHandleBranchAndPlanQuery(
     };
   }
 
-  // Specific Branch Lookup by Name (e.g., "Korangi Campus ki details batao")
+  // Specific Branch Lookup by Name (full details OR topic-specific drivers/students/staff/attendance/fees/payroll/expenses/classes)
   if (matchedSpecificBranch && branchNetwork) {
-    const b = matchedSpecificBranch;
-    const lines = [
-      `**${b.name}** (${b.campusLevel}) — ${isUrdu ? 'Mukammal Branch Details' : 'Complete Branch Overview'}`,
-      `• **${isUrdu ? 'Shehar (City)' : 'City'}**: ${b.city}`,
-      `• **${isUrdu ? 'Status' : 'Status'}**: ${b.status}`,
-      `• **${isUrdu ? 'Principal / Head' : 'Principal / Head'}**: ${b.principalOrHead}`,
-      `• **${isUrdu ? 'Total Students' : 'Enrolled Students'}**: **${formatNumber(b.totalStudents)}**`,
-      `• **${isUrdu ? 'HR Staff' : 'HR Staff'}**: **${formatNumber(b.totalStaff)}**`,
-      `• **${isUrdu ? 'Active Classes' : 'Active Classes'}**: **${formatNumber(b.activeClassesCount)}**`,
+    return formatBranchDetailReply(matchedSpecificBranch, topics, isUrdu, data.canFinancial);
+  }
+
+  // Network-wide cross-branch entity list (e.g., "sab branches ke drivers dikhao")
+  if (
+    asksBranch &&
+    branchNetwork &&
+    branchNetwork.totalLinkedBranches > 0 &&
+    hasAnyBranchTopic(topics)
+  ) {
+    const parts: string[] = [
+      `**${branchNetwork.mainCampusName}** — ${
+        isUrdu ? 'Tamam Linked Branches Report' : 'All Linked Branches Report'
+      } (${formatNumber(branchNetwork.totalLinkedBranches)} branches):`,
     ];
-    if (data.canFinancial && typeof b.pendingFeeDuesPkr === 'number') {
-      lines.push(
-        `• **${isUrdu ? 'Pending Fee Dues' : 'Pending Fee Dues'}**: **${formatPKR(b.pendingFeeDuesPkr)}**`
-      );
+    for (const b of branchNetwork.branches) {
+      const sub = formatBranchDetailReply(b, topics, isUrdu, data.canFinancial);
+      parts.push(`\n${sub.replyText}`);
     }
     return {
-      replyText: lines.join('\n'),
-      suggestedFollowUps: [
-        'Hamari kitni branches hain?',
-        'Show subscription plans & features',
-        "Give me today's school overview",
-      ],
+      replyText: parts.join('\n'),
+      suggestedFollowUps: branchNetwork.branches.slice(0, 3).map((b) => `${b.name} ki details batao`),
     };
   }
 
@@ -3010,7 +3842,7 @@ function tryHandleBranchAndPlanQuery(
           heading,
           ...branchBullets,
           '',
-          `**${isUrdu ? 'Network Total' : 'Network Total'}**: Students: **${formatNumber(branchNetwork.networkTotalStudents)}** · Staff: **${formatNumber(branchNetwork.networkTotalStaff)}**${duesSummary}`,
+          `**${isUrdu ? 'Network Total' : 'Network Total'}**: Students: **${formatNumber(branchNetwork.networkTotalStudents)}** · Staff: **${formatNumber(branchNetwork.networkTotalStaff)}** · Drivers: **${formatNumber(branchNetwork.networkTotalDrivers)}**${duesSummary}`,
         ].join('\n'),
         suggestedFollowUps: [
           'Hamara kaun sa subscription plan hai?',
@@ -3091,12 +3923,11 @@ function tryHandleSupportQuery(
     return null;
   }
 
-  const isLeadership = data.activeRole === 'SUPER_ADMIN' || data.activeRole === 'SCHOOL_ADMIN';
-  if (!isLeadership) {
+  if (!canSnapshotAccessSupport(rawSnapshot)) {
     return {
       replyText: isUrdu
-        ? 'Direct Support & Custom Requests sirf School Principal (`SCHOOL_ADMIN`) aur Super Admin ke liye dastiyab hai. Kisi bhi technical madad ya request ke liye apne Principal se rabta karein.'
-        : 'Direct Support & Custom Requests are restricted to the School Principal (`SCHOOL_ADMIN`) and Super Admin. Please reach out to your Principal for assistance or feature requests.',
+        ? 'Direct Support & Custom Requests sirf School Principal (`SCHOOL_ADMIN`), Super Admin, ya un Associate Admins ke liye dastiyab hai jinhein is module ki permission di gayi ho. Kisi bhi technical madad ya request ke liye apne Principal se rabta karein.'
+        : 'Direct Support & Custom Requests are restricted to the School Principal (`SCHOOL_ADMIN`), Super Admin, and Associate Admins granted the Support & Requests permission. Please reach out to your Principal for assistance or feature requests.',
       suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(0, 4),
     };
   }
@@ -3104,9 +3935,10 @@ function tryHandleSupportQuery(
   const summary = buildSupportSummary(rawSnapshot);
   if (!summary) return null;
 
-  const isSuperAdmin = data.activeRole === 'SUPER_ADMIN';
+  const isPlatformSupport =
+    data.activeRole === 'SUPER_ADMIN' || data.activeRole === 'ASSOCIATE_ADMIN';
   const navSection = summary.portalLabel;
-  const heading = isSuperAdmin
+  const heading = isPlatformSupport
     ? isUrdu
       ? `**Platform ${navSection} — Active Tickets Summary**`
       : `**Platform ${navSection} — Support Inbox Summary**`
@@ -3119,7 +3951,7 @@ function tryHandleSupportQuery(
     `• **${isUrdu ? 'Ticket Counts' : 'Ticket Counts'}**: **${formatNumber(summary.openCount)}** Open · **${formatNumber(summary.inProgressCount)}** In Progress · **${formatNumber(summary.resolvedCount)}** Resolved (${formatNumber(summary.totalCount)} total)`,
   ];
 
-  if (!isSuperAdmin) {
+  if (!isPlatformSupport) {
     lines.push(
       `• **${isUrdu ? 'Direct Email' : 'Direct Email'}**: **${summary.supportEmail}** (${summary.supportHours})`
     );
@@ -3154,13 +3986,15 @@ function tryHandleSupportQuery(
 
   return {
     replyText: lines.join('\n'),
-    suggestedFollowUps: isSuperAdmin
+    suggestedFollowUps: isPlatformSupport
       ? ["Give me today's school overview", 'Show subscription plans & features']
-      : [
+      : data.activeRole === 'SCHOOL_ADMIN'
+      ? [
           'Hamara kaun sa subscription plan hai?',
           'Hamari kitni branches hain?',
           "Give me today's school overview",
-        ],
+        ]
+      : ["Give me today's school overview", 'Show my support ticket status'],
   };
 }
 
@@ -3186,12 +4020,6 @@ function handleAdminOrStaffQuery(
     return buildAppGuidanceReply(q, data);
   }
 
-  // 0a. Full Entity Detail Lookup & Pronoun Follow-Up ("inki total details do", "uski details", etc.)
-  const entityDetailReply = tryHandleEntityDetailLookup(q, rawSnapshot, data, history, {
-    isTeacher: false,
-  });
-  if (entityDetailReply) return entityDetailReply;
-
   // 0b. Natural greeting / small talk (NO unsolicited Executive Summary dump!)
   if (isGreetingOrSmallTalk(q)) {
     return buildWarmConversationalReply(q, data, data.activeUser?.name);
@@ -3203,9 +4031,35 @@ function handleAdminOrStaffQuery(
     if (draftRes) return draftRes;
   }
 
-  // 1b. Multi-Branch Network & Subscription Plan Intelligence (STRICT role & child-branch scoping)
-  const branchAndPlanReply = tryHandleBranchAndPlanQuery(q, rawSnapshot, data, isUrdu);
-  if (branchAndPlanReply) return branchAndPlanReply;
+  // 1a. Multi-Branch Network & Cross-Branch Data Retrieval (takes priority over single-entity token matching
+  //     unless the query contains an exact full person name like "Zainab Korangi")
+  const hasExactFullPersonName = (() => {
+    const qLower = q.toLowerCase();
+    const names: string[] = [];
+    for (const s of rawSnapshot.allStudents ?? data.students) if (s.name) names.push(s.name);
+    for (const m of rawSnapshot.allStaffMembers ?? data.staffMembers) if (m.name) names.push(m.name);
+    for (const d of rawSnapshot.allDrivers ?? data.drivers) if (d.driverName) names.push(d.driverName);
+    return names.some((n) => {
+      const cleaned = n.trim().toLowerCase();
+      return cleaned.includes(' ') && cleaned.length >= 6 && qLower.includes(cleaned);
+    });
+  })();
+
+  if (!hasExactFullPersonName) {
+    const branchAndPlanReply = tryHandleBranchAndPlanQuery(q, rawSnapshot, data, isUrdu, history);
+    if (branchAndPlanReply) return branchAndPlanReply;
+  }
+
+  // 1b. Full Entity Detail Lookup & Pronoun Follow-Up ("inki total details do", "uski details", etc.)
+  const entityDetailReply = tryHandleEntityDetailLookup(q, rawSnapshot, data, history, {
+    isTeacher: false,
+  });
+  if (entityDetailReply) return entityDetailReply;
+
+  if (hasExactFullPersonName) {
+    const branchAndPlanReply = tryHandleBranchAndPlanQuery(q, rawSnapshot, data, isUrdu, history);
+    if (branchAndPlanReply) return branchAndPlanReply;
+  }
 
   // 1c. Direct Support & Custom Requests Summary (SCHOOL_ADMIN & SUPER_ADMIN only)
   const supportReply = tryHandleSupportQuery(q, rawSnapshot, data, isUrdu);

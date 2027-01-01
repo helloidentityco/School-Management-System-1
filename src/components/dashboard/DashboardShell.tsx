@@ -24,6 +24,7 @@ import {
   getSchoolBranchAllowance,
   hasAnyAssociateBillingPermission,
   hasAssociatePermission,
+  hasSupportPermission,
   isDriverAllowedPath,
   isMainSchool,
 } from '../../lib/types';
@@ -99,7 +100,8 @@ function DashboardShellInner() {
   );
   const activeIsMain = isMainSchool(activeSchool);
   const openSupportCount =
-    activeRole === 'SUPER_ADMIN'
+    (activeRole === 'SUPER_ADMIN' || activeRole === 'ASSOCIATE_ADMIN') &&
+    hasSupportPermission(currentUser)
       ? supportTickets.filter((t) => t.status === 'Open' || t.status === 'In Progress').length
       : 0;
   const isSubscriptionRoute =

@@ -28,6 +28,7 @@ import {
   SchoolAssociateModuleKey,
   UserRole,
   canViewFinancials,
+  hasSupportPermission,
 } from '../../lib/types';
 
 interface SpeechRecognitionResultLike {
@@ -274,7 +275,13 @@ export function EduCoreAiAssistant() {
     plans,
     students: allTenantStudents,
     staffMembers: allTenantStaffMembers,
+    drivers: allTenantDrivers,
+    studentAttendance: allTenantStudentAttendance,
+    employeeAttendance: allTenantEmployeeAttendance,
     feeSlips: allTenantFeeSlips,
+    staffPayslips: allTenantStaffPayslips,
+    driverPayslips: allTenantDriverPayslips,
+    cashLedgerEntries: allTenantCashLedgerEntries,
     currentUser,
     currentStaffMember,
     currentStudent,
@@ -582,6 +589,7 @@ export function EduCoreAiAssistant() {
     const allowTransport = !isCampusAssociate || hasCampusPermission('transport');
     const allowAcademics = !isCampusAssociate || hasCampusPermission('academics');
     const allowCalendar = !isCampusAssociate || hasCampusPermission('calendar');
+    const allowSupport = !isDriverSession && hasSupportPermission(currentUser);
 
     const isLeadership = activeRole === 'SUPER_ADMIN' || activeRole === 'SCHOOL_ADMIN';
     const isRootMainPrincipal =
@@ -607,7 +615,7 @@ export function EduCoreAiAssistant() {
       activeSchool: isLeadership ? activeSchool : undefined,
       schools: networkSchools,
       plans: isLeadership ? plans : undefined,
-      supportTickets: isLeadership ? supportTickets : undefined,
+      supportTickets: allowSupport ? supportTickets : undefined,
       allStudents:
         isRootMainPrincipal && allowedSchoolIds
           ? allTenantStudents.filter((s) => allowedSchoolIds.has(s.schoolId))
@@ -619,6 +627,30 @@ export function EduCoreAiAssistant() {
       allFeeSlips:
         isRootMainPrincipal && canFinancial && allowedSchoolIds
           ? allTenantFeeSlips.filter((sl) => allowedSchoolIds.has(sl.schoolId))
+          : undefined,
+      allDrivers:
+        isRootMainPrincipal && allowedSchoolIds
+          ? allTenantDrivers.filter((d) => allowedSchoolIds.has(d.schoolId))
+          : undefined,
+      allStudentAttendance:
+        isRootMainPrincipal && allowedSchoolIds
+          ? allTenantStudentAttendance.filter((r) => allowedSchoolIds.has(r.schoolId))
+          : undefined,
+      allEmployeeAttendance:
+        isRootMainPrincipal && allowedSchoolIds
+          ? allTenantEmployeeAttendance.filter((r) => allowedSchoolIds.has(r.schoolId))
+          : undefined,
+      allStaffPayslips:
+        isRootMainPrincipal && canFinancial && allowedSchoolIds
+          ? allTenantStaffPayslips.filter((ps) => allowedSchoolIds.has(ps.schoolId))
+          : undefined,
+      allDriverPayslips:
+        isRootMainPrincipal && canFinancial && allowedSchoolIds
+          ? allTenantDriverPayslips.filter((ps) => allowedSchoolIds.has(ps.schoolId))
+          : undefined,
+      allCashLedgerEntries:
+        isRootMainPrincipal && canFinancial && allowedSchoolIds
+          ? allTenantCashLedgerEntries.filter((e) => allowedSchoolIds.has(e.tenantId))
           : undefined,
       allClassSectionsBySchool: isRootMainPrincipal ? classSectionsBySchool : undefined,
       activeUser: currentUser,
@@ -659,7 +691,13 @@ export function EduCoreAiAssistant() {
     plans,
     allTenantStudents,
     allTenantStaffMembers,
+    allTenantDrivers,
+    allTenantStudentAttendance,
+    allTenantEmployeeAttendance,
     allTenantFeeSlips,
+    allTenantStaffPayslips,
+    allTenantDriverPayslips,
+    allTenantCashLedgerEntries,
     currentUser,
     currentStaffMember,
     currentStudent,
@@ -683,6 +721,7 @@ export function EduCoreAiAssistant() {
     activeFeeSlips,
     activeCashLedgerEntries,
     supportTickets,
+    isDriverSession,
   ]);
 
   const suggestedPrompts = useMemo(

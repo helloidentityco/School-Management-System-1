@@ -284,6 +284,15 @@ export function getNavigationForRole(
           section: 'Platform',
         });
       }
+      if (allowed.has('support')) {
+        items.push({
+          id: 'support',
+          label: 'Support & Requests',
+          href: '/dashboard/support',
+          icon: LifeBuoy,
+          section: 'Platform',
+        });
+      }
       // NOTE: Associate Admins management (/dashboard/associate-admins) is strictly SUPER_ADMIN-only and never included here.
       if (allowed.has('students')) {
         items.push({
@@ -687,6 +696,15 @@ export function getNavigationForRole(
           label: 'Daily Expenses',
           href: '/dashboard/expenses',
           icon: Wallet,
+          section: 'Operations',
+        });
+      }
+      if (allowed.has('support')) {
+        items.push({
+          id: 'support',
+          label: 'Support & Requests',
+          href: '/dashboard/support',
+          icon: LifeBuoy,
           section: 'Operations',
         });
       }

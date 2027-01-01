@@ -157,6 +157,8 @@ import {
   CreateAssociateAdminInput,
   UpdateAssociateAdminInput,
   hasAssociatePermission,
+  hasSupportPermission,
+  SupportTicketAuthorRole,
   normalizeAssociatePermissions,
   SchoolAssociateAdminActionResult,
   SchoolAssociateAdminRecord,
@@ -2309,7 +2311,10 @@ function loadInitialState(): PersistedTenantState {
                             typeof r === 'object' &&
                             typeof r.id === 'string' &&
                             typeof r.message === 'string' &&
-                            (r.authorRole === 'SCHOOL_ADMIN' || r.authorRole === 'SUPER_ADMIN')
+                            (r.authorRole === 'SCHOOL_ADMIN' ||
+                              r.authorRole === 'SUPER_ADMIN' ||
+                              r.authorRole === 'SCHOOL_ASSOCIATE_ADMIN' ||
+                              r.authorRole === 'ASSOCIATE_ADMIN')
                         )
                     )
                     .map((r) => ({
@@ -2323,6 +2328,13 @@ function loadInitialState(): PersistedTenantState {
                           : formatSupportTimestampPKT(),
                     }))
                 : [];
+              const hydratedSubmittedByRole: SupportTicketAuthorRole | undefined =
+                raw.submittedByRole === 'SCHOOL_ADMIN' ||
+                raw.submittedByRole === 'SUPER_ADMIN' ||
+                raw.submittedByRole === 'SCHOOL_ASSOCIATE_ADMIN' ||
+                raw.submittedByRole === 'ASSOCIATE_ADMIN'
+                  ? raw.submittedByRole
+                  : undefined;
               return {
                 id: raw.id,
                 ticketCode:
@@ -2348,6 +2360,7 @@ function loadInitialState(): PersistedTenantState {
                     : 'Principal',
                 submittedByEmail:
                   typeof raw.submittedByEmail === 'string' ? raw.submittedByEmail : '',
+                ...(hydratedSubmittedByRole ? { submittedByRole: hydratedSubmittedByRole } : {}),
                 category: isValidSupportTicketCategory(raw.category)
                   ? raw.category
                   : 'General Inquiry',
@@ -9941,12 +9954,15 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }, [state.currentUser, state.activeRole, currentStaffMember]);
 
   const canAccessSupportDesk =
-    state.activeRole === 'SUPER_ADMIN' || state.activeRole === 'SCHOOL_ADMIN';
+    !isDriverSession && hasSupportPermission(state.currentUser);
 
   const scopedSupportTickets = useMemo<SupportTicket[]>(() => {
     if (!canAccessSupportDesk) return [];
-    if (state.activeRole === 'SUPER_ADMIN') {
+    if (state.activeRole === 'SUPER_ADMIN' || state.activeRole === 'ASSOCIATE_ADMIN') {
       return state.supportTickets;
+    }
+    if (state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+      return state.supportTickets.filter((t) => t.schoolId === activeSchool.id);
     }
     const allowedSchoolIds = new Set<string>([activeSchool.id]);
     if (!activeSchool.parentSchoolId) {
@@ -9968,8 +9984,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const createSupportTicket = useCallback(
     (input: CreateSupportTicketInput): SupportTicketActionResult => {
-      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
-        return { ok: false, error: 'Only Principals and Super Admin can submit support requests.' };
+      if (isDriverSession || !hasSupportPermission(state.currentUser)) {
+        return {
+          ok: false,
+          error: 'Only Principals, Super Admin, and authorized Associate Admins can submit support requests.',
+        };
       }
       const subject = input.subject.trim();
       const description = input.description.trim();
@@ -9985,6 +10004,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         ? state.schools.find((s) => s.id === activeSchool.parentSchoolId) ?? activeSchool
         : activeSchool;
       const ticketCode = suggestNextSupportTicketCode(stateRef.current.supportTickets);
+      const authorRole: SupportTicketAuthorRole =
+        state.activeRole === 'SUPER_ADMIN'
+          ? 'SUPER_ADMIN'
+          : state.activeRole === 'ASSOCIATE_ADMIN'
+          ? 'ASSOCIATE_ADMIN'
+          : state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? 'SCHOOL_ASSOCIATE_ADMIN'
+          : 'SCHOOL_ADMIN';
       const newTicket: SupportTicket = {
         id: `sup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         ticketCode,
@@ -9994,6 +10021,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         submittedById: state.currentUser?.id ?? 'principal',
         submittedByName: state.currentUser?.name ?? activeSchool.adminName ?? 'Principal',
         submittedByEmail: state.currentUser?.email ?? activeSchool.adminEmail ?? '',
+        submittedByRole: authorRole,
         category,
         priority,
         subject,
@@ -10014,12 +10042,12 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       });
       return { ok: true, ticket: newTicket };
     },
-    [state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
+    [isDriverSession, state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
   );
 
   const replyToSupportTicket = useCallback(
     (ticketId: string, rawMessage: string): SupportTicketActionResult => {
-      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
+      if (isDriverSession || !hasSupportPermission(state.currentUser)) {
         return { ok: false, error: 'Unauthorized to reply to support requests.' };
       }
       const message = rawMessage.trim();
@@ -10030,7 +10058,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       if (!target) {
         return { ok: false, error: 'Support ticket not found.' };
       }
-      if (state.activeRole === 'SCHOOL_ADMIN') {
+      if (state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+        if (target.schoolId !== activeSchool.id) {
+          return { ok: false, error: 'You can only reply to your assigned campus requests.' };
+        }
+      } else if (state.activeRole === 'SCHOOL_ADMIN') {
         const isOwn =
           target.schoolId === activeSchool.id ||
           (!activeSchool.parentSchoolId &&
@@ -10042,12 +10074,26 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         }
       }
       const timestamp = formatSupportTimestampPKT(new Date());
+      const authorRole: SupportTicketAuthorRole =
+        state.activeRole === 'SUPER_ADMIN'
+          ? 'SUPER_ADMIN'
+          : state.activeRole === 'ASSOCIATE_ADMIN'
+          ? 'ASSOCIATE_ADMIN'
+          : state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? 'SCHOOL_ASSOCIATE_ADMIN'
+          : 'SCHOOL_ADMIN';
+      const fallbackAuthorName =
+        authorRole === 'SUPER_ADMIN'
+          ? 'Identity Support Team'
+          : authorRole === 'ASSOCIATE_ADMIN'
+          ? 'Platform Support Associate'
+          : authorRole === 'SCHOOL_ASSOCIATE_ADMIN'
+          ? 'Associate Admin'
+          : 'Principal';
       const reply: SupportTicketReply = {
         id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        authorRole: state.activeRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN',
-        authorName:
-          state.currentUser?.name ||
-          (state.activeRole === 'SUPER_ADMIN' ? 'Identity Support Team' : 'Principal'),
+        authorRole,
+        authorName: state.currentUser?.name || fallbackAuthorName,
         message,
         createdAt: timestamp,
       };
@@ -10069,12 +10115,12 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       });
       return { ok: true, ticket: updatedTicket };
     },
-    [state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
+    [isDriverSession, state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
   );
 
   const updateSupportTicketStatus = useCallback(
     (ticketId: string, nextStatus: SupportTicketStatus): SupportTicketActionResult => {
-      if (state.activeRole !== 'SCHOOL_ADMIN' && state.activeRole !== 'SUPER_ADMIN') {
+      if (isDriverSession || !hasSupportPermission(state.currentUser)) {
         return { ok: false, error: 'Unauthorized to update support ticket status.' };
       }
       if (!isValidSupportTicketStatus(nextStatus)) {
@@ -10084,7 +10130,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       if (!target) {
         return { ok: false, error: 'Support ticket not found.' };
       }
-      if (state.activeRole === 'SCHOOL_ADMIN') {
+      if (state.activeRole === 'SCHOOL_ASSOCIATE_ADMIN') {
+        if (target.schoolId !== activeSchool.id) {
+          return { ok: false, error: 'You can only update your assigned campus requests.' };
+        }
+        if (nextStatus !== 'Resolved') {
+          return { ok: false, error: 'Campus users may mark their tickets as Resolved.' };
+        }
+      } else if (state.activeRole === 'SCHOOL_ADMIN') {
         const isOwn =
           target.schoolId === activeSchool.id ||
           (!activeSchool.parentSchoolId &&
@@ -10116,7 +10169,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       });
       return { ok: true, ticket: updatedTicket };
     },
-    [state.activeRole, state.schools, activeSchool, showToast]
+    [isDriverSession, state.activeRole, state.currentUser, state.schools, activeSchool, showToast]
   );
 
   const value = useMemo<TenantContextValue>(
