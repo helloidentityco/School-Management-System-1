@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Wallet, X } from 'lucide-react';
 import {
-  CASH_IN_CATEGORIES,
+  CashLedgerCategoryItem,
   CashLedgerEntry,
   CashLedgerEntryType,
   CreateCashLedgerEntryInput,
-  EXPENSE_CATEGORIES,
   LOW_CASH_THRESHOLD_PKR,
   formatPKR,
+  getDefaultCashLedgerCategories,
 } from '../../lib/types';
 import { getKarachiTodayIsoDate } from '../../lib/payroll-utils';
 
@@ -18,6 +18,9 @@ interface CashLedgerEntryModalProps {
   initialType?: CashLedgerEntryType;
   editingEntry?: CashLedgerEntry | null;
   currentBalancePkr: number;
+  categories?: CashLedgerCategoryItem[];
+  onOpenManageCategories?: () => void;
+  suppressEscape?: boolean;
   onSubmit: (
     payload: CreateCashLedgerEntryInput,
     editingId?: string
@@ -31,13 +34,32 @@ export function CashLedgerEntryModal({
   initialType = 'EXPENSE',
   editingEntry,
   currentBalancePkr,
+  categories: configuredCategories,
+  onOpenManageCategories,
+  suppressEscape = false,
   onSubmit,
 }: CashLedgerEntryModalProps) {
+  const allCategories = useMemo(
+    () =>
+      configuredCategories && configuredCategories.length > 0
+        ? configuredCategories
+        : getDefaultCashLedgerCategories(),
+    [configuredCategories]
+  );
+
+  const getCategoryNamesForType = (targetType: CashLedgerEntryType): string[] => {
+    const matching = allCategories
+      .filter((c) => c.type === targetType)
+      .map((c) => c.name);
+    if (matching.length > 0) return matching;
+    return targetType === 'CASH_IN' ? ['Cash in Hand'] : ['Misc'];
+  };
+
   const [type, setType] = useState<CashLedgerEntryType>(initialType);
   const [date, setDate] = useState<string>(getKarachiTodayIsoDate());
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<string>(
-    initialType === 'CASH_IN' ? CASH_IN_CATEGORIES[0] : EXPENSE_CATEGORIES[0]
+    () => getCategoryNamesForType(initialType)[0]
   );
   const [amountInput, setAmountInput] = useState('');
   const [note, setNote] = useState('');
@@ -57,31 +79,66 @@ export function CashLedgerEntryModal({
       setType(initialType);
       setDate(getKarachiTodayIsoDate());
       setDescription('');
-      setCategory(
-        initialType === 'CASH_IN' ? CASH_IN_CATEGORIES[0] : EXPENSE_CATEGORIES[0]
-      );
+      setCategory(getCategoryNamesForType(initialType)[0]);
       setAmountInput('');
       setNote('');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mode, initialType, editingEntry]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || suppressEscape) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  }, [open, suppressEscape, onClose]);
 
-  const categories = type === 'CASH_IN' ? CASH_IN_CATEGORIES : EXPENSE_CATEGORIES;
+  const availableCategories = useMemo(() => {
+    const list = allCategories.filter((c) => c.type === type).map((c) => c.name);
+    const base = list.length > 0 ? [...list] : [type === 'CASH_IN' ? 'Cash in Hand' : 'Misc'];
+    // Preserve historical category when editing a record whose category was removed from active options
+    if (
+      mode === 'edit' &&
+      editingEntry &&
+      editingEntry.type === type &&
+      editingEntry.category &&
+      !base.some((name) => name.toLowerCase() === editingEntry.category.toLowerCase())
+    ) {
+      base.push(editingEntry.category);
+    }
+    return base;
+  }, [allCategories, type, mode, editingEntry]);
+
+  // Keep selected category valid if categories are renamed/removed while this modal stays open
+  useEffect(() => {
+    if (!open) return;
+    if (
+      availableCategories.length > 0 &&
+      !availableCategories.some((name) => name.toLowerCase() === category.toLowerCase())
+    ) {
+      setCategory(availableCategories[0]);
+    }
+  }, [open, availableCategories, category]);
 
   const handleTypeChange = (nextType: CashLedgerEntryType) => {
     setType(nextType);
-    const nextCats: readonly string[] =
-      nextType === 'CASH_IN' ? CASH_IN_CATEGORIES : EXPENSE_CATEGORIES;
-    if (!nextCats.includes(category)) {
-      setCategory(nextCats[0]);
+    const nextCats = allCategories
+      .filter((c) => c.type === nextType)
+      .map((c) => c.name);
+    if (
+      mode === 'edit' &&
+      editingEntry &&
+      editingEntry.type === nextType &&
+      editingEntry.category &&
+      !nextCats.some((n) => n.toLowerCase() === editingEntry.category.toLowerCase())
+    ) {
+      nextCats.push(editingEntry.category);
+    }
+    const fallback = nextType === 'CASH_IN' ? 'Cash in Hand' : 'Misc';
+    if (!nextCats.some((n) => n.toLowerCase() === category.toLowerCase())) {
+      setCategory(nextCats[0] ?? fallback);
     }
     setError(null);
   };
@@ -131,7 +188,7 @@ export function CashLedgerEntryModal({
         date,
         type,
         description: trimmedDesc,
-        category: category || categories[0],
+        category: category || availableCategories[0],
         amountPkr: numericAmount,
         note: note.trim() || undefined,
       },
@@ -237,19 +294,30 @@ export function CashLedgerEntryModal({
               />
             </div>
             <div>
-              <label
-                htmlFor="cash-ledger-category"
-                className="mb-1 block text-xs font-semibold text-slate-700"
-              >
-                Category
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="cash-ledger-category"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Category
+                </label>
+                {onOpenManageCategories && (
+                  <button
+                    type="button"
+                    onClick={onOpenManageCategories}
+                    className="text-[11px] font-semibold text-[#0023BC] underline-offset-2 transition hover:underline cursor-pointer dark:text-[#B4F73E]"
+                  >
+                    Manage
+                  </button>
+                )}
+              </div>
               <select
                 id="cash-ledger-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
               >
-                {categories.map((cat) => (
+                {availableCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>

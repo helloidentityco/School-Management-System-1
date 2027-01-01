@@ -58,11 +58,16 @@ import {
   BulkCreateFeeVouchersResult,
   CalendarEvent,
   CashLedgerActionResult,
+  CashLedgerCategoriesBySchool,
+  CashLedgerCategoryActionResult,
+  CashLedgerCategoryItem,
   CashLedgerEntry,
   CashLedgerEntryType,
   ClassSectionsBySchool,
   ClassSectionsMap,
   CreateCashLedgerEntryInput,
+  getDefaultCashLedgerCategories,
+  normalizeCategoryLabel,
   CreateCalendarEventInput,
   CreateFeeSlipInput,
   CreateHomeworkInput,
@@ -295,6 +300,8 @@ interface PersistedTenantState {
   staffRolesBySchool: StaffRolesBySchool;
   // Campus-Scoped Daily Expenses & Petty Cash Ledger (Cash-in-Hand)
   cashLedgerEntries: CashLedgerEntry[];
+  // Campus-Scoped Custom Expense & Cash-In Categories (per schoolId)
+  cashLedgerCategoriesBySchool: CashLedgerCategoriesBySchool;
   // Student Homework PDF Submissions keyed by `${homeworkId}_${studentId}`
   studentSubmissions: StudentSubmissionsMap;
 }
@@ -430,6 +437,7 @@ interface TenantContextValue {
   // Daily Expenses & Petty Cash Ledger (PKR, campus-scoped)
   cashLedgerEntries: CashLedgerEntry[];
   activeCashLedgerEntries: CashLedgerEntry[];
+  activeExpenseCategories: CashLedgerCategoryItem[];
   canAccessExpenses: boolean;
   // Campus-Scoped Dual Bank Account / IBAN Failover Settings (Principal / Super Admin only)
   activeBankSettings: BankAccountSettings;
@@ -523,6 +531,16 @@ interface TenantContextValue {
     input: UpdateCashLedgerEntryInput
   ) => CashLedgerActionResult;
   deleteCashLedgerEntry: (id: string) => CashLedgerActionResult;
+  addExpenseCategory: (
+    name: string,
+    type: CashLedgerEntryType
+  ) => CashLedgerCategoryActionResult;
+  renameExpenseCategory: (
+    oldName: string,
+    newName: string,
+    newType?: CashLedgerEntryType
+  ) => CashLedgerCategoryActionResult;
+  deleteExpenseCategory: (name: string) => CashLedgerCategoryActionResult;
   // Phase 3 Actions
   addStaffMember: (input: AddStaffInput) => StaffMember;
   updateStaffMember: (staffId: string, input: UpdateStaffInput) => boolean;
@@ -958,6 +976,7 @@ const DEFAULT_STATE: PersistedTenantState = {
   classSectionsBySchool: INITIAL_CLASS_SECTIONS_BY_SCHOOL,
   staffRolesBySchool: INITIAL_STAFF_ROLES_BY_SCHOOL,
   cashLedgerEntries: INITIAL_CASH_LEDGER_ENTRIES,
+  cashLedgerCategoriesBySchool: {},
   studentSubmissions: {},
 };
 
@@ -2177,6 +2196,39 @@ function loadInitialState(): PersistedTenantState {
           .filter((entry) => entry.amountPkr > 0)
       : INITIAL_CASH_LEDGER_ENTRIES;
 
+    const cashLedgerCategoriesBySchool: CashLedgerCategoriesBySchool = {};
+    if (
+      parsed.cashLedgerCategoriesBySchool &&
+      typeof parsed.cashLedgerCategoriesBySchool === 'object' &&
+      !Array.isArray(parsed.cashLedgerCategoriesBySchool)
+    ) {
+      for (const [schoolKey, rawList] of Object.entries(
+        parsed.cashLedgerCategoriesBySchool as Record<string, unknown>
+      )) {
+        if (!Array.isArray(rawList)) continue;
+        const seenLower = new Set<string>();
+        const cleaned: CashLedgerCategoryItem[] = [];
+        for (const item of rawList) {
+          if (!item || typeof item !== 'object') continue;
+          const obj = item as Partial<CashLedgerCategoryItem>;
+          const cleanName = typeof obj.name === 'string' ? normalizeCategoryLabel(obj.name) : '';
+          if (!cleanName) continue;
+          const lower = cleanName.toLowerCase();
+          if (seenLower.has(lower)) continue;
+          seenLower.add(lower);
+          cleaned.push({
+            name: cleanName,
+            type: obj.type === 'CASH_IN' ? 'CASH_IN' : 'EXPENSE',
+          });
+        }
+        const hasCashIn = cleaned.some((c) => c.type === 'CASH_IN');
+        const hasExpense = cleaned.some((c) => c.type === 'EXPENSE');
+        if (cleaned.length > 0 && hasCashIn && hasExpense) {
+          cashLedgerCategoriesBySchool[schoolKey] = cleaned;
+        }
+      }
+    }
+
     return {
       authAccounts,
       currentUser,
@@ -2211,6 +2263,7 @@ function loadInitialState(): PersistedTenantState {
       classSectionsBySchool,
       staffRolesBySchool,
       cashLedgerEntries,
+      cashLedgerCategoriesBySchool,
       studentSubmissions,
     };
   } catch {
@@ -4767,6 +4820,261 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
     return { ok: true, entry: existing };
   }, []);
+
+  const addExpenseCategory = useCallback(
+    (name: string, type: CashLedgerEntryType): CashLedgerCategoryActionResult => {
+      const current = stateRef.current;
+      const allowed =
+        isAdminRole(current.activeRole) ||
+        (current.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+          canAccessCampusModule(current.currentUser, 'expenses'));
+      if (!allowed) {
+        return {
+          ok: false,
+          error: 'You do not have permission to manage expense categories.',
+        };
+      }
+
+      const cleanName = normalizeCategoryLabel(name);
+      if (!cleanName) {
+        return { ok: false, error: 'Category name is required.' };
+      }
+      if (cleanName.length > 48) {
+        return { ok: false, error: 'Category name must be 48 characters or fewer.' };
+      }
+
+      const schoolId = current.activeSchoolId;
+      const existingList =
+        current.cashLedgerCategoriesBySchool[schoolId] ?? getDefaultCashLedgerCategories();
+      const duplicate = existingList.some(
+        (item) => item.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error: `"${cleanName}" already exists for this school.`,
+        };
+      }
+
+      const nextType: CashLedgerEntryType = type === 'CASH_IN' ? 'CASH_IN' : 'EXPENSE';
+      const newCategory: CashLedgerCategoryItem = { name: cleanName, type: nextType };
+
+      setState((prev) => {
+        const list =
+          prev.cashLedgerCategoriesBySchool[schoolId] ?? getDefaultCashLedgerCategories();
+        return {
+          ...prev,
+          cashLedgerCategoriesBySchool: {
+            ...prev.cashLedgerCategoriesBySchool,
+            [schoolId]: [...list, newCategory],
+          },
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Category Added',
+        description: `Added "${cleanName}" (${nextType === 'CASH_IN' ? 'Cash In' : 'Expense'}).`,
+        variant: 'success',
+      });
+
+      return { ok: true, category: newCategory };
+    },
+    []
+  );
+
+  const renameExpenseCategory = useCallback(
+    (
+      oldName: string,
+      newName: string,
+      newType?: CashLedgerEntryType
+    ): CashLedgerCategoryActionResult => {
+      const current = stateRef.current;
+      const allowed =
+        isAdminRole(current.activeRole) ||
+        (current.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+          canAccessCampusModule(current.currentUser, 'expenses'));
+      if (!allowed) {
+        return {
+          ok: false,
+          error: 'You do not have permission to edit expense categories.',
+        };
+      }
+
+      const cleanOld = normalizeCategoryLabel(oldName);
+      const cleanNew = normalizeCategoryLabel(newName);
+      if (!cleanNew) {
+        return { ok: false, error: 'Category name cannot be empty.' };
+      }
+      if (cleanNew.length > 48) {
+        return { ok: false, error: 'Category name must be 48 characters or fewer.' };
+      }
+
+      const schoolId = current.activeSchoolId;
+      const existingList =
+        current.cashLedgerCategoriesBySchool[schoolId] ?? getDefaultCashLedgerCategories();
+      const targetIndex = existingList.findIndex(
+        (item) => item.name.toLowerCase() === cleanOld.toLowerCase()
+      );
+      if (targetIndex === -1) {
+        return { ok: false, error: 'Category not found for this school.' };
+      }
+
+      const target = existingList[targetIndex];
+      const finalType: CashLedgerEntryType =
+        newType === 'CASH_IN' || newType === 'EXPENSE' ? newType : target.type;
+
+      // Prevent switching type if it would leave zero categories in the old type
+      if (finalType !== target.type) {
+        const remainingInOldType = existingList.filter(
+          (item, idx) => idx !== targetIndex && item.type === target.type
+        ).length;
+        if (remainingInOldType < 1) {
+          return {
+            ok: false,
+            error: `At least one ${
+              target.type === 'CASH_IN' ? 'Cash In' : 'Expense'
+            } category is required.`,
+          };
+        }
+      }
+
+      const duplicate = existingList.some(
+        (item, idx) =>
+          idx !== targetIndex && item.name.toLowerCase() === cleanNew.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error: `"${cleanNew}" already exists for this school.`,
+        };
+      }
+
+      let updatedEntriesCount = 0;
+      for (const entry of current.cashLedgerEntries) {
+        if (
+          entry.tenantId === schoolId &&
+          entry.category.trim().toLowerCase() === target.name.toLowerCase()
+        ) {
+          updatedEntriesCount += 1;
+        }
+      }
+
+      const updatedCategory: CashLedgerCategoryItem = {
+        name: cleanNew,
+        type: finalType,
+      };
+
+      setState((prev) => {
+        const list =
+          prev.cashLedgerCategoriesBySchool[schoolId] ?? getDefaultCashLedgerCategories();
+        const nextList = list.map((item) =>
+          item.name.toLowerCase() === target.name.toLowerCase() ? updatedCategory : item
+        );
+        const nextEntries = prev.cashLedgerEntries.map((entry) => {
+          if (
+            entry.tenantId === schoolId &&
+            entry.category.trim().toLowerCase() === target.name.toLowerCase()
+          ) {
+            return {
+              ...entry,
+              category: cleanNew,
+              updatedAt: new Date().toISOString(),
+            };
+          }
+          return entry;
+        });
+
+        return {
+          ...prev,
+          cashLedgerCategoriesBySchool: {
+            ...prev.cashLedgerCategoriesBySchool,
+            [schoolId]: nextList,
+          },
+          cashLedgerEntries: nextEntries,
+        };
+      });
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Category Updated',
+        description:
+          updatedEntriesCount > 0
+            ? `Renamed "${target.name}" to "${cleanNew}" and synced ${updatedEntriesCount} ledger entr${
+                updatedEntriesCount === 1 ? 'y' : 'ies'
+              }.`
+            : `Updated "${cleanNew}" (${finalType === 'CASH_IN' ? 'Cash In' : 'Expense'}).`,
+        variant: 'success',
+      });
+
+      return {
+        ok: true,
+        category: updatedCategory,
+        oldName: target.name,
+        updatedEntriesCount,
+      };
+    },
+    []
+  );
+
+  const deleteExpenseCategory = useCallback(
+    (name: string): CashLedgerCategoryActionResult => {
+      const current = stateRef.current;
+      const allowed =
+        isAdminRole(current.activeRole) ||
+        (current.activeRole === 'SCHOOL_ASSOCIATE_ADMIN' &&
+          canAccessCampusModule(current.currentUser, 'expenses'));
+      if (!allowed) {
+        return {
+          ok: false,
+          error: 'You do not have permission to delete expense categories.',
+        };
+      }
+
+      const cleanTarget = normalizeCategoryLabel(name);
+      const schoolId = current.activeSchoolId;
+      const existingList =
+        current.cashLedgerCategoriesBySchool[schoolId] ?? getDefaultCashLedgerCategories();
+      const target = existingList.find(
+        (item) => item.name.toLowerCase() === cleanTarget.toLowerCase()
+      );
+      if (!target) {
+        return { ok: false, error: 'Category not found for this school.' };
+      }
+
+      const sameTypeCount = existingList.filter((item) => item.type === target.type).length;
+      if (sameTypeCount <= 1) {
+        return {
+          ok: false,
+          error: `You must keep at least one ${
+            target.type === 'CASH_IN' ? 'Cash In' : 'Expense'
+          } category.`,
+        };
+      }
+
+      const nextList = existingList.filter(
+        (item) => item.name.toLowerCase() !== target.name.toLowerCase()
+      );
+
+      setState((prev) => ({
+        ...prev,
+        cashLedgerCategoriesBySchool: {
+          ...prev.cashLedgerCategoriesBySchool,
+          [schoolId]: nextList,
+        },
+      }));
+
+      setToast({
+        id: `toast-${Date.now()}`,
+        title: 'Category Removed',
+        description: `Removed "${target.name}" from active choices. Existing ledger history stays intact.`,
+        variant: 'info',
+      });
+
+      return { ok: true, category: target, oldName: target.name };
+    },
+    []
+  );
 
   /* ---------------- PHASE 3 MUTATIONS ---------------- */
 
@@ -8988,6 +9296,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     [canAccessExpenses, state.cashLedgerEntries, activeSchool.id]
   );
 
+  const activeExpenseCategories = useMemo<CashLedgerCategoryItem[]>(() => {
+    const custom = state.cashLedgerCategoriesBySchool[activeSchool.id];
+    if (Array.isArray(custom) && custom.length > 0) {
+      return custom;
+    }
+    return getDefaultCashLedgerCategories();
+  }, [state.cashLedgerCategoriesBySchool, activeSchool.id]);
+
   const scopedTenantPayments = useMemo<TenantPaymentRecord[]>(() => {
     if (state.activeRole === 'SUPER_ADMIN') {
       return state.tenantPayments;
@@ -9559,6 +9875,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       addCashLedgerEntry,
       updateCashLedgerEntry,
       deleteCashLedgerEntry,
+      addExpenseCategory,
+      renameExpenseCategory,
+      deleteExpenseCategory,
       // Core Multi-Tenant State
       schools: state.schools,
       plans: state.plans,
@@ -9610,6 +9929,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       activeFeeSlips,
       cashLedgerEntries: canAccessExpenses ? state.cashLedgerEntries : [],
       activeCashLedgerEntries,
+      activeExpenseCategories,
       canAccessExpenses,
       activeBankSettings,
       activeLateFeePolicy,
@@ -9739,6 +10059,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       addCashLedgerEntry,
       updateCashLedgerEntry,
       deleteCashLedgerEntry,
+      addExpenseCategory,
+      renameExpenseCategory,
+      deleteExpenseCategory,
       canAccessFeeSlips,
       canAccessPayroll,
       canAccessExpenses,

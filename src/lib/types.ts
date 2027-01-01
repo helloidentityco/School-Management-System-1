@@ -3860,6 +3860,32 @@ export const ALL_CASH_LEDGER_CATEGORIES = [
   ...EXPENSE_CATEGORIES,
 ] as const;
 
+export interface CashLedgerCategoryItem {
+  name: string;
+  type: CashLedgerEntryType;
+}
+
+export type CashLedgerCategoriesBySchool = Record<string, CashLedgerCategoryItem[]>;
+
+export interface CashLedgerCategoryActionResult {
+  ok: boolean;
+  category?: CashLedgerCategoryItem;
+  oldName?: string;
+  updatedEntriesCount?: number;
+  error?: string;
+}
+
+export function normalizeCategoryLabel(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ');
+}
+
+export function getDefaultCashLedgerCategories(): CashLedgerCategoryItem[] {
+  return [
+    ...CASH_IN_CATEGORIES.map((name) => ({ name, type: 'CASH_IN' as const })),
+    ...EXPENSE_CATEGORIES.map((name) => ({ name, type: 'EXPENSE' as const })),
+  ];
+}
+
 export const LOW_CASH_THRESHOLD_PKR = 2000;
 
 export interface CashLedgerEntry {

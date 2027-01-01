@@ -12,6 +12,7 @@ import {
   computePayslipNetPayable,
   formatIsoDateReadable,
   getTodayIsoDate,
+  isStudentAssignedToTeacher,
   normalizeClassLabel,
   normalizeDriverTransportType,
   normalizeSectionName,
@@ -202,18 +203,26 @@ export function buildRoleScopedContextPayload(
   };
 
   if (canMod('students')) {
-    const students = snapshot.students ?? [];
+    const rawStudents = snapshot.students ?? [];
+    const scopedStudents = isTeacher
+      ? rawStudents.filter((s) => isStudentAssignedToTeacher(s, snapshot.currentStaffMember ?? null))
+      : rawStudents;
     const byClass: Record<string, number> = {};
-    for (const s of students) {
+    for (const s of scopedStudents) {
       const cls = normalizeClassLabel(s.className);
       byClass[cls] = (byClass[cls] ?? 0) + 1;
     }
     payload.students = {
-      totalEnrolled: students.length,
+      totalEnrolled: scopedStudents.length,
       byClass,
+      studentList: scopedStudents.slice(0, 40).map((s) => ({
+        name: s.name,
+        className: normalizeClassLabel(s.className),
+        section: s.section,
+      })),
       ...(allowFinancial
         ? {
-            expectedMonthlyTuitionRollPkr: students.reduce(
+            expectedMonthlyTuitionRollPkr: scopedStudents.reduce(
               (sum, s) => sum + Math.max(0, Math.round(Number(s.monthlyFee) || 0)),
               0
             ),
@@ -239,6 +248,11 @@ export function buildRoleScopedContextPayload(
       onLeaveCount: staff.filter((m) => m.status === 'On Leave').length,
       configuredRoles: snapshot.campusStaffRoles ?? [],
       headcountByRole: roleCounts,
+      staffDirectory: staff.slice(0, 40).map((m) => ({
+        name: m.name,
+        roleTitle: m.roleTitle || 'Staff',
+        status: m.status,
+      })),
     };
   }
 
@@ -314,7 +328,7 @@ export function buildRoleScopedContextPayload(
       totalDrivers: drivers.length,
       schoolVansCount: schoolVans.length,
       outsourcedCount: outsourced.length,
-      fleetSample: drivers.slice(0, 10).map((d) => ({
+      fleetSample: drivers.slice(0, 25).map((d) => ({
         driverName: d.driverName,
         vanName: d.vanName,
         vehicleNumber: d.vehicleNumber,
@@ -553,7 +567,7 @@ export async function askIdentityAssistant(
         replyText: sanitizeClientText(responseText),
         suggestedFollowUps: getSuggestedPromptsForRole(snapshot.activeRole, allowFinancial).slice(0, 4),
         source: 'gemini',
-        model: typeof data.model === 'string' ? data.model : 'gemini-2.5-flash',
+        model: typeof data.model === 'string' ? data.model : 'gemini-3.5-flash-lite',
       };
     }
 

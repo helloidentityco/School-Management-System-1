@@ -11,13 +11,13 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Tags,
   Trash2,
   Wallet,
   X,
 } from 'lucide-react';
 import { useTenant } from '../context/TenantContext';
 import {
-  ALL_CASH_LEDGER_CATEGORIES,
   CashLedgerComputedRow,
   CashLedgerEntry,
   CashLedgerEntryType,
@@ -30,6 +30,7 @@ import {
 import { getKarachiTodayIsoDate } from '../lib/payroll-utils';
 import { CashLedgerEntryModal } from '../components/expenses/CashLedgerEntryModal';
 import { ExpenseStatementModal } from '../components/expenses/ExpenseStatementModal';
+import { ManageExpenseCategoriesModal } from '../components/expenses/ManageExpenseCategoriesModal';
 import { downloadDailyExpensesPdf } from '../utils/daily-expenses-pdf';
 import { downloadDailyExpensesCsv } from '../utils/daily-expenses-csv';
 import { AssociateAccessScreen } from '../components/dashboard/AssociateAccessScreen';
@@ -43,10 +44,14 @@ export function DailyExpensesPage() {
     activeSchool,
     parentSchool,
     activeCashLedgerEntries,
+    activeExpenseCategories,
     canAccessExpenses,
     addCashLedgerEntry,
     updateCashLedgerEntry,
     deleteCashLedgerEntry,
+    addExpenseCategory,
+    renameExpenseCategory,
+    deleteExpenseCategory,
     showToast,
   } = useTenant();
 
@@ -66,7 +71,28 @@ export function DailyExpensesPage() {
   const [entryModalType, setEntryModalType] = useState<CashLedgerEntryType>('EXPENSE');
   const [editingEntry, setEditingEntry] = useState<CashLedgerEntry | null>(null);
   const [statementOpen, setStatementOpen] = useState(false);
+  const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CashLedgerComputedRow | null>(null);
+
+  const filterCategoryOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    const addUnique = (raw: string) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      options.push(trimmed);
+    };
+    for (const cat of activeExpenseCategories) {
+      addUnique(cat.name);
+    }
+    for (const entry of activeCashLedgerEntries) {
+      addUnique(entry.category);
+    }
+    return options;
+  }, [activeExpenseCategories, activeCashLedgerEntries]);
 
   const summary = useMemo(
     () =>
@@ -441,9 +467,9 @@ export function DailyExpensesPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_minmax(0,1.95fr)_minmax(0,0.9fr)_minmax(0,0.9fr)]">
           {/* Search */}
-          <div className="relative sm:col-span-2 lg:col-span-1">
+          <div className="relative sm:col-span-2 xl:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
@@ -469,20 +495,30 @@ export function DailyExpensesPage() {
             <option value="EXPENSE">Expenses Only</option>
           </select>
 
-          {/* Category */}
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filter by category"
-            className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
-          >
-            <option value="ALL">All Categories</option>
-            {ALL_CASH_LEDGER_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
+          {/* Category + Manage Categories Button */}
+          <div className="flex min-w-0 items-center gap-2 sm:col-span-2 xl:col-span-1">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="Filter by category"
+              className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[#0023BC] focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20"
+            >
+              <option value="ALL">All Categories</option>
+              {filterCategoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setManageCategoriesOpen(true)}
+              className="identity-btn-secondary inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+            >
+              <Tags className="h-3.5 w-3.5 shrink-0 text-[#0023BC] dark:text-[#B4F73E]" />
+              <span>Manage Categories</span>
+            </button>
+          </div>
 
           {/* From Date */}
           <input
@@ -781,6 +817,9 @@ export function DailyExpensesPage() {
         initialType={entryModalType}
         editingEntry={editingEntry}
         currentBalancePkr={summary.allTimeBalancePkr}
+        categories={activeExpenseCategories}
+        onOpenManageCategories={() => setManageCategoriesOpen(true)}
+        suppressEscape={manageCategoriesOpen}
         onSubmit={handleModalSubmit}
       />
 
@@ -800,6 +839,38 @@ export function DailyExpensesPage() {
         summary={summary}
         onDownloadPdf={handleDownloadPdf}
         onDownloadCsv={handleDownloadCsv}
+      />
+
+      {/* Manage Custom Categories Modal */}
+      <ManageExpenseCategoriesModal
+        open={manageCategoriesOpen}
+        onClose={() => setManageCategoriesOpen(false)}
+        schoolName={activeSchool.name}
+        categories={activeExpenseCategories}
+        ledgerEntries={activeCashLedgerEntries}
+        onAddCategory={addExpenseCategory}
+        onRenameCategory={renameExpenseCategory}
+        onDeleteCategory={deleteExpenseCategory}
+        onCategoryRenamed={(oldName, newName) => {
+          if (categoryFilter.toLowerCase() === oldName.toLowerCase()) {
+            setCategoryFilter(newName);
+          }
+          if (editingEntry && editingEntry.category.toLowerCase() === oldName.toLowerCase()) {
+            setEditingEntry({ ...editingEntry, category: newName });
+          }
+        }}
+        onCategoryDeleted={(deletedName) => {
+          const stillUsed = activeCashLedgerEntries.some(
+            (entry) => entry.category.trim().toLowerCase() === deletedName.trim().toLowerCase()
+          );
+          if (
+            categoryFilter !== 'ALL' &&
+            categoryFilter.toLowerCase() === deletedName.toLowerCase() &&
+            !stillUsed
+          ) {
+            setCategoryFilter('ALL');
+          }
+        }}
       />
 
       {/* Inline Delete Confirmation Modal (ZERO window.confirm) */}

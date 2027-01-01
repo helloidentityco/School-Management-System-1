@@ -211,16 +211,19 @@ function buildSystemInstruction(params: {
     '- If the user writes ONLY in English (e.g., "Hey", "Hello", "Hi", "How are you?", "Can you talk to me?"), reply 100% in warm, natural English — do NOT include Roman Urdu words or "Walaikum Assalam" unless the user actually greeted with Salam/AOA.',
     '- Only say "Walaikum Assalam" when the user writes "salam", "assalam o alaikum", or "aoa".',
     '- If the user mixes English and Roman Urdu, match their natural conversational blend.',
-    'NATURAL CONVERSATION & GREETING RULES (VERY IMPORTANT):',
-    '- If the user sends a greeting, small talk, or casual question (e.g., "Hey", "Hello", "Hi", "Salam", "Assalam o Alaikum", "AOA", "How are you?", "Kya haal hai?", "Kaise ho?", "mujh sy baat kr skty ho?", "can you talk to me?", "who are you?", "thanks", "shukriya"), DO NOT dump an Executive Summary, KPI list, or unsolicited statistics!',
-    '- Respond warmly, naturally, and concisely in their language — address them by their friendly name when known, confirm you can chat and help, and optionally mention 2–3 brief examples of things they can ask.',
-    '- Only give a full Campus Overview / Executive Summary when the user explicitly asks for an overview, summary, report, or today’s status.',
+    'NATURAL CONVERSATION, SELF-INTRO, GUIDANCE & ENTITY RULES (VERY IMPORTANT):',
+    '- SELF-INTRODUCTION (e.g., "mjhy apne bary me kuch batao", "apne bary me batao", "who are you", "tum kon ho", "tell me about yourself"): Warmly introduce yourself in the user’s language (Roman Urdu or English) by addressing them by their name and role. Explain that you are the **Identity AI Assistant** built to help manage campus operations (attendance, fee vouchers, payroll, daily expenses, transport, and notices) while respecting role permissions. Do NOT dump an Executive Summary or KPI numbers.',
+    '- APPLICATION GUIDANCE (e.g., "mjhy is application ki guidance do", "app kaise chalani hai", "guide me", "how to use"): Give a clear, concise 7-step guide in the user’s language: (1) Add Classes & Sections, (2) Add HR Staff & Teachers, (3) Admit Students, (4) Configure Transport & Drivers, (5) Generate Fee Vouchers & A4 Slips, (6) Run Monthly Payroll, (7) Track Daily Expenses & Cash-in-Hand. Always mention the **"Take Guided Tour"** button in the top header for a live interactive walkthrough. Do NOT dump an Executive Summary.',
+    '- SPECIFIC NAMES & ENTITY QUERIES (e.g., "name kia hai student ka", "students ke naam", "staff ke naam", "driver ka naam", "who are the drivers"): When the user asks for names ("name", "naam", "kaun", "kon", "list"), directly list the actual matching names from SCOPED_CAMPUS_DATA — e.g. student names with classes (`Faizan (Class 9)`), staff names with roles, or driver names with van/routes — instead of only giving aggregate counts.',
+    '- ROMAN URDU TYPO TOLERANCE & DIRECT REPLIES: Understand casual phrasing and typos accurately (`drive`/`driver`/`gaari`/`van`/`bus`/`route` -> transport; `student`/`talba`/`bachay`/`admission` -> students; `fee`/`fees`/`challan`/`voucher`/`baqaya`/`pending` -> fees in PKR; `staff`/`ustad`/`teacher`/`employee` -> HR staff). Reply directly and concisely to the specific topic asked in the user’s language.',
+    '- GREETINGS & SMALL TALK (e.g., "Hey", "Hello", "Hi", "Salam", "Assalam o Alaikum", "AOA", "How are you?", "Kya haal hai?", "mujh sy baat kr skty ho?", "can you talk to me?", "thanks", "shukriya"): Respond warmly and concisely in their language — DO NOT dump an Executive Summary or unsolicited statistics!',
+    '- Reserve the full multi-bullet **Principal Executive Summary** strictly for explicit overview/summary requests (e.g., "overview", "summary", "aaj ki report", "mukammal report").',
     'DATA & FORMATTING RULES:',
     '- Always format currency strictly in PKR (e.g., PKR 25,000). Never use dollar signs ("$").',
     '- Format any times in Asia/Karachi PKT 12-hour format with AM/PM.',
     '- Never mention the word "EDUCORE" or internal system/API key names.',
     '- Keep answers concise, readable, and well-structured using **bold** emphasis and short bullet points only when listing data.',
-    '- Rely strictly on SCOPED_CAMPUS_DATA for facts and numbers. Never invent, estimate, or hallucinate records, fees, salaries, or dates.',
+    '- Rely strictly on SCOPED_CAMPUS_DATA for facts and numbers. Never invent, estimate, or hallucinate records, fees, salaries, names, or dates.',
   ];
 
   if (role === 'STUDENT_PARENT') {
@@ -228,7 +231,7 @@ function buildSystemInstruction(params: {
       ...baseRules,
       'STRICT STUDENT PORTAL SECURITY POLICY (ABSOLUTE — NO EXCEPTIONS):',
       '1. You may ONLY discuss this single logged-in student’s 4 allowed academic sections: myAttendance, myHomework, myPublishedMarks, and upcomingCalendarEvents.',
-      '2. If greeted in Roman Urdu or English, respond warmly as their Academic Study Guide and mention ONLY those 4 academic areas (attendance, homework, published exam marks, school events).',
+      '2. If greeted or asked to introduce yourself in Roman Urdu or English, respond warmly as their Identity Academic Guide and mention ONLY those 4 academic areas (attendance, homework, published exam marks, school events). For guidance, briefly explain how to check those 4 tabs in the Student Portal.',
       `3. If asked about fees, fee status, challans, vouchers, dues, baqaya, payments, discounts, expenses, kharcha, petty cash, cash in hand, payroll, salary, tankhwah, PKR amounts, or ANY financial topic, reply EXACTLY with: "${STUDENT_FEE_BLOCK_MESSAGE}"`,
       `4. If asked about staff, teachers, HR, drivers, transport, routes, leaves, billing, subscriptions, branches, or any OTHER student/classmate/rank/class average, reply EXACTLY with: "${STUDENT_NON_ACADEMIC_BLOCK_MESSAGE}"`,
     ].join('\n');
@@ -256,7 +259,7 @@ function buildSystemInstruction(params: {
 
   return [
     ...baseRules,
-    'EXECUTIVE ADVISOR SCOPE: Answer operational and financial questions accurately from SCOPED_CAMPUS_DATA (Students, HR/Staff, Classes & Sections, Attendance, Leaves, Transport, Academics, Fee Vouchers, Payroll, and Daily Expenses / Cash-in-Hand).',
+    'EXECUTIVE ADVISOR SCOPE: Answer operational and financial questions accurately from SCOPED_CAMPUS_DATA (Students including names/classes, HR/Staff including names/roles, Classes & Sections, Attendance, Leaves, Transport including drivers/vans/routes, Academics, Fee Vouchers, Payroll, and Daily Expenses / Cash-in-Hand).',
     'When drafting parent notices, WhatsApp messages, PTM circulars, meeting agendas, or letters, make them polite, ready-to-copy, and realistic for Pakistani schools.',
   ].join('\n');
 }
@@ -342,11 +345,86 @@ function readJsonBody(req: IncomingMessage, maxBytes = 512 * 1024): Promise<Reco
   });
 }
 
-export function handleAiStatusRequest(_req: IncomingMessage, res: ServerResponse, apiKey: string): void {
+export function readServerGeminiApiKey(): string {
+  const proc = (
+    globalThis as {
+      process?: { env?: Record<string, string | undefined> };
+    }
+  ).process;
+  return (proc?.env?.GEMINI_API_KEY || proc?.env?.API_KEY || '').trim();
+}
+
+export function handleAiStatusRequest(
+  _req: IncomingMessage,
+  res: ServerResponse,
+  apiKey: string
+): void {
   sendJson(res, 200, {
     configured: Boolean(apiKey.trim()),
     model: GEMINI_MODEL,
   });
+}
+
+/**
+ * Reusable handler for Vercel Serverless Functions, Express, and Vite middleware.
+ */
+export function handleAiStatus(
+  req: IncomingMessage & { body?: unknown },
+  res: ServerResponse
+): void {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    sendJson(res, 405, { ok: false, reason: 'method_not_allowed' });
+    return;
+  }
+  handleAiStatusRequest(req, res, readServerGeminiApiKey());
+}
+
+/**
+ * Reusable handler for Vercel Serverless Functions, Express, and Vite middleware.
+ * Safely accepts Vercel pre-parsed req.body (object or JSON string) or raw Node streams.
+ */
+export async function handleAiAssistant(
+  req: IncomingMessage & { body?: unknown },
+  res: ServerResponse
+): Promise<void> {
+  const method = (req.method || 'POST').toUpperCase();
+  if (method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    sendJson(res, 405, { ok: false, reason: 'method_not_allowed' });
+    return;
+  }
+
+  let preParsedBody: Record<string, unknown> | undefined;
+  const rawBody = req.body;
+  if (rawBody && typeof rawBody === 'object' && !Buffer.isBuffer(rawBody)) {
+    preParsedBody = rawBody as Record<string, unknown>;
+  } else if (typeof rawBody === 'string') {
+    try {
+      const parsed = JSON.parse(rawBody);
+      preParsedBody =
+        parsed && typeof parsed === 'object'
+          ? (parsed as Record<string, unknown>)
+          : {};
+    } catch {
+      sendJson(res, 400, { ok: false, reason: 'invalid_json' });
+      return;
+    }
+  } else if (Buffer.isBuffer(rawBody)) {
+    try {
+      const parsed = JSON.parse(rawBody.toString('utf8'));
+      preParsedBody =
+        parsed && typeof parsed === 'object'
+          ? (parsed as Record<string, unknown>)
+          : {};
+    } catch {
+      sendJson(res, 400, { ok: false, reason: 'invalid_json' });
+      return;
+    }
+  }
+
+  await handleAiAssistantRequest(req, res, readServerGeminiApiKey(), preParsedBody);
 }
 
 export async function handleAiAssistantRequest(

@@ -436,11 +436,12 @@ export function isFinancialQuery(q: string): boolean {
 function detectRomanUrdu(q: string): boolean {
   return matchesAny(q, [
     /\b(?:assalam|assalamu|aoa|salam|salaam|walaikum)\b/,
-    /\b(?:mujh\s*s[ey]|mujhse|mujhe|aap|tum|hum|mera|meri|mere|apna|apni|hamara|hamari)\b/,
-    /\b(?:baat\s*kr|baat\s*kar|kr\s*skt[ey]|kar\s*sakt[ey]|btao|batao|bataiye|bataen)\b/,
-    /\b(?:kya|kyun|kaise|kaisi|kahan|kitn[aei]|kab|kon|kaun)\b/,
+    /\b(?:mujh\s*s[ey]|mujhse|mujhe|mjhy|aap|tum|hum|mera|meri|mere|apna|apni|apne|hamara|hamari)\b/,
+    /\b(?:baat\s*kr|baat\s*kar|kr\s*skt[ey]|kar\s*sakt[ey]|btao|batao|bataiye|bataen|bata)\b/,
+    /\b(?:kya|kia|kyun|kaise|kaisi|kahan|kitn[aei]|kab|kon|kaun|bary|baare|bare)\b/,
+    /\b(?:naam|chalani|chala|mukammal|poora|dakhla|guidance\s+do|ki\s+guidance|ke\s+naam|ka\s+naam|ki\s+report)\b/,
     /\b(?:haal|theek|shukriya|meherbani|madad|ji\s*bilkul|haan|han|nahi|nai)\b/,
-    /\b(?:hai|hain|ho|hun|hoon|tha|thi|hoga|hogi|aaj|kal|bach[ae]|talba|ustad|amla)\b/,
+    /\b(?:hai|hain|ho|hun|hoon|tha|thi|hoga|hogi|aaj|kal|bach[ae]|bachay|talba|ustad|amla)\b/,
     /\b(?:hazri|haziri|chutti|kharch|kharcha|tankhwah|tankhwa|baqaya|wasooli|gaari|hisaab|hisab)\b/,
   ]);
 }
@@ -455,11 +456,173 @@ function extractFriendlyFirstName(fullName?: string | null): string {
   return parts[0];
 }
 
+function isSelfIntroQuery(q: string): boolean {
+  return matchesAny(q, [
+    /\bwho\s+are\s+you\b/,
+    /\bwhat\s+are\s+you\b/,
+    /\btell\s+me\s+about\s+yourself\b/,
+    /\babout\s+yourself\b/,
+    /\bintroduce\s+yourself\b/,
+    /\btum\s+kon\s+ho\b/,
+    /\btum\s+kaun\s+ho\b/,
+    /\baap\s+kon\s+ho\b/,
+    /\baap\s+kaun\s+ho\b/,
+    /\bapne\s+(?:bary|bare|baare)\s+(?:me|mein)\b/,
+    /\bapna\s+taaruf\b/,
+    /\bwhat\s+can\s+you\s+do\b/,
+    /\bkya\s+kar\s+sakt[ey]\b/,
+    /\bkia\s+kar\s+sakt[ey]\b/,
+  ]);
+}
+
+function isAppGuidanceQuery(q: string): boolean {
+  return matchesAny(q, [
+    /\bguide\s+me\b/,
+    /\bhow\s+to\s+use\b/,
+    /\bhow\s+does\s+this\s+app\s+work\b/,
+    /\bapp(?:lication)?\s+guidance\b/,
+    /\bguidance\s+do\b/,
+    /\bki\s+guidance\b/,
+    /\bapp\s+kaise\s+chal(?:a|ani|ayen|ate)\b/,
+    /\bapplication\s+kaise\b/,
+    /\bsoftware\s+kaise\b/,
+    /\bportal\s+kaise\b/,
+    /\bistamal\s+kaise\b/,
+    /\buse\s+kaise\b/,
+    /\bstep\s+by\s+step\b/,
+    /\btutorial\b/,
+    /\bonboarding\b/,
+    /\bwalkthrough\b/,
+    /\bshuru\s+kaise\b/,
+  ]);
+}
+
+function isNamesOrListQuery(q: string): boolean {
+  return matchesAny(q, [
+    /\bnames?\b/,
+    /\bnaam\b/,
+    /\bkaun\b/,
+    /\bkon\b/,
+    /\blist\b/,
+    /\bkia\s+hai\b/,
+    /\bkya\s+hai\b/,
+    /\bwho\s+is\b/,
+    /\bwho\s+are\b/,
+    /\bwhich\b/,
+    /\bbatao\b/,
+    /\bbtao\b/,
+    /\bdikhao\b/,
+  ]);
+}
+
+function buildSelfIntroReply(
+  q: string,
+  data: NormalizedSnapshot,
+  personName?: string | null
+): AiAssistantResponse {
+  const isUrdu = detectRomanUrdu(q);
+  const firstName = extractFriendlyFirstName(personName || data.activeUser?.name);
+  const greetName = firstName ? ` **${firstName}**` : '';
+  const roleLabel = data.displayRoleLabel;
+
+  if (data.activeRole === 'STUDENT_PARENT') {
+    const prompts = getSuggestedPromptsForRole('STUDENT_PARENT', false);
+    return {
+      replyText: isUrdu
+        ? `Assalam o Alaikum${greetName}! Main **Identity AI Assistant** (Student Portal Guide) hoon — sirf aapke academic updates ke liye bana hoon.\n\nAap mujh se sirf apni **Attendance**, **Pending Homework**, **Published Exam Marks**, aur **Upcoming School Events** ke baare mein poochh sakte hain. Bataiye aaj kya check karna hai?`
+        : `Hello${greetName}! I'm the **Identity AI Assistant** (Student Portal Guide), here to help with your academic updates.\n\nI can assist strictly with your own **Attendance**, **Pending Homework**, **Published Exam Marks**, and **Upcoming School Events**. What would you like to check today?`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  if (data.activeRole === 'TEACHER') {
+    return {
+      replyText: isUrdu
+        ? `Ji bilkul${greetName}! Main **Identity AI Assistant** hoon aur aapke **${roleLabel}** Classroom Co-Pilot ke taur par kaam karta hoon (**${data.schoolName}**).\n\nMain aapki sirf assigned classes ki **attendance**, **homework & lesson plans**, **exam marks status**, aur **parent remarks / questions draft** karne mein madad kar sakta hoon — role permissions ka poora khayal rakhte hue.`
+        : `Hello${greetName}! I'm the **Identity AI Assistant**, your **${roleLabel}** Classroom Co-Pilot at **${data.schoolName}**.\n\nI help you with your assigned classes' **attendance**, **homework & lesson plans**, **exam marks status**, and drafting **questions, outlines, or parent remarks** while strictly respecting role permissions.`,
+      suggestedFollowUps: getSuggestedPromptsForRole('TEACHER', false).slice(0, 4),
+    };
+  }
+
+  return {
+    replyText: isUrdu
+      ? `Ji${greetName} (**${roleLabel}**)! Main **Identity AI Assistant** hoon — **${data.schoolName}** ke campus operations manage karne mein aapki madad ke liye bana hoon.\n\nAap mujh se **attendance**, **students & classes**, **HR staff**, **transport & drivers**, **notices draft** karne${
+          data.canFinancial ? ', **fee vouchers**, **payroll**, aur **daily expenses (cash-in-hand)**' : ''
+        } ke baare mein poochh sakte hain — aur main har role ki permissions ka mukammal khayal rakhta hoon. Roman Urdu ya English mein bejhijhak sawal poochhein!`
+      : `Hello${greetName} (**${roleLabel}**)! I'm the **Identity AI Assistant**, built to help you run campus operations at **${data.schoolName}**.\n\nI can assist with **attendance**, **students & classes**, **HR staff**, **transport & drivers**, **parent notices**${
+          data.canFinancial ? ', **fee vouchers**, **payroll**, and **daily expenses (cash-in-hand)**' : ''
+        } — always strictly respecting role permissions. Feel free to chat with me in English or Roman Urdu!`,
+    suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(0, 4),
+  };
+}
+
+function buildAppGuidanceReply(q: string, data: NormalizedSnapshot): AiAssistantResponse {
+  const isUrdu = detectRomanUrdu(q);
+
+  if (data.activeRole === 'STUDENT_PARENT') {
+    const prompts = getSuggestedPromptsForRole('STUDENT_PARENT', false);
+    return {
+      replyText: isUrdu
+        ? [
+            `**Student Portal Guidance — ${data.schoolName}**`,
+            `Aap Student Portal mein ye 4 cheezein asaani se check kar sakte hain:`,
+            `1. **Attendance** — apni present/absent hazri record dekhein`,
+            `2. **Homework** — class ke pending assignments aur due dates dekhein`,
+            `3. **Published Exam Marks** — teachers ke publish kiye hue results dekhein`,
+            `4. **Upcoming Events** — school calendar aur PTM/holiday dates dekhein`,
+          ].join('\n')
+        : [
+            `**Student Portal Guide — ${data.schoolName}**`,
+            `You can check these 4 academic sections inside your Student Portal:`,
+            `1. **Attendance** — view your daily present/absent record`,
+            `2. **Homework** — track pending assignments and due dates`,
+            `3. **Published Exam Marks** — view results published by your teachers`,
+            `4. **Upcoming Events** — stay updated with calendar & PTM dates`,
+          ].join('\n'),
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  return {
+    replyText: isUrdu
+      ? [
+          `**Identity App Guidance — ${data.schoolName}**`,
+          `Identity platform ko is tarteeb se asaani se chalayein:`,
+          `1. **Classes & Sections** banayein`,
+          `2. **HR Staff & Teachers** add karein`,
+          `3. **Students** admit karein`,
+          `4. **Transport & Drivers** configure karein (School Van / Outsourced)`,
+          `5. **Fee Vouchers & A4 Slips** generate aur print karein`,
+          `6. **Monthly Payroll** chalayein (staff + School Van drivers)`,
+          `7. **Daily Expenses & Cash-in-Hand** track karein`,
+          ``,
+          `Live step-by-step walkthrough ke liye top header mein **"Take Guided Tour"** button par click karein!`,
+        ].join('\n')
+      : [
+          `**Identity Platform Guide — ${data.schoolName}**`,
+          `Follow these 7 steps to run your campus smoothly:`,
+          `1. **Add Classes & Sections**`,
+          `2. **Add HR Staff & Teachers**`,
+          `3. **Admit Students**`,
+          `4. **Configure Transport & Drivers** (School Van / Outsourced)`,
+          `5. **Generate Fee Vouchers & A4 Slips**`,
+          `6. **Run Monthly Payroll** (staff + School Van drivers)`,
+          `7. **Track Daily Expenses & Cash-in-Hand**`,
+          ``,
+          `For a live interactive walkthrough, click the **"Take Guided Tour"** button in the top header!`,
+        ].join('\n'),
+    suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(0, 4),
+  };
+}
+
 function isExplicitOverviewRequest(q: string): boolean {
   return matchesAny(q, [
     /\boverview\b/,
     /\bsummary\b/,
     /\breport\b/,
+    /\bmukammal\s+report\b/,
+    /\bpoora\s+overview\b/,
+    /\bfull\s+summary\b/,
     /\bstatus\b/,
     /\bstats\b/,
     /\bdashboard\b/,
@@ -470,10 +633,10 @@ function isExplicitOverviewRequest(q: string): boolean {
 }
 
 function isGreetingOrSmallTalk(q: string): boolean {
-  if (isExplicitOverviewRequest(q)) return false;
+  if (isExplicitOverviewRequest(q) || isSelfIntroQuery(q) || isAppGuidanceQuery(q)) return false;
   if (
     matchesAny(q, [
-      /\b(?:attendance|hazri|haziri|absent|present|late|fee|fees|challan|voucher|dues|payroll|salary|tankhwah|expense|expenses|kharcha|petty\s*cash|cash\s*in\s*hand|transport|driver|van|gaari|leave|chutti|marks|homework|exam|lesson|staff|ustad|student|talba|bachay|calendar|event|draft|notice|letter|agenda|remarks)\b/,
+      /\b(?:attendance|hazri|haziri|absent|present|late|fee|fees|challan|voucher|dues|payroll|salary|tankhwah|expense|expenses|kharcha|petty\s*cash|cash\s*in\s*hand|transport|drive(?:rs?)?|van(?:s)?|bus(?:es)?|gaari|leave|chutti|marks|homework|exam|lesson|staff|ustad|student|talba|bachay|calendar|event|draft|notice|letter|agenda|remarks)\b/,
     ])
   ) {
     return false;
@@ -484,7 +647,6 @@ function isGreetingOrSmallTalk(q: string): boolean {
     /\b(?:salam|assalam|assalamu|aoa|salaam)\b/,
     /\b(?:how\s+are\s+you|how\s+r\s+u|what'?s\s+up|kya\s+haal|kaise\s+ho|kaisi\s+ho|theek\s+ho)\b/,
     /\b(?:mujh\s*s[ey]\s*baat|mujhse\s*baat|baat\s*kr|baat\s*kar|can\s+you\s+talk|talk\s+to\s+me|let'?s\s+chat|chat\s+with\s+me)\b/,
-    /\b(?:who\s+are\s+you|tum\s+kon\s+ho|aap\s+kon\s+ho|what\s+can\s+you\s+do|kya\s+kar\s+sakt[ey])\b/,
     /\b(?:help|madad|thanks|thank\s+you|shukriya|jazakallah|ok|okay|nice|great|cool|good\s+job|bye|allah\s*hafiz)\b/,
   ]);
 }
@@ -1423,6 +1585,14 @@ function handleTeacherQuery(
         }`
       : 'No classes assigned yet';
 
+  // Self-Introduction & App Guidance (classroom-scoped, NO unsolicited overview dump)
+  if (isSelfIntroQuery(q)) {
+    return buildSelfIntroReply(q, data, teacherName);
+  }
+  if (isAppGuidanceQuery(q)) {
+    return buildAppGuidanceReply(q, data);
+  }
+
   // Friendly greeting / small talk (NO unsolicited classroom overview dump)
   if (isGreetingOrSmallTalk(q)) {
     return buildWarmConversationalReply(q, data, teacherName);
@@ -1721,7 +1891,17 @@ function handleAdminOrStaffQuery(
   q: string,
   data: NormalizedSnapshot
 ): AiAssistantResponse {
-  // 0. Natural greeting / small talk (NO unsolicited Executive Summary dump!)
+  const isUrdu = detectRomanUrdu(q);
+
+  // 0. Self-Introduction & App Guidance (NO unsolicited Executive Summary dump!)
+  if (isSelfIntroQuery(q)) {
+    return buildSelfIntroReply(q, data, data.activeUser?.name);
+  }
+  if (isAppGuidanceQuery(q)) {
+    return buildAppGuidanceReply(q, data);
+  }
+
+  // 0b. Natural greeting / small talk (NO unsolicited Executive Summary dump!)
   if (isGreetingOrSmallTalk(q)) {
     return buildWarmConversationalReply(q, data, data.activeUser?.name);
   }
@@ -1761,13 +1941,20 @@ function handleAdminOrStaffQuery(
     );
     const slipStats = summarizeFeeSlips(data.feeSlips);
 
-    const lines = [
-      `**Student Fee & Collection Summary — ${data.schoolName}**`,
-      `• Expected Monthly Tuition Roll (${formatNumber(data.students.length)} students): **${formatPKR(expectedMonthlyRoll)}**`,
-      `• Generated Fee Vouchers (${formatNumber(slipStats.totalSlips)}): Net Billed **${formatPKR(slipStats.totalNetPayable)}**`,
-      `• Collected So Far: **${formatPKR(slipStats.totalPaid)}** (${formatNumber(slipStats.paidCount)} Paid vouchers)`,
-      `• Pending Dues Balance: **${formatPKR(slipStats.totalBalanceDue)}** (${formatNumber(slipStats.unpaidCount)} Unpaid · ${formatNumber(slipStats.partialCount)} Partial)`,
-    ];
+    const lines = isUrdu
+      ? [
+          `**Fee Vouchers & Collection Summary — ${data.schoolName}**`,
+          `• Wasool Shuda (Collected): **${formatPKR(slipStats.totalPaid)}** (${formatNumber(slipStats.paidCount)} Paid vouchers)`,
+          `• Baqaya (Pending Dues): **${formatPKR(slipStats.totalBalanceDue)}** (${formatNumber(slipStats.unpaidCount)} Unpaid · ${formatNumber(slipStats.partialCount)} Partial)`,
+          `• Kul Billed Vouchers (${formatNumber(slipStats.totalSlips)}): **${formatPKR(slipStats.totalNetPayable)}** (Monthly Roll: **${formatPKR(expectedMonthlyRoll)}**)`,
+        ]
+      : [
+          `**Student Fee & Collection Summary — ${data.schoolName}**`,
+          `• Expected Monthly Tuition Roll (${formatNumber(data.students.length)} students): **${formatPKR(expectedMonthlyRoll)}**`,
+          `• Generated Fee Vouchers (${formatNumber(slipStats.totalSlips)}): Net Billed **${formatPKR(slipStats.totalNetPayable)}**`,
+          `• Collected So Far: **${formatPKR(slipStats.totalPaid)}** (${formatNumber(slipStats.paidCount)} Paid vouchers)`,
+          `• Pending Dues Balance: **${formatPKR(slipStats.totalBalanceDue)}** (${formatNumber(slipStats.unpaidCount)} Unpaid · ${formatNumber(slipStats.partialCount)} Partial)`,
+        ];
 
     if (slipStats.pendingList.length > 0) {
       const topPending = slipStats.pendingList
@@ -1777,7 +1964,9 @@ function handleAdminOrStaffQuery(
             `${p.studentName} (${p.className} · ${p.slipNumber}: ${formatPKR(p.balanceDue)})`
         )
         .join('; ');
-      lines.push(`• Highest Pending Vouchers: ${topPending}`);
+      lines.push(
+        isUrdu ? `• Sab se zyada pending: ${topPending}` : `• Highest Pending Vouchers: ${topPending}`
+      );
     }
 
     return {
@@ -1893,8 +2082,19 @@ function handleAdminOrStaffQuery(
     };
   }
 
-  // 4. Transport & Drivers (Strictly non-financial when !canFinancial)
-  if (matchesAny(q, [/\btransport\b/, /\bdriver\b/, /\bvan\b/, /\bvehicle\b/, /\broute\b/, /\boutsource/, /\bgaari\b/])) {
+  // 4. Transport & Drivers (Strictly non-financial when !canFinancial, typo-tolerant: drive/driver/gaari/van/bus/route)
+  if (
+    matchesAny(q, [
+      /\btransport\b/,
+      /\bdrive(?:rs?)?\b/,
+      /\bvan(?:s)?\b/,
+      /\bbus(?:es)?\b/,
+      /\bvehicle(?:s)?\b/,
+      /\broute(?:s)?\b/,
+      /\boutsource\w*/,
+      /\bgaari(?:yan)?\b/,
+    ])
+  ) {
     const schoolVans = data.drivers.filter(
       (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
     );
@@ -1902,16 +2102,25 @@ function handleAdminOrStaffQuery(
       (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'OUTSOURCED'
     );
     const assignedStudentsTotal = data.students.filter((s) => Boolean(s.assignedDriverId)).length;
+    const uniqueRoutes = Array.from(
+      new Set(data.drivers.map((d) => (d.routeArea || '').trim()).filter(Boolean))
+    );
 
-    const lines = [
-      `**Transport & Drivers Summary — ${data.schoolName}**`,
-      `• Registered Drivers / Vans: **${formatNumber(data.drivers.length)}** total (**${formatNumber(schoolVans.length)}** School Van · **${formatNumber(outsourcedVans.length)}** Outsourced / Parent-Managed)`,
-      `• Students Assigned to Vans: **${formatNumber(assignedStudentsTotal)}**`,
-    ];
+    const lines = isUrdu
+      ? [
+          `**Transport & Drivers — ${data.schoolName}**`,
+          `• Kul Drivers / Vans: **${formatNumber(data.drivers.length)}** (**${formatNumber(schoolVans.length)}** School Van · **${formatNumber(outsourcedVans.length)}** Outsourced)`,
+          `• Active Routes: **${formatNumber(uniqueRoutes.length)}**${uniqueRoutes.length > 0 ? ` (${uniqueRoutes.slice(0, 6).join(', ')})` : ''} · Vans se linked students: **${formatNumber(assignedStudentsTotal)}**`,
+        ]
+      : [
+          `**Transport & Drivers Summary — ${data.schoolName}**`,
+          `• Registered Drivers / Vans: **${formatNumber(data.drivers.length)}** total (**${formatNumber(schoolVans.length)}** School Van · **${formatNumber(outsourcedVans.length)}** Outsourced / Parent-Managed)`,
+          `• Active Routes: **${formatNumber(uniqueRoutes.length)}** · Students Assigned to Vans: **${formatNumber(assignedStudentsTotal)}**`,
+        ];
 
     if (data.drivers.length > 0) {
       const sampleDrivers = data.drivers
-        .slice(0, 6)
+        .slice(0, 12)
         .map((d) => {
           const typeLabel =
             normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
@@ -1926,10 +2135,12 @@ function handleAdminOrStaffQuery(
             normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
               ? ` · Salary: ${formatPKR(d.monthlySalary ?? 0)}`
               : '';
-          return `${d.driverName} — ${d.vanName} (${d.vehicleNumber}, ${typeLabel}${d.routeArea ? `, ${d.routeArea}` : ''}, ${formatNumber(count)} students${salaryPart})`;
+          return `**${d.driverName}** — ${d.vanName} (${d.vehicleNumber}, ${typeLabel}${d.routeArea ? `, Route: ${d.routeArea}` : ''}, ${formatNumber(count)} students${salaryPart})`;
         })
         .join('\n  – ');
-      lines.push(`• Active Fleet:\n  – ${sampleDrivers}`);
+      lines.push(isUrdu ? `• Drivers & Routes:\n  – ${sampleDrivers}` : `• Active Fleet:\n  – ${sampleDrivers}`);
+    } else if (isUrdu) {
+      lines.push(`• Abhi is campus mein koi driver ya van add nahi hua.`);
     }
 
     return {
@@ -2078,21 +2289,47 @@ function handleAdminOrStaffQuery(
       .filter(([, count]) => count > 0)
       .map(([role, count]) => `${role}: **${formatNumber(count)}**`);
 
-    const lines = [
-      `**HR & Staff Roles Summary — ${data.schoolName}**`,
-      `• Total Hired Staff: **${formatNumber(data.staffMembers.length)}** (**${formatNumber(activeCount)}** Active · **${formatNumber(onLeaveCount)}** On Leave)`,
-      `• Configured HR Roles (${formatNumber(data.staffRoles.length)}): ${data.staffRoles.join(', ')}`,
-      roleBreakdownLines.length > 0
-        ? `• Headcount by Role: ${roleBreakdownLines.join(' · ')}`
-        : `• No hired staff records found for this campus yet.`,
-    ];
+    const wantsStaffNames = isNamesOrListQuery(q) || data.staffMembers.length <= 15;
+    const staffNameList = data.staffMembers
+      .slice(0, 20)
+      .map((m) => `**${m.name}** (${normalizeStaffRoleName(m.roleTitle) || 'Staff'})`)
+      .join(', ');
+
+    const lines = isUrdu
+      ? [
+          `**HR & Staff — ${data.schoolName}**`,
+          `• Kul Staff: **${formatNumber(data.staffMembers.length)}** (**${formatNumber(activeCount)}** Active · **${formatNumber(onLeaveCount)}** On Leave)`,
+          roleBreakdownLines.length > 0
+            ? `• Roles ke hisaab se: ${roleBreakdownLines.join(' · ')}`
+            : `• Abhi is campus mein koi staff add nahi hua.`,
+        ]
+      : [
+          `**HR & Staff Roles Summary — ${data.schoolName}**`,
+          `• Total Hired Staff: **${formatNumber(data.staffMembers.length)}** (**${formatNumber(activeCount)}** Active · **${formatNumber(onLeaveCount)}** On Leave)`,
+          `• Configured HR Roles (${formatNumber(data.staffRoles.length)}): ${data.staffRoles.join(', ')}`,
+          roleBreakdownLines.length > 0
+            ? `• Headcount by Role: ${roleBreakdownLines.join(' · ')}`
+            : `• No hired staff records found for this campus yet.`,
+        ];
+
+    if (wantsStaffNames && data.staffMembers.length > 0) {
+      lines.push(
+        `${isUrdu ? '• Staff ke naam' : '• Staff Directory'}: ${staffNameList}${
+          data.staffMembers.length > 20 ? ` (+${data.staffMembers.length - 20} more)` : ''
+        }`
+      );
+    }
 
     if (data.canFinancial) {
       const totalSalaries = data.staffMembers.reduce(
         (sum, s) => sum + Math.max(0, Math.round(Number(s.monthlySalary) || 0)),
         0
       );
-      lines.push(`• Combined Monthly Staff Salary Base: **${formatPKR(totalSalaries)}**`);
+      lines.push(
+        isUrdu
+          ? `• Kul Monthly Staff Salary Base: **${formatPKR(totalSalaries)}**`
+          : `• Combined Monthly Staff Salary Base: **${formatPKR(totalSalaries)}**`
+      );
     }
 
     return {
@@ -2111,8 +2348,8 @@ function handleAdminOrStaffQuery(
     };
   }
 
-  // 8. Students, Classes & Dynamic Sections
-  if (matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/, /\btalba\b/])) {
+  // 8. Students, Classes & Dynamic Sections (lists exact student names when asked or < 10 enrolled)
+  if (matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/, /\btalba\b/, /\bdakhla\b/])) {
     const sectionSummary = summarizeCampusSections(data.classSectionsMap, data.students);
     const byClass = new Map<string, number>();
     for (const stu of data.students) {
@@ -2125,14 +2362,39 @@ function handleAdminOrStaffQuery(
       .slice(0, 8)
       .join(' · ');
 
-    const lines = [
-      `**Students, Classes & Dynamic Sections — ${data.schoolName}**`,
-      `• Total Enrolled Students: **${formatNumber(data.students.length)}**`,
-      `• Active Classes: **${formatNumber(sectionSummary.classesCount)}** · Dynamic Sections Configured: ${sectionSummary.uniqueSectionLabels.join(', ')}`,
-    ];
+    const wantsStudentNames = isNamesOrListQuery(q) || data.students.length < 10;
+    const studentNameList = data.students
+      .slice(0, 25)
+      .map((s) => `**${s.name}** (${normalizeClassLabel(s.className)}${s.section ? ` · ${s.section}` : ''})`)
+      .join(', ');
+
+    const lines = isUrdu
+      ? [
+          `**Students & Classes — ${data.schoolName}**`,
+          `• Kul Students: **${formatNumber(data.students.length)}** (**${formatNumber(sectionSummary.classesCount)}** classes · Sections: ${sectionSummary.uniqueSectionLabels.join(', ')})`,
+        ]
+      : [
+          `**Students, Classes & Dynamic Sections — ${data.schoolName}**`,
+          `• Total Enrolled Students: **${formatNumber(data.students.length)}**`,
+          `• Active Classes: **${formatNumber(sectionSummary.classesCount)}** · Dynamic Sections Configured: ${sectionSummary.uniqueSectionLabels.join(', ')}`,
+        ];
+
+    if (wantsStudentNames && data.students.length > 0) {
+      lines.push(
+        `${isUrdu ? '• Students ke naam' : '• Enrolled Students'}: ${studentNameList}${
+          data.students.length > 25 ? ` (+${data.students.length - 25} more)` : ''
+        }`
+      );
+    } else if (data.students.length === 0) {
+      lines.push(
+        isUrdu
+          ? `• Abhi is campus mein koi student admit nahi hua.`
+          : `• No students have been enrolled in this campus yet.`
+      );
+    }
 
     if (classLines) {
-      lines.push(`• Enrollment by Class: ${classLines}`);
+      lines.push(isUrdu ? `• Class ke hisaab se: ${classLines}` : `• Enrollment by Class: ${classLines}`);
     }
 
     return {
@@ -2145,7 +2407,16 @@ function handleAdminOrStaffQuery(
     };
   }
 
-  // 9. Default Campus Overview / Summary / Greeting
+  // 9. Reserve full Executive Summary strictly for explicit overview/summary requests
+  if (!isExplicitOverviewRequest(q)) {
+    return {
+      replyText: isUrdu
+        ? `Mujhe sawal thoda aur wazeh karke bata dein — main aapki **students ke naam**, **staff ke naam**, **drivers/vans**, **attendance**, **pending fees**, **payroll**, **daily expenses**, ya **app guidance** mein foran madad kar sakta hoon. Poora summary dekhne ke liye **"aaj ki report"** ya **"overview"** likhein.`
+        : `Could you clarify what you'd like to check? I can directly show **student names**, **staff names**, **drivers & routes**, **attendance**, **fees**, **payroll**, **daily expenses**, or **app guidance**. Type **"overview"** or **"summary"** anytime for the full campus report.`,
+      suggestedFollowUps: getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(0, 4),
+    };
+  }
+
   const sectionSummary = summarizeCampusSections(data.classSectionsMap, data.students);
   const today = getTodayIsoDate();
   const todayStu = data.studentAttendance.filter((r) => r.date === today);
@@ -2556,6 +2827,14 @@ function handleStudentParentQuery(
       ].join('\n'),
       suggestedFollowUps: ['My Attendance Summary', 'My Pending Homework', 'My Exam Marks'],
     };
+  }
+
+  // Self-Intro & Portal Guidance (strictly 4 allowed modules only)
+  if (isSelfIntroQuery(q)) {
+    return buildSelfIntroReply(q, data, student.name);
+  }
+  if (isAppGuidanceQuery(q)) {
+    return buildAppGuidanceReply(q, data);
   }
 
   // Default greeting / academic overview for STUDENT_PARENT (strictly 4 allowed modules only)
