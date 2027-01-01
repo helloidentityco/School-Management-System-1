@@ -21,6 +21,7 @@ import {
   formatPKR,
 } from '../lib/types';
 import { IdentityLogo } from '../components/brand/IdentityLogo';
+import { EdutorentLogo } from '../components/brand/EdutorentLogo';
 import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 
 const ROLE_DEMO_EMAILS: Record<UserRole, string> = {
@@ -132,10 +133,10 @@ export function LandingPage() {
         <div className="identity-pill-nav mx-auto flex h-14 sm:h-16 max-w-[1200px] items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-5">
           <Link to="/" className="shrink-0 flex items-center pl-0.5 sm:pl-1">
             <span className="sm:hidden">
-              <IdentityLogo size="mark" showProductTag={false} />
+              <EdutorentLogo size="mark" />
             </span>
             <span className="hidden sm:inline-flex">
-              <IdentityLogo size="sm" showProductTag={false} />
+              <EdutorentLogo size="sm" />
             </span>
           </Link>
 
@@ -743,13 +744,18 @@ export function LandingPage() {
       </main>
 
       {/* ==================== QUIET FOOTER ==================== */}
-      <footer className="border-t border-[#DCE4F2] bg-white py-8 dark:border-[#4F75FF]/18 dark:bg-[#060C24]">
-        <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-4 px-4 text-xs text-[#64748B] dark:text-[#889BC2] sm:flex-row sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-            <IdentityLogo size="sm" />
-            <p>© 2026 Identity. Multi-Tenant Campus Management Platform.</p>
+      <footer className="print:hidden border-t border-[#DCE4F2] bg-white py-8 dark:border-[#4F75FF]/18 dark:bg-[#060C24]">
+        <div className="mx-auto flex max-w-[1200px] flex-col md:flex-row items-center justify-between gap-4 px-4 text-xs text-[#64748B] dark:text-[#889BC2] sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
+            <span className="text-xs font-medium text-slate-600 dark:text-[#A3B3D3]">
+              Powered by :
+            </span>
+            <IdentityLogo size="sm" showProductTag={false} />
+            <p className="text-xs text-[#64748B] dark:text-[#889BC2]">
+              © 2026 Identity. Multi-Tenant Campus Management Platform.
+            </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-5">
             <a
               href="#features"
               className="hover:text-[#060B23] dark:hover:text-[#B4F73E] transition-colors"

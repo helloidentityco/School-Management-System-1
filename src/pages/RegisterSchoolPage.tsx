@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useTenant } from '../context/TenantContext';
 import { DEFAULT_DEMO_PASSWORD, formatShortDate, slugifySchoolCode } from '../lib/types';
-import { IdentityLogo } from '../components/brand/IdentityLogo';
+import { EdutorentLogo } from '../components/brand/EdutorentLogo';
 import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 import { markGuidedTourPending } from '../context/GuidedTourContext';
 
@@ -153,7 +153,7 @@ export function RegisterSchoolPage() {
       <header className="sticky top-0 z-20 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="identity-pill-nav mx-auto flex h-14 sm:h-16 max-w-[1120px] items-center justify-between gap-4 px-3 sm:px-5">
           <Link to="/" className="shrink-0">
-            <IdentityLogo size="sm" />
+            <EdutorentLogo size="sm" />
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-2.5 text-sm shrink-0">
@@ -182,7 +182,7 @@ export function RegisterSchoolPage() {
           <div className="identity-card lg:col-span-7 rounded-3xl p-6 sm:p-8">
             <div className="border-b border-[#DCE4F2] pb-5 dark:border-[#4F75FF]/20">
               <div className="mb-3">
-                <IdentityLogo size="md" />
+                <EdutorentLogo size="md" />
               </div>
               <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#2F5BFF] dark:text-[#B4F73E]">
                 Self-Service Onboarding

@@ -1,8 +1,8 @@
 import { SubscriptionStatus } from '../../lib/types';
-import { IdentityLogo } from '../brand/IdentityLogo';
+import { EdutorentLogo } from '../brand/EdutorentLogo';
 
 export function BrandMark({ compact = false }: { compact?: boolean }) {
-  return <IdentityLogo size={compact ? 'mark' : 'sm'} />;
+  return <EdutorentLogo size={compact ? 'mark' : 'sm'} />;
 }
 
 export function SubscriptionBadge({ status }: { status: SubscriptionStatus }) {

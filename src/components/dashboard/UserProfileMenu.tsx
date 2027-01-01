@@ -9,7 +9,6 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
-import { IdentityLogo } from '../brand/IdentityLogo';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -193,10 +192,6 @@ export function UserProfileMenu() {
               <LogOut className="h-3.5 w-3.5 shrink-0" />
               <span>Log Out</span>
             </button>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 rounded-b-xl">
-            <IdentityLogo size="sm" />
           </div>
         </div>
       )}

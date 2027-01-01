@@ -31,6 +31,7 @@ import {
 import { CampusLevelBadge } from '../ui/BrandMark';
 import { ThemeToggleButton } from '../ui/ThemeToggleButton';
 import { IdentityLogo } from '../brand/IdentityLogo';
+import { EdutorentLogo } from '../brand/EdutorentLogo';
 import { CampusSwitcher } from './CampusSwitcher';
 import { KarachiClockBadge } from './KarachiClockBadge';
 import { NotificationBell } from './NotificationBell';
@@ -323,10 +324,10 @@ function DashboardShellInner() {
             className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0023BC]/30"
           >
             <span className="sm:hidden">
-              <IdentityLogo size="mark" showProductTag={false} />
+              <EdutorentLogo size="mark" />
             </span>
             <span className="hidden sm:inline-flex">
-              <IdentityLogo size="sm" showProductTag={false} />
+              <EdutorentLogo size="sm" />
             </span>
           </Link>
 
@@ -456,7 +457,8 @@ function DashboardShellInner() {
               aria-label="Mobile navigation menu"
               className="relative z-10 flex h-[100dvh] max-h-[100dvh] w-[280px] max-w-[85vw] flex-col bg-white shadow-xl dark:border-r dark:border-[#4F75FF]/25 dark:bg-[#070D26]"
             >
-              <div className="flex h-14 shrink-0 items-center justify-end border-b border-[#D4D8E8] px-4">
+              <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#D4D8E8] px-4">
+                <EdutorentLogo size="sm" />
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
@@ -473,13 +475,9 @@ function DashboardShellInner() {
         )}
 
         {/* Main Content Viewport */}
-        <main className="flex-1 min-w-0">
+        <main className="flex flex-1 flex-col min-w-0">
           <div
-            className={`mx-auto max-w-[1280px] px-3 pt-4 sm:px-6 sm:pt-6 lg:px-8 ${
-              !isTenantLocked && !isDriverSession && activeRole !== 'ASSOCIATE_ADMIN'
-                ? 'pb-24 sm:pb-8'
-                : 'pb-8'
-            }`}
+            className={`mx-auto w-full flex-1 max-w-[1280px] px-3 pt-4 sm:px-6 sm:pt-6 lg:px-8 pb-8`}
           >
             {/* Success / Info / Warning Toast Banner */}
             {toast && (
@@ -598,6 +596,23 @@ function DashboardShellInner() {
               />
             )}
           </div>
+
+          {/* Authenticated Workspace Footer (hidden on A4 printouts) */}
+          <footer
+            className={`print:hidden border-t border-[#DCE4F2] bg-white/80 dark:border-[#4F75FF]/18 dark:bg-[#060C24]/80 ${
+              !isTenantLocked && !isDriverSession && activeRole !== 'ASSOCIATE_ADMIN'
+                ? 'pb-20 sm:pb-0'
+                : ''
+            }`}
+          >
+            <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-start gap-2.5 px-3 py-4 text-xs text-[#64748B] sm:px-6 lg:px-8 dark:text-[#889BC2]">
+              <span className="text-xs font-medium text-slate-600 dark:text-[#A3B3D3]">
+                Powered by :
+              </span>
+              <IdentityLogo size="mark" showProductTag={false} />
+              <span>© 2026 Identity. Multi-Tenant Campus Management Platform.</span>
+            </div>
+          </footer>
         </main>
       </div>
 

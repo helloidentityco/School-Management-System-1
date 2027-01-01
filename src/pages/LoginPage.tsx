@@ -21,6 +21,7 @@ import { INITIAL_AUTH_ACCOUNTS } from '../lib/mock-data';
 import { AuthAccount, ROLE_META, UserRole } from '../lib/types';
 import { EducationIllustration } from '../components/auth/EducationIllustration';
 import { IdentityLogo } from '../components/brand/IdentityLogo';
+import { EdutorentLogo } from '../components/brand/EdutorentLogo';
 import { ThemeToggleButton } from '../components/ui/ThemeToggleButton';
 
 interface LocationState {
@@ -225,7 +226,7 @@ export function LoginPage() {
             className="group inline-flex flex-col items-center gap-3 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E]/70"
           >
             <div className="transition-transform duration-200 group-hover:scale-[1.03]">
-              <IdentityLogo size="lg" surface="blue" />
+              <EdutorentLogo size="lg" surface="blue" />
             </div>
           </Link>
 
@@ -534,10 +535,14 @@ export function LoginPage() {
           </div>
         </div>
 
-        {/* Quiet Footer */}
-        <p className="text-center text-[11px] text-[#64748B] dark:text-[#6F82A8]">
-          © 2026 Identity · Role-Based Multi-Tenant Campus Platform
-        </p>
+        {/* Quiet Branded Footer */}
+        <footer className="print:hidden flex flex-wrap items-center justify-center gap-2.5 text-center text-xs text-[#64748B] dark:text-[#889BC2]">
+          <span className="text-xs font-medium text-slate-600 dark:text-[#A3B3D3]">
+            Powered by :
+          </span>
+          <IdentityLogo size="sm" showProductTag={false} />
+          <span>© 2026 Identity. Multi-Tenant Campus Management Platform.</span>
+        </footer>
       </main>
     </div>
   );
