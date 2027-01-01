@@ -30,11 +30,24 @@ export interface GeminiAssistantResult extends AiAssistantResponse {
   source: AiResponseSource;
   fallbackReason?: 'missing_key' | 'offline_or_error';
   model?: string;
+  diagnostic?: string;
 }
 
 export interface GeminiStatusResult {
   configured: boolean;
   model: string;
+  status: 'gemini' | 'key-missing' | 'api-fallback';
+  diagnostic?: string;
+}
+
+function sanitizeDiagnostic(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+    .replace(/(?:api[_-]?key|key|token)=[^\s&]+/gi, '$1=[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 140) : undefined;
 }
 
 export async function fetchGeminiStatus(): Promise<GeminiStatusResult> {
@@ -44,15 +57,35 @@ export async function fetchGeminiStatus(): Promise<GeminiStatusResult> {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) {
-      return { configured: false, model: 'gemini-3.5-flash-lite' };
+      return {
+        configured: false,
+        model: 'gemini-2.5-flash',
+        status: 'api-fallback',
+        diagnostic: `Status endpoint returned HTTP ${res.status}`,
+      };
     }
     const data = await res.json();
+    const model = typeof data?.model === 'string' && data.model.trim() ? data.model : 'gemini-2.5-flash';
+    if (data?.configured === true) {
+      return {
+        configured: true,
+        model,
+        status: 'gemini',
+      };
+    }
     return {
-      configured: Boolean(data?.configured),
-      model: typeof data?.model === 'string' ? data.model : 'gemini-3.5-flash-lite',
+      configured: false,
+      model,
+      status: 'key-missing',
+      diagnostic: 'Server AI API key is not configured',
     };
   } catch {
-    return { configured: false, model: 'gemini-3.5-flash-lite' };
+    return {
+      configured: false,
+      model: 'gemini-2.5-flash',
+      status: 'api-fallback',
+      diagnostic: 'AI status endpoint unreachable',
+    };
   }
 }
 
@@ -666,12 +699,20 @@ export async function askIdentityAssistant(
 
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
-      const isMissingKey = res.status === 503 || errData?.reason === 'missing_key';
+      const isMissingKey =
+        res.status === 503 ||
+        errData?.code === 'KEY_MISSING' ||
+        errData?.reason === 'missing_key';
+      const diagnostic =
+        sanitizeDiagnostic(errData?.error) ||
+        sanitizeDiagnostic(errData?.reason) ||
+        `HTTP ${res.status}`;
       const fallback = generateEduCoreAiResponse(query, snapshot, history);
       return {
         ...fallback,
         source: 'local-fallback',
         fallbackReason: isMissingKey ? 'missing_key' : 'offline_or_error',
+        diagnostic,
       };
     }
 
@@ -691,12 +732,12 @@ export async function askIdentityAssistant(
       };
     }
 
-    if (data?.ok && responseText) {
+    if ((data?.ok || data?.source === 'gemini') && responseText) {
       return {
         replyText: sanitizeClientText(responseText),
         suggestedFollowUps: getSuggestedPromptsForRole(snapshot.activeRole, allowFinancial).slice(0, 4),
         source: 'gemini',
-        model: typeof data.model === 'string' ? data.model : 'gemini-3.5-flash-lite',
+        model: typeof data.model === 'string' && data.model.trim() ? data.model : 'gemini-2.5-flash',
       };
     }
 
@@ -705,6 +746,7 @@ export async function askIdentityAssistant(
       ...fallback,
       source: 'local-fallback',
       fallbackReason: 'offline_or_error',
+      diagnostic: 'Invalid AI response format',
     };
   } catch {
     const fallback = generateEduCoreAiResponse(query, snapshot, history);
@@ -712,6 +754,7 @@ export async function askIdentityAssistant(
       ...fallback,
       source: 'local-fallback',
       fallbackReason: 'offline_or_error',
+      diagnostic: 'Network error reaching /api/ai/assistant',
     };
   } finally {
     window.clearTimeout(timeoutId);

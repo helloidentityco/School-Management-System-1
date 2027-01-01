@@ -234,7 +234,10 @@ export function EduCoreAiAssistant() {
   const [inputValue, setInputValue] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
-  const [engineStatus, setEngineStatus] = useState<'checking' | 'gemini' | 'local'>('checking');
+  const [engineStatus, setEngineStatus] = useState<
+    'checking' | 'gemini' | 'key-missing' | 'api-fallback'
+  >('checking');
+  const [engineDiagnostic, setEngineDiagnostic] = useState<string>('');
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -252,7 +255,8 @@ export function EduCoreAiAssistant() {
     let cancelled = false;
     fetchGeminiStatus().then((status) => {
       if (!cancelled) {
-        setEngineStatus(status.configured ? 'gemini' : 'local');
+        setEngineStatus(status.status);
+        setEngineDiagnostic(status.diagnostic || '');
       }
     });
     return () => {
@@ -502,8 +506,19 @@ export function EduCoreAiAssistant() {
         }
         if (aiResult.source === 'gemini') {
           setEngineStatus('gemini');
+          setEngineDiagnostic('');
         } else if (aiResult.source === 'local-fallback') {
-          setEngineStatus('local');
+          if (aiResult.fallbackReason === 'missing_key') {
+            setEngineStatus('key-missing');
+            setEngineDiagnostic(
+              aiResult.diagnostic || 'Server AI API key is not configured'
+            );
+          } else {
+            setEngineStatus('api-fallback');
+            setEngineDiagnostic(
+              aiResult.diagnostic || 'Live AI endpoint unreachable; running local engine'
+            );
+          }
         }
         const assistantMessage: ChatMessage = {
           id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -624,7 +639,16 @@ export function EduCoreAiAssistant() {
                       ? `${currentStudent.name} (${currentStudent.className})`
                       : activeDisplayRoleLabel}
                   </p>
-                  <div className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/95">
+                  <div
+                    title={
+                      engineStatus === 'gemini'
+                        ? 'Live Gemini AI connected via server endpoint'
+                        : engineStatus === 'checking'
+                        ? 'Checking live AI endpoint availability'
+                        : engineDiagnostic || 'Using deterministic local campus engine'
+                    }
+                    className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/95"
+                  >
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
                         engineStatus === 'gemini'
@@ -639,7 +663,9 @@ export function EduCoreAiAssistant() {
                         ? 'Gemini AI Connected'
                         : engineStatus === 'checking'
                         ? 'Connecting...'
-                        : 'Local Campus Engine'}
+                        : engineStatus === 'key-missing'
+                        ? 'Key Missing · Local Mode'
+                        : 'API Fallback · Local Mode'}
                     </span>
                   </div>
                 </div>

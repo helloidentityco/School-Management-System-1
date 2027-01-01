@@ -451,6 +451,59 @@ function detectRomanUrdu(q: string): boolean {
   ]);
 }
 
+function detectLanguageSwitchIntent(q: string): 'en' | 'ur' | null {
+  const wantsEnglish = matchesAny(q, [
+    /\blet'?s?\s+talk\s+in\s+english\b/,
+    /\btalk\s+in\s+english\b/,
+    /\bspeak\s+in\s+english\b/,
+    /\benglish\s+(?:me|mein)\s+baat\b/,
+    /\bswitch\s+to\s+english\b/,
+    /\bin\s+english\s*(?:please|pls)?$/,
+    /\buse\s+english\b/,
+  ]);
+  if (wantsEnglish) return 'en';
+
+  const wantsRomanUrdu = matchesAny(q, [
+    /\broman\s+urdu\s+(?:me|mein)\s+baat\b/,
+    /\b(?:roman\s+)?urdu\s+(?:me|mein)\s+baat\b/,
+    /\bswitch\s+to\s+(?:roman\s+)?urdu\b/,
+    /\btalk\s+in\s+(?:roman\s+)?urdu\b/,
+    /\bspeak\s+in\s+(?:roman\s+)?urdu\b/,
+    /\buse\s+(?:roman\s+)?urdu\b/,
+  ]);
+  if (wantsRomanUrdu) return 'ur';
+
+  return null;
+}
+
+function buildLanguageSwitchReply(
+  targetLang: 'en' | 'ur',
+  data: NormalizedSnapshot,
+  personName?: string | null
+): AiAssistantResponse {
+  const firstName = extractFriendlyFirstName(personName || data.activeUser?.name);
+  const namePart = firstName ? ` ${firstName}` : '';
+  const prompts = getSuggestedPromptsForRole(data.activeRole, data.canFinancial).slice(0, 4);
+
+  if (data.activeRole === 'STUDENT_PARENT') {
+    return {
+      replyText:
+        targetLang === 'en'
+          ? `Sure${namePart}! Let's continue in English. How can I help with your attendance, homework, published exam marks, or upcoming events at **${data.schoolName}** today?`
+          : `Zaroor${namePart}! Ab hum Roman Urdu mein baat karte hain. Bataiye main **${data.schoolName}** mein aapki attendance, homework, published exam marks, ya upcoming events ke hawale se kya madad kar sakta hoon?`,
+      suggestedFollowUps: prompts,
+    };
+  }
+
+  return {
+    replyText:
+      targetLang === 'en'
+        ? `Sure${namePart}! Let's continue in English. How can I help you with **${data.schoolName}** today?`
+        : `Zaroor${namePart}! Ab hum Roman Urdu mein baat karte hain. Bataiye main **${data.schoolName}** ke hawale se aapki kya madad kar sakta hoon?`,
+    suggestedFollowUps: prompts,
+  };
+}
+
 function extractFriendlyFirstName(fullName?: string | null): string {
   const cleaned = (fullName || '').trim();
   if (!cleaned) return '';
@@ -2010,6 +2063,12 @@ function handleTeacherQuery(
         }`
       : 'No classes assigned yet';
 
+  // Language switching ("lets talk in english", "english me baat krty hen", "roman urdu me baat karo")
+  const teacherLangSwitch = detectLanguageSwitchIntent(q);
+  if (teacherLangSwitch) {
+    return buildLanguageSwitchReply(teacherLangSwitch, data, teacherName);
+  }
+
   // Self-Introduction & App Guidance (classroom-scoped, NO unsolicited overview dump)
   if (isSelfIntroQuery(q)) {
     return buildSelfIntroReply(q, data, teacherName);
@@ -2327,7 +2386,13 @@ function handleAdminOrStaffQuery(
 ): AiAssistantResponse {
   const isUrdu = detectRomanUrdu(q);
 
-  // 0. Self-Introduction & App Guidance (NO unsolicited Executive Summary dump!)
+  // 0. Language switching ("lets talk in english", "english me baat krty hen", "roman urdu me baat karo")
+  const adminLangSwitch = detectLanguageSwitchIntent(q);
+  if (adminLangSwitch) {
+    return buildLanguageSwitchReply(adminLangSwitch, data, data.activeUser?.name);
+  }
+
+  // 0a. Self-Introduction & App Guidance (NO unsolicited Executive Summary dump!)
   if (isSelfIntroQuery(q)) {
     return buildSelfIntroReply(q, data, data.activeUser?.name);
   }
@@ -3267,6 +3332,12 @@ function handleStudentParentQuery(
       ].join('\n'),
       suggestedFollowUps: ['My Attendance Summary', 'My Pending Homework', 'My Exam Marks'],
     };
+  }
+
+  // Language switching (strictly 4 allowed modules only)
+  const stuLangSwitch = detectLanguageSwitchIntent(q);
+  if (stuLangSwitch) {
+    return buildLanguageSwitchReply(stuLangSwitch, data, student.name);
   }
 
   // Self-Intro & Portal Guidance (strictly 4 allowed modules only)

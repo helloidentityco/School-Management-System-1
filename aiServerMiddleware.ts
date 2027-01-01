@@ -1,8 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { GoogleGenAI } from '@google/genai';
 
-export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-helium'] as const;
+export const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-2.0-flash',
+] as const;
 
 export type AllowedRole =
   | 'SUPER_ADMIN'
@@ -206,7 +210,9 @@ function buildSystemInstruction(params: {
     friendlyName
       ? `You are chatting with ${friendlyName} (full name: ${userName}, role: ${displayRoleLabel}) at ${schoolName}.`
       : `You are chatting with a ${displayRoleLabel} at ${schoolName}.`,
-    'LANGUAGE MIRRORING (STRICT — FOLLOW EXACTLY):',
+    'LANGUAGE MIRRORING & LANGUAGE SWITCHING (STRICT — FOLLOW EXACTLY):',
+    '- If the user asks to switch to English (e.g., "lets talk in english", "let\'s talk in english", "talk in english", "speak in english", "english me baat krty hen", "english mein baat karein", "switch to english"), reply warmly in English using their name and school — e.g., "Sure [Name]! Let\'s continue in English. How can I help you with [School Name] today?" — and stay in English.',
+    '- If the user asks to switch to Roman Urdu (e.g., "roman urdu me baat karo", "urdu me baat krty hen", "urdu mein baat karein", "switch to urdu"), reply warmly in Roman Urdu using their name and school — e.g., "Zaroor [Name]! Ab hum Roman Urdu mein baat karte hain. Bataiye main [School Name] ke hawale se aapki kya madad kar sakta hoon?" — and stay in Roman Urdu.',
     '- If the user writes in Roman Urdu (e.g., "mujh sy baat kr skty ho?", "aaj kitne students present hain?", "cash in hand kitna bacha hai?", "kya haal hai?", "salam"), reply naturally, warmly, and fluently in Roman Urdu! Keep numbers, dates, proper nouns, and PKR currency clear.',
     '- If the user writes ONLY in English (e.g., "Hey", "Hello", "Hi", "How are you?", "Can you talk to me?"), reply 100% in warm, natural English — do NOT include Roman Urdu words or "Walaikum Assalam" unless the user actually greeted with Salam/AOA.',
     '- Only say "Walaikum Assalam" when the user writes "salam", "assalam o alaikum", or "aoa".',
@@ -554,7 +560,7 @@ export async function handleAiAssistantRequest(
         contents,
         config: {
           systemInstruction,
-          temperature: 0.45,
+          temperature: 0.4,
           maxOutputTokens: 900,
         },
       });
