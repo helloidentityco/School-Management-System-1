@@ -429,6 +429,9 @@ export function isFinancialQuery(q: string): boolean {
   ]);
 
   if (hasMoneyTerm) return true;
+  if (/(?:فیس|خرچہ|خرچے|اخراجات|تنخواہ|چالان|واؤچر|بقایا|وصولی|پیسہ|پیسے|روپے|پے\s*رول|نقدی|مالی)/.test(q)) {
+    return true;
+  }
 
   // Catch "how much ... earn / paid / charge / cost / spend"
   if (/\bhow\s+much\b.*\b(?:earn|earning|paid|cost|charge|owe|owing|spend|spent)\b/.test(q)) {
@@ -439,6 +442,7 @@ export function isFinancialQuery(q: string): boolean {
 }
 
 function detectRomanUrdu(q: string): boolean {
+  if (/[\u0600-\u06FF]/.test(q)) return true;
   return matchesAny(q, [
     /\b(?:assalam|assalamu|aoa|salam|salaam|walaikum)\b/,
     /\b(?:mujh\s*s[ey]|mujhse|mujhe|mjhy|aap|tum|hum|mera|meri|mere|apna|apni|apne|hamara|hamari)\b/,
@@ -556,6 +560,7 @@ function isAppGuidanceQuery(q: string): boolean {
 }
 
 function isNamesOrListQuery(q: string): boolean {
+  if (/(?:نام|کون|فہرست|بتاؤ|بتائیں|دکھاؤ)/.test(q)) return true;
   return matchesAny(q, [
     /\bnames?\b/,
     /\bnaam\b/,
@@ -574,6 +579,7 @@ function isNamesOrListQuery(q: string): boolean {
 }
 
 function isEntityDetailQuery(q: string): boolean {
+  if (/(?:تفصیل|تفصیلات|معلومات|ریکارڈ|مکمل|پروفائل)/.test(q)) return true;
   return matchesAny(q, [
     /\bdetails?\b/,
     /\btotal\s+details?\b/,
@@ -1112,8 +1118,9 @@ function isExplicitOverviewRequest(q: string): boolean {
 function isGreetingOrSmallTalk(q: string): boolean {
   if (isExplicitOverviewRequest(q) || isSelfIntroQuery(q) || isAppGuidanceQuery(q)) return false;
   if (
+    /(?:حاضری|فیس|چالان|خرچہ|تنخواہ|ڈرائیور|گاڑی|وین|استاد|ٹیچر|اسٹاف|طالب علم|طلباء|بچے|چھٹی|تفصیل|معلومات)/.test(q) ||
     matchesAny(q, [
-      /\b(?:attendance|hazri|haziri|absent|present|late|fee|fees|challan|voucher|dues|payroll|salary|tankhwah|expense|expenses|kharcha|petty\s*cash|cash\s*in\s*hand|transport|drive(?:rs?)?|van(?:s)?|bus(?:es)?|gaari|leave|chutti|marks|homework|exam|lesson|staff|ustad|student|talba|bachay|calendar|event|draft|notice|letter|agenda|remarks)\b/,
+      /\b(?:attendance|hazri|haziri|absent|present|late|fee|fees|challan|voucher|dues|payroll|salary|tankhwah|expense|expenses|kharcha|petty\s*cash|cash\s*in\s*hand|transport|drive(?:rs?)?|van(?:s)?|bus(?:es)?|gaari|leave|chutti|marks|homework|exam|lesson|staff|ustad|teacher|student|talba|bachay|calendar|event|draft|notice|letter|agenda|remarks)\b/,
     ])
   ) {
     return false;
@@ -2120,6 +2127,7 @@ function handleTeacherQuery(
 
   // Block campus-wide HR directory, transport/driver lists, or other staff queries for Teacher role
   if (
+    /(?:ڈرائیور|گاڑی|وین|اسٹاف|ملازم|عملہ|دیگر\s*اساتذہ)/.test(q) ||
     matchesAny(q, [
       /\bdriver\b/,
       /\bvan\b/,
@@ -2232,7 +2240,10 @@ function handleTeacherQuery(
   }
 
   // Attendance query (Teacher)
-  if (matchesAny(q, [/\babsent\b/, /\battendance\b/, /\bhazri\b/, /\bhaziri\b/, /\bghair\b/, /\bpresent\b/, /\blate\b/, /\broll\s*call\b/])) {
+  if (
+    /(?:حاضری|غیر\s*حاضر|موجود)/.test(q) ||
+    matchesAny(q, [/\babsent\b/, /\battendance\b/, /\bhazri\b/, /\bhaziri\b/, /\bghair\b/, /\bpresent\b/, /\blate\b/, /\broll\s*call\b/])
+  ) {
     const today = getTodayIsoDate();
     const todayRows = scopedAttendance.filter((r) => r.date === today);
     const targetDate = todayRows.length > 0 ? today : getLatestDateFromRecords(scopedAttendance);
@@ -2420,25 +2431,26 @@ function handleAdminOrStaffQuery(
   // 2. Principal-Only Financial Queries: Fee Collection & Pending Dues (PKR)
   if (
     data.canFinancial &&
-    matchesAny(q, [
-      /\bfee\b/,
-      /\bfees\b/,
-      /\btuition\b/,
-      /\bslip\b/,
-      /\bvoucher\b/,
-      /\bchallan\b/,
-      /\bdues\b/,
-      /\bbaqaya\b/,
-      /\bqist\b/,
-      /\bhisab\b/,
-      /\bcollection\b/,
-      /\bcollected\b/,
-      /\brevenue\b/,
-      /\bincome\b/,
-      /\bwasooli\b/,
-      /\bkamai\b/,
-      /\bunpaid\b/,
-    ])
+    (/(?:فیس|چالان|واؤچر|بقایا|وصولی)/.test(q) ||
+      matchesAny(q, [
+        /\bfee\b/,
+        /\bfees\b/,
+        /\btuition\b/,
+        /\bslip\b/,
+        /\bvoucher\b/,
+        /\bchallan\b/,
+        /\bdues\b/,
+        /\bbaqaya\b/,
+        /\bqist\b/,
+        /\bhisab\b/,
+        /\bcollection\b/,
+        /\bcollected\b/,
+        /\brevenue\b/,
+        /\bincome\b/,
+        /\bwasooli\b/,
+        /\bkamai\b/,
+        /\bunpaid\b/,
+      ]))
   ) {
     const expectedMonthlyRoll = data.students.reduce(
       (sum, stu) => sum + Math.max(0, Math.round(Number(stu.monthlyFee) || 0)),
@@ -2487,17 +2499,18 @@ function handleAdminOrStaffQuery(
   // 3. Principal-Only Financial Queries: Salaries, Payroll & Payslips (PKR)
   if (
     data.canFinancial &&
-    matchesAny(q, [
-      /\bsalar(?:y|ies)\b/,
-      /\bpayroll\b/,
-      /\bpayslips?\b/,
-      /\btankhw(?:a|ah)\b/,
-      /\bcompensation\b/,
-      /\bwages?\b/,
-      /\bbonus\b/,
-      /\bdeduction\b/,
-      /\bpay\b/,
-    ])
+    (/(?:تنخواہ|پے\s*رول)/.test(q) ||
+      matchesAny(q, [
+        /\bsalar(?:y|ies)\b/,
+        /\bpayroll\b/,
+        /\bpayslips?\b/,
+        /\btankhw(?:a|ah)\b/,
+        /\bcompensation\b/,
+        /\bwages?\b/,
+        /\bbonus\b/,
+        /\bdeduction\b/,
+        /\bpay\b/,
+      ]))
   ) {
     const payroll = summarizePayroll(data);
     const roleBreakdown = Array.from(payroll.byRole.entries())
@@ -2538,15 +2551,16 @@ function handleAdminOrStaffQuery(
   // 3b. Daily Expenses & Petty Cash (Cash-in-Hand) Summary (PKR)
   if (
     data.canFinancial &&
-    matchesAny(q, [
-      /\bexpenses?\b/,
-      /\bdaily\s*expenses?\b/,
-      /\bkharch(?:a|e|ay|oon)?\b/,
-      /\bpetty\s*cash\b/,
-      /\bcash\s*in\s*hand\b/,
-      /\bhard\s*cash\b/,
-      /\bcash\s*ledger\b/,
-    ])
+    (/(?:خرچہ|خرچے|اخراجات|نقدی)/.test(q) ||
+      matchesAny(q, [
+        /\bexpenses?\b/,
+        /\bdaily\s*expenses?\b/,
+        /\bkharch(?:a|e|ay|oon)?\b/,
+        /\bpetty\s*cash\b/,
+        /\bcash\s*in\s*hand\b/,
+        /\bhard\s*cash\b/,
+        /\bcash\s*ledger\b/,
+      ]))
   ) {
     let totalCashIn = 0;
     let totalExpenses = 0;
@@ -2589,6 +2603,7 @@ function handleAdminOrStaffQuery(
 
   // 4. Transport & Drivers (Strictly non-financial when !canFinancial, typo-tolerant: drive/driver/gaari/van/bus/route)
   if (
+    /(?:ڈرائیور|گاڑی|وین|بس|روٹ)/.test(q) ||
     matchesAny(q, [
       /\btransport\b/,
       /\bdrive(?:rs?)?\b/,
@@ -2665,7 +2680,7 @@ function handleAdminOrStaffQuery(
   }
 
   // 5. Leave Requests
-  if (matchesAny(q, [/\bleave\b/, /\bchutti/, /\bdarkhwast\b/])) {
+  if (/(?:چھٹی|درخواست)/.test(q) || matchesAny(q, [/\bleave\b/, /\bchutti/, /\bdarkhwast\b/])) {
     const pending = data.leaves.filter((l) => l.status === 'Pending');
     const pendingEmp = pending.filter((l) => l.applicantType === 'EMPLOYEE');
     const pendingStu = pending.filter((l) => l.applicantType === 'STUDENT');
@@ -2710,7 +2725,10 @@ function handleAdminOrStaffQuery(
   }
 
   // 6. Attendance (Today's Student + Staff Attendance)
-  if (matchesAny(q, [/\babsent\b/, /\battendance\b/, /\bhazri\b/, /\bhaziri\b/, /\bghair\b/, /\bpresent\b/, /\blate\b/])) {
+  if (
+    /(?:حاضری|غیر\s*حاضر|موجود)/.test(q) ||
+    matchesAny(q, [/\babsent\b/, /\battendance\b/, /\bhazri\b/, /\bhaziri\b/, /\bghair\b/, /\bpresent\b/, /\blate\b/])
+  ) {
     const today = getTodayIsoDate();
     const todayStu = data.studentAttendance.filter((r) => r.date === today);
     const stuDate = todayStu.length > 0 ? today : getLatestDateFromRecords(data.studentAttendance);
@@ -2777,7 +2795,10 @@ function handleAdminOrStaffQuery(
   }
 
   // 7. Staff & Custom HR Roles (Office Boy, Watchman, Clerk, etc.)
-  if (matchesAny(q, [/\bstaff\b/, /\bemployee/, /\bhr\b/, /\broles?\b/, /\bdesignation/, /\bteacher/, /\bustad\b/, /\boffice\s*boy\b/, /\bwatchman\b/, /\bguard\b/, /\bclerk\b/, /\blibrarian\b/, /\baccountant\b/, /\bamla\b/])) {
+  if (
+    /(?:استاد|اساتذہ|ٹیچر|اسٹاف|عملہ|ملازم)/.test(q) ||
+    matchesAny(q, [/\bstaff\b/, /\bemployee/, /\bhr\b/, /\broles?\b/, /\bdesignation/, /\bteacher/, /\bustad\b/, /\boffice\s*boy\b/, /\bwatchman\b/, /\bguard\b/, /\bclerk\b/, /\blibrarian\b/, /\baccountant\b/, /\bamla\b/])
+  ) {
     const roleCounts = new Map<string, number>();
     for (const r of data.staffRoles) {
       roleCounts.set(r, 0);
@@ -2794,11 +2815,28 @@ function handleAdminOrStaffQuery(
       .filter(([, count]) => count > 0)
       .map(([role, count]) => `${role}: **${formatNumber(count)}**`);
 
-    const wantsStaffNames = isNamesOrListQuery(q) || data.staffMembers.length <= 15;
-    const staffNameList = data.staffMembers
-      .slice(0, 20)
-      .map((m) => `**${m.name}** (${normalizeStaffRoleName(m.roleTitle) || 'Staff'})`)
-      .join(', ');
+    const wantsFullDetails = isEntityDetailQuery(q);
+    const wantsStaffNames = wantsFullDetails || isNamesOrListQuery(q) || data.staffMembers.length <= 15;
+    const staffNameList = wantsFullDetails
+      ? data.staffMembers
+          .slice(0, 12)
+          .map((m) => {
+            const roleLabel = normalizeStaffRoleName(m.roleTitle) || 'Staff';
+            const clsPart =
+              Array.isArray(m.assignedClasses) && m.assignedClasses.length > 0
+                ? ` · Classes: ${m.assignedClasses.join(', ')}`
+                : '';
+            const phonePart = m.phone ? ` · Phone: ${m.phone}` : '';
+            const salPart = data.canFinancial
+              ? ` · Salary: ${formatPKR(Math.max(0, Math.round(Number(m.monthlySalary) || 0)))}`
+              : '';
+            return `• **${m.name}** (${roleLabel}${phonePart}${clsPart}${salPart} · Status: ${m.status})`;
+          })
+          .join('\n')
+      : data.staffMembers
+          .slice(0, 20)
+          .map((m) => `**${m.name}** (${normalizeStaffRoleName(m.roleTitle) || 'Staff'})`)
+          .join(', ');
 
     const lines = isUrdu
       ? [
@@ -2819,9 +2857,11 @@ function handleAdminOrStaffQuery(
 
     if (wantsStaffNames && data.staffMembers.length > 0) {
       lines.push(
-        `${isUrdu ? '• Staff ke naam' : '• Staff Directory'}: ${staffNameList}${
-          data.staffMembers.length > 20 ? ` (+${data.staffMembers.length - 20} more)` : ''
-        }`
+        wantsFullDetails
+          ? `${isUrdu ? '• Staff ki tafseelat:' : '• Staff Details:'}\n${staffNameList}`
+          : `${isUrdu ? '• Staff ke naam' : '• Staff Directory'}: ${staffNameList}${
+              data.staffMembers.length > 20 ? ` (+${data.staffMembers.length - 20} more)` : ''
+            }`
       );
     }
 
@@ -2854,7 +2894,10 @@ function handleAdminOrStaffQuery(
   }
 
   // 8. Students, Classes & Dynamic Sections (lists exact student names when asked or < 10 enrolled)
-  if (matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/, /\btalba\b/, /\bdakhla\b/])) {
+  if (
+    /(?:طالب\s*علم|طالبعلم|طلباء|بچے|بچہ|داخلہ|کلاس|سیکشن)/.test(q) ||
+    matchesAny(q, [/\bstudent/, /\benroll/, /\bclass/, /\bsection/, /\bbach/, /\btalba\b/, /\bdakhla\b/])
+  ) {
     const sectionSummary = summarizeCampusSections(data.classSectionsMap, data.students);
     const byClass = new Map<string, number>();
     for (const stu of data.students) {
@@ -2867,11 +2910,24 @@ function handleAdminOrStaffQuery(
       .slice(0, 8)
       .join(' · ');
 
-    const wantsStudentNames = isNamesOrListQuery(q) || data.students.length < 10;
-    const studentNameList = data.students
-      .slice(0, 25)
-      .map((s) => `**${s.name}** (${normalizeClassLabel(s.className)}${s.section ? ` · ${s.section}` : ''})`)
-      .join(', ');
+    const wantsFullDetails = isEntityDetailQuery(q);
+    const wantsStudentNames = wantsFullDetails || isNamesOrListQuery(q) || data.students.length < 10;
+    const studentNameList = wantsFullDetails
+      ? data.students
+          .slice(0, 12)
+          .map((s) => {
+            const fatherPart = s.fatherName || s.parentName ? ` · Father: ${s.fatherName || s.parentName}` : '';
+            const phonePart = s.contactPhone || s.phone ? ` · Phone: ${s.contactPhone || s.phone}` : '';
+            const feePart = data.canFinancial
+              ? ` · Fee: ${formatPKR(Math.max(0, Math.round(Number(s.monthlyFee) || 0)))}`
+              : '';
+            return `• **${s.name}** (${normalizeClassLabel(s.className)}${s.section ? ` · ${s.section}` : ''}${fatherPart}${phonePart}${feePart})`;
+          })
+          .join('\n')
+      : data.students
+          .slice(0, 25)
+          .map((s) => `**${s.name}** (${normalizeClassLabel(s.className)}${s.section ? ` · ${s.section}` : ''})`)
+          .join(', ');
 
     const lines = isUrdu
       ? [
@@ -2886,9 +2942,11 @@ function handleAdminOrStaffQuery(
 
     if (wantsStudentNames && data.students.length > 0) {
       lines.push(
-        `${isUrdu ? '• Students ke naam' : '• Enrolled Students'}: ${studentNameList}${
-          data.students.length > 25 ? ` (+${data.students.length - 25} more)` : ''
-        }`
+        wantsFullDetails
+          ? `${isUrdu ? '• Students ki tafseelat:' : '• Student Details:'}\n${studentNameList}`
+          : `${isUrdu ? '• Students ke naam' : '• Enrolled Students'}: ${studentNameList}${
+              data.students.length > 25 ? ` (+${data.students.length - 25} more)` : ''
+            }`
       );
     } else if (data.students.length === 0) {
       lines.push(
@@ -2979,6 +3037,7 @@ export const STUDENT_NON_ACADEMIC_BLOCK_MESSAGE =
 
 export function isStudentParentFinancialQuery(q: string): boolean {
   if (isFinancialQuery(q)) return true;
+  if (/(?:ادائیگی|حساب|جرمانہ|رعایت|بیلنس|رقم|فیس)/.test(q)) return true;
   return matchesAny(q, [
     /\bpayment\b/,
     /\bpayments\b/,
@@ -3008,6 +3067,9 @@ export function isStudentParentFinancialQuery(q: string): boolean {
 }
 
 export function isStudentParentBlockedTopicQuery(q: string): boolean {
+  if (/(?:ڈرائیور|گاڑی|وین|روٹ|اسٹاف|ملازم|عملہ|استاد|اساتذہ|ٹیچر|دیگر\s*طلباء|کل\s*طلباء|پے\s*رول|تنخواہ)/.test(q)) {
+    return true;
+  }
   return matchesAny(q, [
     /\bstaff\b/,
     /\bemployee\b/,

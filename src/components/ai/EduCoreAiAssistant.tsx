@@ -4,9 +4,12 @@ import {
   Check,
   Copy,
   FileText,
+  Mic,
   RotateCcw,
   Send,
   Sparkles,
+  Square,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
@@ -17,6 +20,7 @@ import {
 import {
   AiResponseSource,
   AssistantHistoryTurn,
+  VoiceAudioInput,
   askIdentityAssistant,
   fetchGeminiStatus,
 } from '../../lib/geminiAssistantService';
@@ -26,6 +30,29 @@ import {
   UserRole,
   canViewFinancials,
 } from '../../lib/types';
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0?: { transcript?: string };
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 interface ChatMessage {
   id: string;
@@ -37,6 +64,72 @@ interface ChatMessage {
   suggestedFollowUps?: string[];
   source?: AiResponseSource;
   fallbackReason?: 'missing_key' | 'offline_or_error';
+  isVoice?: boolean;
+  voiceDurationSec?: number;
+  heardTranscript?: string;
+}
+
+const MAX_VOICE_SECONDS = 60;
+
+function formatTimer(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+function pickSupportedAudioMimeType(): string {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return 'audio/webm';
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) {
+      return mime;
+    }
+  }
+  return 'audio/webm';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = res.indexOf(',');
+      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error('audio_encode_failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function stripMarkdownForSpeech(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\*\*/g, '')
+    .replace(/\*/g, '')
+    .replace(/`/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[•–—]+/g, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function getRoleModeBadgeLabel(role: UserRole): string {
@@ -238,6 +331,11 @@ export function EduCoreAiAssistant() {
     'checking' | 'gemini' | 'key-missing' | 'api-fallback'
   >('checking');
   const [engineDiagnostic, setEngineDiagnostic] = useState<string>('');
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -245,9 +343,65 @@ export function EduCoreAiAssistant() {
   const activeRequestIdRef = useRef(0);
   const storageKeyRef = useRef(storageKey);
 
+  // Voice recording & speech synthesis refs
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
+  const recordingSecondsRef = useRef(0);
+  const interimTranscriptRef = useRef('');
+  const voiceActionRef = useRef<'none' | 'send' | 'cancel'>('none');
+  const selectedMimeRef = useRef('audio/webm');
+
   useEffect(() => {
     storageKeyRef.current = storageKey;
   }, [storageKey]);
+
+  const stopSpeechPlayback = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore synthesis cancel errors
+      }
+    }
+    setSpeakingMessageId(null);
+  }, []);
+
+  const releaseVoiceResources = useCallback(() => {
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      try {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.abort();
+      } catch {
+        // Ignore recognition abort errors
+      }
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track stop errors
+        }
+      });
+      mediaStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+    audioChunksRef.current = [];
+    setIsRecording(false);
+    setRecordingSeconds(0);
+    recordingSecondsRef.current = 0;
+  }, []);
 
   // Check Gemini API availability from server route (never reads or exposes key in browser)
   useEffect(() => {
@@ -267,6 +421,19 @@ export function EduCoreAiAssistant() {
   // Reload isolated chat history whenever campus, role, or logged-in user changes
   useEffect(() => {
     activeRequestIdRef.current += 1;
+    voiceActionRef.current = 'cancel';
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    releaseVoiceResources();
+    stopSpeechPlayback();
+    setVoiceError(null);
+    setInterimTranscript('');
+    interimTranscriptRef.current = '';
     setIsThinking(false);
     setInputValue('');
     setCopiedMessageId(null);
@@ -277,13 +444,31 @@ export function EduCoreAiAssistant() {
       return;
     }
     setMessages(loadChatHistory(storageKey));
-  }, [storageKey]);
+  }, [storageKey, releaseVoiceResources, stopSpeechPlayback]);
 
   // Persist scoped chat history
   useEffect(() => {
     if (!storageKey) return;
     saveChatHistory(storageKey, messages);
   }, [storageKey, messages]);
+
+  // Stop active voice recording & speech playback whenever drawer closes
+  useEffect(() => {
+    if (isOpen) return;
+    voiceActionRef.current = 'cancel';
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    releaseVoiceResources();
+    stopSpeechPlayback();
+    setVoiceError(null);
+    setInterimTranscript('');
+    interimTranscriptRef.current = '';
+  }, [isOpen, releaseVoiceResources, stopSpeechPlayback]);
 
   // Escape key dismisses drawer
   useEffect(() => {
@@ -312,15 +497,25 @@ export function EduCoreAiAssistant() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [isOpen, messages, isThinking]);
 
-  // Cleanup timers on unmount
+  // Cleanup timers, mic tracks, and speech synthesis on unmount
   useEffect(() => {
     return () => {
       activeRequestIdRef.current += 1;
+      voiceActionRef.current = 'cancel';
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      releaseVoiceResources();
+      stopSpeechPlayback();
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
     };
-  }, []);
+  }, [releaseVoiceResources, stopSpeechPlayback]);
 
   // Build live snapshot defensively; hard-allowlist for STUDENT_PARENT and respect campusPermissions for SCHOOL_ASSOCIATE_ADMIN
   const snapshot = useMemo<AiAssistantContextSnapshot>(() => {
@@ -479,6 +674,7 @@ export function EduCoreAiAssistant() {
       const trimmed = rawPrompt.trim();
       if (!trimmed || isThinking || isHiddenSession) return;
 
+      setVoiceError(null);
       const userMessage: ChatMessage = {
         id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         sender: 'user',
@@ -538,6 +734,318 @@ export function EduCoreAiAssistant() {
     [isThinking, isHiddenSession, messages, snapshot, storageKey]
   );
 
+  const sendVoicePayload = useCallback(
+    async (audioBlob: Blob, mimeType: string, browserTranscript: string, durationSec: number) => {
+      if (isThinking || isHiddenSession) return;
+
+      const userMsgId = `usr-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const cleanTranscript = browserTranscript.trim();
+      const userMessage: ChatMessage = {
+        id: userMsgId,
+        sender: 'user',
+        text: cleanTranscript || `Voice message (${formatTimer(durationSec)})`,
+        timestamp: new Date().toISOString(),
+        isVoice: true,
+        voiceDurationSec: durationSec,
+        ...(cleanTranscript ? { heardTranscript: cleanTranscript } : {}),
+      };
+
+      const historyAtSend: AssistantHistoryTurn[] = messages.slice(-10).map((m) => ({
+        role: m.sender,
+        text: m.text,
+      }));
+      const snapshotAtSend = snapshot;
+      const keyAtSend = storageKey;
+      const requestId = activeRequestIdRef.current + 1;
+      activeRequestIdRef.current = requestId;
+
+      setMessages((prev) => [...prev, userMessage]);
+      setIsThinking(true);
+      setVoiceError(null);
+
+      let audioInput: VoiceAudioInput | undefined;
+      try {
+        const base64Data = await blobToBase64(audioBlob);
+        if (!base64Data) {
+          throw new Error('empty_audio');
+        }
+        audioInput = {
+          base64Data,
+          mimeType,
+          preferredLanguage: 'auto',
+          ...(cleanTranscript ? { browserTranscript: cleanTranscript } : {}),
+        };
+      } catch {
+        if (!cleanTranscript) {
+          setIsThinking(false);
+          setVoiceError('Could not process audio recording. Please try speaking again or type your message.');
+          return;
+        }
+      }
+
+      const aiResult = await askIdentityAssistant(
+        '',
+        snapshotAtSend,
+        historyAtSend,
+        audioInput
+      );
+
+      if (requestId !== activeRequestIdRef.current || keyAtSend !== storageKeyRef.current) {
+        return;
+      }
+
+      if (aiResult.source === 'gemini') {
+        setEngineStatus('gemini');
+        setEngineDiagnostic('');
+      } else if (aiResult.source === 'local-fallback') {
+        if (aiResult.fallbackReason === 'missing_key') {
+          setEngineStatus('key-missing');
+          setEngineDiagnostic(
+            aiResult.diagnostic || 'Server AI API key is not configured'
+          );
+        } else {
+          setEngineStatus('api-fallback');
+          setEngineDiagnostic(
+            aiResult.diagnostic || 'Live AI endpoint unreachable; running local engine'
+          );
+        }
+      }
+
+      const resolvedTranscript = aiResult.transcript?.trim();
+      const assistantMessage: ChatMessage = {
+        id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'assistant',
+        text: aiResult.replyText,
+        timestamp: new Date().toISOString(),
+        copyableDraft: aiResult.copyableDraft,
+        draftTitle: aiResult.draftTitle,
+        suggestedFollowUps: aiResult.suggestedFollowUps,
+        source: aiResult.source,
+        fallbackReason: aiResult.fallbackReason,
+      };
+
+      setMessages((prev) => {
+        const updated = resolvedTranscript
+          ? prev.map((m) =>
+              m.id === userMsgId
+                ? { ...m, text: resolvedTranscript, heardTranscript: resolvedTranscript }
+                : m
+            )
+          : prev;
+        return [...updated, assistantMessage];
+      });
+      setIsThinking(false);
+    },
+    [isThinking, isHiddenSession, messages, snapshot, storageKey]
+  );
+
+  const cancelVoiceRecording = useCallback(() => {
+    voiceActionRef.current = 'cancel';
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    releaseVoiceResources();
+    setInterimTranscript('');
+    interimTranscriptRef.current = '';
+  }, [releaseVoiceResources]);
+
+  const sendVoiceRecording = useCallback(() => {
+    voiceActionRef.current = 'send';
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        releaseVoiceResources();
+      }
+    } else {
+      releaseVoiceResources();
+    }
+  }, [releaseVoiceResources]);
+
+  const startVoiceRecording = useCallback(async () => {
+    if (isThinking || isRecording || isHiddenSession) return;
+    stopSpeechPlayback();
+    setVoiceError(null);
+    setInterimTranscript('');
+    interimTranscriptRef.current = '';
+    recordingSecondsRef.current = 0;
+    setRecordingSeconds(0);
+    voiceActionRef.current = 'none';
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setVoiceError('Microphone recording is not supported in this browser. Please try Chrome or Edge, or type your question.');
+      return;
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setVoiceError(
+        'Microphone access is blocked or denied. Please allow microphone access in your browser site settings, or open the live deployed URL in a full browser tab to use voice input.'
+      );
+      return;
+    }
+
+    mediaStreamRef.current = stream;
+    const chosenMime = pickSupportedAudioMimeType();
+    selectedMimeRef.current = chosenMime;
+    audioChunksRef.current = [];
+
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, chosenMime ? { mimeType: chosenMime } : undefined);
+    } catch {
+      try {
+        recorder = new MediaRecorder(stream);
+        selectedMimeRef.current = recorder.mimeType || 'audio/webm';
+      } catch {
+        releaseVoiceResources();
+        setVoiceError('Could not start audio recorder on this device. Please type your message instead.');
+        return;
+      }
+    }
+
+    mediaRecorderRef.current = recorder;
+    recorder.ondataavailable = (ev: BlobEvent) => {
+      if (ev.data && ev.data.size > 0) {
+        audioChunksRef.current.push(ev.data);
+      }
+    };
+
+    recorder.onstop = () => {
+      const action = voiceActionRef.current;
+      const capturedChunks = [...audioChunksRef.current];
+      const capturedTranscript = interimTranscriptRef.current;
+      const capturedDuration = Math.max(1, recordingSecondsRef.current);
+      const capturedMime = recorder.mimeType || selectedMimeRef.current || 'audio/webm';
+      voiceActionRef.current = 'none';
+      releaseVoiceResources();
+      setInterimTranscript('');
+      interimTranscriptRef.current = '';
+
+      if (action === 'send') {
+        const blob = new Blob(capturedChunks, { type: capturedMime });
+        if (blob.size === 0 && !capturedTranscript.trim()) {
+          setVoiceError('No audio was captured. Please hold the mic a moment longer and try again.');
+          return;
+        }
+        void sendVoicePayload(blob, capturedMime, capturedTranscript, capturedDuration);
+      }
+    };
+
+    try {
+      recorder.start(250);
+    } catch {
+      releaseVoiceResources();
+      setVoiceError('Unable to begin recording. Please check your microphone and try again.');
+      return;
+    }
+
+    // Start live browser SpeechRecognition preview alongside MediaRecorder (when supported)
+    const SpeechCtor = getSpeechRecognitionCtor();
+    if (SpeechCtor) {
+      try {
+        const recognition = new SpeechCtor();
+        recognition.lang =
+          (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.onresult = (ev: SpeechRecognitionEventLike) => {
+          let combined = '';
+          for (let i = 0; i < ev.results.length; i += 1) {
+            const seg = ev.results[i]?.[0]?.transcript;
+            if (seg) combined += `${seg} `;
+          }
+          const clean = combined.trim();
+          interimTranscriptRef.current = clean;
+          setInterimTranscript(clean);
+        };
+        recognition.onerror = () => {
+          // Non-fatal: MediaRecorder still captures native audio for Gemini
+        };
+        recognition.onend = () => {
+          if (recognitionRef.current === recognition) {
+            recognitionRef.current = null;
+          }
+        };
+        recognitionRef.current = recognition;
+        recognition.start();
+      } catch {
+        recognitionRef.current = null;
+      }
+    }
+
+    setIsRecording(true);
+    recordingTimerRef.current = window.setInterval(() => {
+      recordingSecondsRef.current += 1;
+      setRecordingSeconds(recordingSecondsRef.current);
+      if (recordingSecondsRef.current >= MAX_VOICE_SECONDS) {
+        sendVoiceRecording();
+      }
+    }, 1000);
+  }, [isThinking, isRecording, isHiddenSession, stopSpeechPlayback, releaseVoiceResources, sendVoicePayload, sendVoiceRecording]);
+
+  const handleToggleSpeak = useCallback(
+    (messageId: string, rawText: string) => {
+      if (speakingMessageId === messageId) {
+        stopSpeechPlayback();
+        return;
+      }
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setVoiceError('Read-aloud speech is not supported in this browser.');
+        return;
+      }
+      stopSpeechPlayback();
+      const spoken = stripMarkdownForSpeech(rawText);
+      if (!spoken) return;
+
+      const utterance = new SpeechSynthesisUtterance(spoken);
+      const hasUrduScript = /[\u0600-\u06FF]/.test(spoken);
+      const voices = window.speechSynthesis.getVoices();
+      const matchedVoice = hasUrduScript
+        ? voices.find((v) => v.lang.toLowerCase().startsWith('ur'))
+        : voices.find((v) => v.lang.toLowerCase().startsWith('en-pk') || v.lang.toLowerCase().startsWith('en-gb') || v.lang.toLowerCase().startsWith('en'));
+
+      utterance.lang = hasUrduScript ? 'ur-PK' : matchedVoice?.lang || 'en-US';
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+      utterance.rate = 1;
+      utterance.onend = () => setSpeakingMessageId(null);
+      utterance.onerror = () => setSpeakingMessageId(null);
+
+      setSpeakingMessageId(messageId);
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        setSpeakingMessageId(null);
+      }
+    },
+    [speakingMessageId, stopSpeechPlayback]
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     sendPrompt(inputValue);
@@ -545,6 +1053,9 @@ export function EduCoreAiAssistant() {
 
   const handleClearChat = () => {
     activeRequestIdRef.current += 1;
+    cancelVoiceRecording();
+    stopSpeechPlayback();
+    setVoiceError(null);
     setIsThinking(false);
     setMessages([]);
     setCopiedMessageId(null);
@@ -730,6 +1241,15 @@ export function EduCoreAiAssistant() {
                             : 'border border-[#D4D8E8] bg-white text-[#000000] dark:border-[#4F75FF]/25 dark:bg-[#0B1437] dark:text-[#F8FAFC]'
                         }`}
                       >
+                        {isUser && msg.isVoice && (
+                          <div className="mb-1 inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
+                            <Mic className="h-3 w-3" />
+                            <span>
+                              {msg.heardTranscript ? 'Heard' : 'Voice'}
+                              {msg.voiceDurationSec ? ` · ${formatTimer(msg.voiceDurationSec)}` : ''}
+                            </span>
+                          </div>
+                        )}
                         <div className="break-words tabular-nums">
                           {renderFormattedText(msg.text)}
                         </div>
@@ -771,17 +1291,41 @@ export function EduCoreAiAssistant() {
                         )}
                       </div>
 
-                      <span className="mt-1 inline-flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-slate-400 tabular-nums dark:text-[#6F82A8]">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-slate-400 tabular-nums dark:text-[#6F82A8]">
                         <span>
                           {isUser ? 'You' : 'Identity AI'}
                           {msg.timestamp ? ` · ${formatMessageTime(msg.timestamp)}` : ''}
                         </span>
+                        {!isUser && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSpeak(msg.id, msg.text)}
+                            aria-label={speakingMessageId === msg.id ? 'Stop reading aloud' : 'Listen to reply'}
+                            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] ${
+                              speakingMessageId === msg.id
+                                ? 'border-[#0023BC] bg-[#EEF2FF] text-[#0023BC] dark:border-[#B4F73E]/60 dark:bg-[#B4F73E]/15 dark:text-[#B4F73E]'
+                                : 'border-[#D4D8E8] bg-white text-slate-600 hover:border-[#0023BC] hover:text-[#0023BC] dark:border-[#4F75FF]/25 dark:bg-[#0B1437] dark:text-[#A3B3D3] dark:hover:border-[#B4F73E]/60 dark:hover:text-[#B4F73E]'
+                            }`}
+                          >
+                            {speakingMessageId === msg.id ? (
+                              <>
+                                <Square className="h-2.5 w-2.5 fill-current" />
+                                <span>Stop</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="h-3 w-3" />
+                                <span>Listen</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                         {!isUser && msg.source === 'local-fallback' && (
                           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
                             Offline / Local Campus Mode
                           </span>
                         )}
-                      </span>
+                      </div>
 
                       {/* Suggested Follow-Ups under Latest Assistant Message */}
                       {isLatestAssistant &&
@@ -830,11 +1374,29 @@ export function EduCoreAiAssistant() {
             </div>
 
             {/* Quick Action Chips & Input Footer */}
-            <footer className="shrink-0 border-t border-[#D4D8E8] bg-white p-3 space-y-2.5 dark:border-[#4F75FF]/25 dark:bg-[#0B1437]">
-              {suggestedPrompts.length > 0 && (
+            <footer className="shrink-0 border-t border-[#D4D8E8] bg-white p-3 space-y-2 dark:border-[#4F75FF]/25 dark:bg-[#0B1437]">
+              {/* Inline Voice Error / Permission Banner (ZERO window.alert) */}
+              {voiceError && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-200"
+                >
+                  <span className="leading-snug">{voiceError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceError(null)}
+                    aria-label="Dismiss voice notice"
+                    className="shrink-0 rounded p-0.5 text-rose-600 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {suggestedPrompts.length > 0 && !isRecording && (
                 <div
                   aria-label="Quick prompts"
-                  className="flex items-center gap-1.5 overflow-x-auto pb-1"
+                  className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
                 >
                   {suggestedPrompts.map((prompt) => (
                     <button
@@ -850,30 +1412,79 @@ export function EduCoreAiAssistant() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="flex items-center gap-2">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={
-                    isStudentParent
-                      ? 'Ask about attendance, homework, marks, or events...'
-                      : 'Ask about campus data or request a draft...'
-                  }
-                  aria-label="Ask Identity AI Assistant"
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-[#D4D8E8] bg-[#F8FAFF] px-3.5 text-sm text-[#000000] placeholder:text-slate-400 transition-colors focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20 dark:border-[#4F75FF]/30 dark:bg-[#05081A] dark:text-[#F8FAFC] dark:placeholder:text-[#6F82A8] dark:focus:border-[#B4F73E]/60 dark:focus:bg-[#070B22]"
-                />
-                <button
-                  type="submit"
-                  disabled={!inputValue.trim() || isThinking}
-                  aria-label="Send message"
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B1E5B] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0023BC] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E] dark:bg-[#B4F73E] dark:text-[#04071A] dark:hover:bg-[#a6ea30]"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Send</span>
-                </button>
-              </form>
+              {isRecording ? (
+                <div className="rounded-xl border border-rose-300 bg-rose-50/80 p-2.5 dark:border-[#B4F73E]/45 dark:bg-[#070B22]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="relative flex h-2.5 w-2.5 shrink-0">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-75 dark:bg-[#B4F73E]" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-600 dark:bg-[#B4F73E]" />
+                      </span>
+                      <span className="text-xs font-semibold text-rose-800 dark:text-[#B4F73E] tabular-nums whitespace-nowrap">
+                        Recording · {formatTimer(recordingSeconds)} / 1:00
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={cancelVoiceRecording}
+                        aria-label="Cancel voice recording"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4D8E8] bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-[#4F75FF]/30 dark:bg-[#0B1437] dark:text-[#E2E8F0] dark:hover:bg-white/10"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Cancel</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={sendVoiceRecording}
+                        aria-label="Send voice query"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0B1E5B] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#0023BC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E] dark:bg-[#B4F73E] dark:text-[#04071A] dark:hover:bg-[#a6ea30]"
+                      >
+                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        <span>Send Voice</span>
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1.5 truncate text-[11px] text-slate-600 dark:text-[#A3B3D3]">
+                    {interimTranscript || 'Listening... speak in English, Urdu, or Roman Urdu'}
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} className="flex items-center gap-2">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={inputValue}
+                    onChange={(e) => setInputValue(e.target.value)}
+                    placeholder={
+                      isStudentParent
+                        ? 'Ask or speak about attendance, homework, marks...'
+                        : 'Ask or speak in English, Urdu, or Roman Urdu...'
+                    }
+                    aria-label="Ask Identity AI Assistant"
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-[#D4D8E8] bg-[#F8FAFF] px-3.5 text-sm text-[#000000] placeholder:text-slate-400 transition-colors focus:border-[#0023BC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0023BC]/20 dark:border-[#4F75FF]/30 dark:bg-[#05081A] dark:text-[#F8FAFC] dark:placeholder:text-[#6F82A8] dark:focus:border-[#B4F73E]/60 dark:focus:bg-[#070B22]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void startVoiceRecording()}
+                    disabled={isThinking}
+                    title="Speak your question (English, Urdu, Roman Urdu)"
+                    aria-label="Start voice recording"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#D4D8E8] bg-[#F4F6FC] text-[#0B1E5B] transition-colors hover:border-[#0023BC] hover:bg-[#EEF2FF] hover:text-[#0023BC] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] dark:border-[#4F75FF]/35 dark:bg-[#070B22] dark:text-[#B4F73E] dark:hover:border-[#B4F73E]/70 dark:hover:bg-[#101C4C]"
+                  >
+                    <Mic className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!inputValue.trim() || isThinking}
+                    aria-label="Send message"
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B1E5B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0023BC] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4F73E] dark:bg-[#B4F73E] dark:text-[#04071A] dark:hover:bg-[#a6ea30]"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Send</span>
+                  </button>
+                </form>
+              )}
             </footer>
           </section>
         </div>

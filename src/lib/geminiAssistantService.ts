@@ -26,11 +26,21 @@ export interface AssistantHistoryTurn {
 
 export type AiResponseSource = 'gemini' | 'local-fallback' | 'policy-block';
 
+export type VoiceLanguagePreference = 'auto' | 'en' | 'ur';
+
+export interface VoiceAudioInput {
+  base64Data: string;
+  mimeType: string;
+  preferredLanguage?: VoiceLanguagePreference;
+  browserTranscript?: string;
+}
+
 export interface GeminiAssistantResult extends AiAssistantResponse {
   source: AiResponseSource;
   fallbackReason?: 'missing_key' | 'offline_or_error';
   model?: string;
   diagnostic?: string;
+  transcript?: string;
 }
 
 export interface GeminiStatusResult {
@@ -650,18 +660,58 @@ export function buildRoleScopedContextPayload(
   return payload;
 }
 
+function buildVoiceFallbackResponse(
+  effectiveText: string,
+  snapshot: AiAssistantContextSnapshot,
+  history: AssistantHistoryTurn[],
+  preferredLanguage: VoiceLanguagePreference
+): AiAssistantResponse {
+  if (effectiveText.trim()) {
+    return generateEduCoreAiResponse(effectiveText, snapshot, history);
+  }
+  const allowFinancial =
+    roleCanViewFinancials(snapshot.activeRole) &&
+    (snapshot.canViewFinancials === undefined ? true : Boolean(snapshot.canViewFinancials));
+  return {
+    replyText:
+      preferredLanguage === 'ur'
+        ? 'Live voice transcription abhi available nahi hai aur browser se awaaz text mein convert nahi ho saki. Baraye meherbani apna sawal type karein ya Chrome/Edge mein dobara koshish karein.'
+        : 'Live voice AI is temporarily unavailable and no browser transcript was captured. Please type your question or try speaking again in Chrome/Edge.',
+    suggestedFollowUps: getSuggestedPromptsForRole(snapshot.activeRole, allowFinancial).slice(0, 4),
+  };
+}
+
 export async function askIdentityAssistant(
   query: string,
   snapshot: AiAssistantContextSnapshot,
-  history: AssistantHistoryTurn[]
+  history: AssistantHistoryTurn[],
+  audioInput?: VoiceAudioInput
 ): Promise<GeminiAssistantResult> {
-  // 1. HARD PRE-LLM POLICY GATE (runs locally BEFORE any API call)
-  const blocked = checkPreLlmPolicyBlock(query, snapshot);
-  if (blocked) {
-    return {
-      ...blocked,
-      source: 'policy-block',
-    };
+  const trimmedQuery = query.trim();
+  const browserTranscript = (audioInput?.browserTranscript || '').trim();
+  const effectiveText = trimmedQuery || browserTranscript;
+  const preferredLanguage: VoiceLanguagePreference = audioInput?.preferredLanguage ?? 'auto';
+
+  // 1. HARD PRE-LLM POLICY GATE (runs locally on text AND browserTranscript BEFORE any API call)
+  if (trimmedQuery) {
+    const blocked = checkPreLlmPolicyBlock(trimmedQuery, snapshot);
+    if (blocked) {
+      return {
+        ...blocked,
+        source: 'policy-block',
+        ...(browserTranscript ? { transcript: browserTranscript } : {}),
+      };
+    }
+  }
+  if (browserTranscript) {
+    const blockedVoice = checkPreLlmPolicyBlock(browserTranscript, snapshot);
+    if (blockedVoice) {
+      return {
+        ...blockedVoice,
+        source: 'policy-block',
+        transcript: browserTranscript,
+      };
+    }
   }
 
   const allowFinancial =
@@ -670,7 +720,7 @@ export async function askIdentityAssistant(
 
   const scopedContext = buildRoleScopedContextPayload(snapshot);
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 18000);
+  const timeoutId = window.setTimeout(() => controller.abort(), audioInput ? 28000 : 18000);
 
   try {
     const res = await fetch('/api/ai/assistant', {
@@ -680,7 +730,7 @@ export async function askIdentityAssistant(
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        query: query.trim(),
+        query: trimmedQuery,
         history: history.slice(-10),
         role: snapshot.activeRole,
         displayRoleLabel: snapshot.activeDisplayRoleLabel,
@@ -693,6 +743,7 @@ export async function askIdentityAssistant(
         canViewFinancials: allowFinancial,
         allowedModules: snapshot.allowedCampusModules ?? [],
         scopedContext,
+        ...(audioInput ? { audioInput } : {}),
       }),
       signal: controller.signal,
     });
@@ -707,12 +758,18 @@ export async function askIdentityAssistant(
         sanitizeDiagnostic(errData?.error) ||
         sanitizeDiagnostic(errData?.reason) ||
         `HTTP ${res.status}`;
-      const fallback = generateEduCoreAiResponse(query, snapshot, history);
+      const fallback = buildVoiceFallbackResponse(
+        effectiveText,
+        snapshot,
+        history,
+        preferredLanguage
+      );
       return {
         ...fallback,
         source: 'local-fallback',
         fallbackReason: isMissingKey ? 'missing_key' : 'offline_or_error',
         diagnostic,
+        ...(browserTranscript ? { transcript: browserTranscript } : {}),
       };
     }
 
@@ -723,12 +780,17 @@ export async function askIdentityAssistant(
         : typeof data?.replyText === 'string' && data.replyText.trim()
         ? data.replyText
         : '';
+    const serverTranscript =
+      typeof data?.transcript === 'string' && data.transcript.trim()
+        ? data.transcript.trim()
+        : browserTranscript || undefined;
 
     if (data?.source === 'policy-block' && responseText) {
       return {
         replyText: sanitizeClientText(responseText),
         suggestedFollowUps: getSuggestedPromptsForRole(snapshot.activeRole, allowFinancial).slice(0, 4),
         source: 'policy-block',
+        ...(serverTranscript ? { transcript: serverTranscript } : {}),
       };
     }
 
@@ -738,23 +800,36 @@ export async function askIdentityAssistant(
         suggestedFollowUps: getSuggestedPromptsForRole(snapshot.activeRole, allowFinancial).slice(0, 4),
         source: 'gemini',
         model: typeof data.model === 'string' && data.model.trim() ? data.model : 'gemini-2.5-flash',
+        ...(serverTranscript ? { transcript: serverTranscript } : {}),
       };
     }
 
-    const fallback = generateEduCoreAiResponse(query, snapshot, history);
+    const fallback = buildVoiceFallbackResponse(
+      effectiveText,
+      snapshot,
+      history,
+      preferredLanguage
+    );
     return {
       ...fallback,
       source: 'local-fallback',
       fallbackReason: 'offline_or_error',
       diagnostic: 'Invalid AI response format',
+      ...(browserTranscript ? { transcript: browserTranscript } : {}),
     };
   } catch {
-    const fallback = generateEduCoreAiResponse(query, snapshot, history);
+    const fallback = buildVoiceFallbackResponse(
+      effectiveText,
+      snapshot,
+      history,
+      preferredLanguage
+    );
     return {
       ...fallback,
       source: 'local-fallback',
       fallbackReason: 'offline_or_error',
       diagnostic: 'Network error reaching /api/ai/assistant',
+      ...(browserTranscript ? { transcript: browserTranscript } : {}),
     };
   } finally {
     window.clearTimeout(timeoutId);

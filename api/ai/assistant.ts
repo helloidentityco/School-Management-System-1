@@ -58,7 +58,7 @@ function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
 
 function readJsonStream(
   req: IncomingMessage,
-  maxBytes = 512 * 1024
+  maxBytes = 4 * 1024 * 1024
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Uint8Array[] = [];
@@ -180,11 +180,15 @@ function isFinancialQuery(q: string): boolean {
     /\bunpaid\b(?!\s+leaves?\b)/,
   ]);
   if (hasMoneyTerm) return true;
+  if (/(?:فیس|خرچہ|خرچے|اخراجات|تنخواہ|چالان|واؤچر|بقایا|وصولی|پیسہ|پیسے|روپے|پے\s*رول|نقدی|مالی)/.test(q)) {
+    return true;
+  }
   return /\bhow\s+much\b.*\b(?:earn|earning|paid|cost|charge|owe|owing|spend|spent)\b/.test(q);
 }
 
 function isStudentParentFinancialQuery(q: string): boolean {
   if (isFinancialQuery(q)) return true;
+  if (/(?:ادائیگی|حساب|جرمانہ|رعایت|بیلنس|رقم|فیس)/.test(q)) return true;
   return matchesAny(q, [
     /\bpayment\b/,
     /\bpayments\b/,
@@ -204,10 +208,17 @@ function isStudentParentFinancialQuery(q: string): boolean {
     /\bfee\s*status\b/,
     /\baccount\b/,
     /\bhisab\b/,
+    /\bexpenses?\b/,
+    /\bkharch(?:a|e|ay|oon)?\b/,
+    /\bpetty\s*cash\b/,
+    /\bcash\s*in\s*hand\b/,
   ]);
 }
 
 function isStudentParentBlockedTopic(q: string): boolean {
+  if (/(?:ڈرائیور|گاڑی|وین|روٹ|اسٹاف|ملازم|عملہ|استاد|اساتذہ|ٹیچر|دیگر\s*طلباء|کل\s*طلباء|پے\s*رول|تنخواہ)/.test(q)) {
+    return true;
+  }
   return matchesAny(q, [
     /\bstaff\b/,
     /\bemployee\b/,
@@ -272,17 +283,98 @@ function extractFirstName(fullName: string): string {
   return parts[0];
 }
 
+interface ValidatedAudioInput {
+  base64Data: string;
+  mimeType: string;
+  preferredLanguage: 'auto' | 'en' | 'ur';
+  browserTranscript: string;
+}
+
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/ogg',
+  'audio/wav',
+  'audio/aac',
+  'audio/m4a',
+  'audio/x-m4a',
+]);
+
+function normalizeAudioMimeType(raw: unknown): string {
+  if (typeof raw !== 'string') return 'audio/webm';
+  const base = raw.split(';')[0].trim().toLowerCase();
+  if (base === 'audio/x-m4a' || base === 'audio/m4a') return 'audio/mp4';
+  return ALLOWED_AUDIO_MIME_TYPES.has(base) ? base : 'audio/webm';
+}
+
+function parseAudioInput(raw: unknown): ValidatedAudioInput | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const rawBase64 = typeof obj.base64Data === 'string' ? obj.base64Data.trim() : '';
+  if (!rawBase64) return null;
+  const cleanedBase64 = rawBase64.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+  if (!cleanedBase64 || cleanedBase64.length < 32) return null;
+  const langRaw = typeof obj.preferredLanguage === 'string' ? obj.preferredLanguage.trim().toLowerCase() : 'auto';
+  const preferredLanguage: 'auto' | 'en' | 'ur' =
+    langRaw === 'en' || langRaw === 'ur' ? langRaw : 'auto';
+  const browserTranscript =
+    typeof obj.browserTranscript === 'string' ? obj.browserTranscript.trim().slice(0, 1000) : '';
+  return {
+    base64Data: cleanedBase64,
+    mimeType: normalizeAudioMimeType(obj.mimeType),
+    preferredLanguage,
+    browserTranscript,
+  };
+}
+
+function extractHeardTranscript(rawText: string): { transcript?: string; body: string } {
+  const match = rawText.match(/^\s*(?:\*\*?)?Heard(?:\*\*?)?\s*:\s*["“”']?([^\n"“”']{1,400})["“”']?\s*\n+/i);
+  if (!match) {
+    return { body: rawText.trim() };
+  }
+  const transcript = match[1].trim();
+  const body = rawText.slice(match[0].length).trim();
+  return {
+    transcript: transcript || undefined,
+    body: body || rawText.trim(),
+  };
+}
+
 function buildSystemInstruction(params: {
   role: AllowedRole;
   displayRoleLabel: string;
   schoolName: string;
   userName: string;
   allowedModules: string[];
+  isVoiceTurn: boolean;
+  preferredLanguage: 'auto' | 'en' | 'ur';
 }): string {
-  const { role, displayRoleLabel, schoolName, userName, allowedModules } = params;
+  const { role, displayRoleLabel, schoolName, userName, allowedModules, isVoiceTurn, preferredLanguage } = params;
   const friendlyName = extractFirstName(userName);
 
+  const voiceRules = isVoiceTurn
+    ? [
+        'MULTIMODAL VOICE INPUT RULES (VERY IMPORTANT):',
+        '- The user sent a spoken audio recording. Carefully listen and transcribe their exact words across English, Urdu, mixed Urdu-English (Roman Urdu, e.g. "teacher ki details batao", "student Taha ki total details do", "driver ka naam aur route batao"), and any other spoken language.',
+        preferredLanguage === 'ur'
+          ? '- Preferred voice language hint: Urdu / mixed Urdu-English. Reply naturally in Urdu or clear Roman Urdu matching their spoken phrasing.'
+          : preferredLanguage === 'en'
+          ? '- Preferred voice language hint: English. Reply naturally in clear English unless they explicitly spoke in Urdu.'
+          : '- Match the user’s spoken language automatically (Roman Urdu or Urdu when spoken to in Urdu/mixed Urdu-English; English when spoken to in English).',
+        '- ALWAYS start your very first line with: Heard: "<exact transcribed query>" followed by a blank line, then write the full authorized answer in clean Markdown bullets (PKR currency, zero "$" signs).',
+        '- Look up matching records in `students.studentDirectory`, `hrAndStaff.staffDirectory`, `transport.transportDirectory`, attendance, fee vouchers, payroll, and daily expenses whenever asked.',
+        ...(role === 'STUDENT_PARENT'
+          ? [
+              `CRITICAL STUDENT PORTAL VOICE BLOCK: If the spoken audio asks about fees, fee status, challans, vouchers, dues, baqaya, expenses, kharcha, petty cash, cash in hand, payroll, salary, tankhwah, staff, teachers, HR, drivers, transport, routes, or other students, respond AFTER the Heard line EXACTLY with: "${STUDENT_FEE_BLOCK_MESSAGE}"`,
+            ]
+          : []),
+      ]
+    : [];
+
   const baseRules = [
+    ...voiceRules,
     'You are the Identity AI Assistant — a warm, friendly, human-like, intelligent campus assistant built into the Identity School Management platform in Pakistan.',
     friendlyName
       ? `You are chatting with ${friendlyName} (full name: ${userName}, role: ${displayRoleLabel}) at ${schoolName}.`
@@ -355,12 +447,17 @@ interface HistoryTurnInput {
   text?: unknown;
 }
 
+type GeminiContentPart =
+  | { text: string }
+  | { inlineData: { data: string; mimeType: string } };
+
 function buildGeminiContents(
   historyRaw: unknown,
   currentQuery: string,
-  scopedContext: Record<string, unknown>
-): Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> {
-  const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+  scopedContext: Record<string, unknown>,
+  audioInput: ValidatedAudioInput | null
+): Array<{ role: 'user' | 'model'; parts: GeminiContentPart[] }> {
+  const contents: Array<{ role: 'user' | 'model'; parts: GeminiContentPart[] }> = [];
 
   if (Array.isArray(historyRaw)) {
     for (const item of historyRaw.slice(-10) as HistoryTurnInput[]) {
@@ -375,18 +472,39 @@ function buildGeminiContents(
     }
   }
 
-  contents.push({
-    role: 'user',
-    parts: [
-      {
-        text: [
+  const finalParts: GeminiContentPart[] = [];
+  if (audioInput) {
+    finalParts.push({
+      inlineData: {
+        data: audioInput.base64Data,
+        mimeType: audioInput.mimeType,
+      },
+    });
+  }
+
+  finalParts.push({
+    text: audioInput
+      ? [
+          'SCOPED_CAMPUS_DATA (answer strictly from this authorized data; do NOT invent records):',
+          JSON.stringify(scopedContext),
+          '',
+          `VOICE_INSTRUCTION: Listen to the attached audio clip (${audioInput.preferredLanguage}). Start line 1 with: Heard: "<exact transcription>" then answer on the next paragraph in the same language.`,
+          currentQuery ? `OPTIONAL_TEXT_HINT: ${currentQuery}` : '',
+          audioInput.browserTranscript ? `BROWSER_SPEECH_HINT: ${audioInput.browserTranscript}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
           'SCOPED_CAMPUS_DATA (use ONLY when campus data is requested; do NOT dump unrequested summaries on greetings, language switches, self-intro, or app guidance):',
           JSON.stringify(scopedContext),
           '',
           `USER_MESSAGE: ${currentQuery}`,
         ].join('\n'),
-      },
-    ],
+  });
+
+  contents.push({
+    role: 'user',
+    parts: finalParts,
   });
 
   return contents;
@@ -433,6 +551,7 @@ export default async function handler(
   }
 
   const rawQuery = typeof body.query === 'string' ? body.query.trim() : '';
+  const audioInput = parseAudioInput(body.audioInput);
   const rawRole = typeof body.role === 'string' ? body.role.trim() : '';
   const displayRoleLabel =
     typeof body.displayRoleLabel === 'string' && body.displayRoleLabel.trim()
@@ -444,8 +563,8 @@ export default async function handler(
       : 'Active Campus';
   const userName = typeof body.userName === 'string' ? body.userName.trim() : '';
 
-  if (!rawQuery) {
-    sendJson(res, 400, { error: 'Query text is required', code: 'INVALID_QUERY' });
+  if (!rawQuery && !audioInput) {
+    sendJson(res, 400, { error: 'Query text or audio input is required', code: 'INVALID_QUERY' });
     return;
   }
 
@@ -455,7 +574,9 @@ export default async function handler(
   }
 
   const role = rawRole as AllowedRole;
-  const q = normalizeQuery(rawQuery);
+  const combinedCheckText = normalizeQuery(
+    [rawQuery, audioInput?.browserTranscript || ''].filter(Boolean).join(' ')
+  );
   const canViewFinancials =
     (role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN') &&
     body.canViewFinancials !== false;
@@ -463,31 +584,34 @@ export default async function handler(
     ? body.allowedModules.filter((m): m is string => typeof m === 'string')
     : [];
 
-  // Strict server-side pre-LLM RBAC & policy blocks
+  // Strict server-side pre-LLM RBAC & policy blocks (checks text + browserTranscript)
   if (role === 'STUDENT_PARENT') {
-    if (isStudentParentFinancialQuery(q)) {
+    if (combinedCheckText && isStudentParentFinancialQuery(combinedCheckText)) {
       sendJson(res, 200, {
         reply: STUDENT_FEE_BLOCK_MESSAGE,
+        transcript: audioInput?.browserTranscript || undefined,
         source: 'policy-block',
         blocked: true,
       });
       return;
     }
-    if (isStudentParentBlockedTopic(q)) {
+    if (combinedCheckText && isStudentParentBlockedTopic(combinedCheckText)) {
       sendJson(res, 200, {
         reply: STUDENT_NON_ACADEMIC_BLOCK_MESSAGE,
+        transcript: audioInput?.browserTranscript || undefined,
         source: 'policy-block',
         blocked: true,
       });
       return;
     }
-  } else if (!canViewFinancials && isFinancialQuery(q)) {
+  } else if (!canViewFinancials && combinedCheckText && isFinancialQuery(combinedCheckText)) {
     const msg =
       role === 'TEACHER'
         ? 'Financial, salary, payroll, and student fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. As a classroom co-pilot, I can help with your assigned classes’ attendance, homework, lesson plans, marks status, or parent remarks.'
         : 'Financial, salary, payroll, and fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. I cannot access or disclose any salary, payslip, fee revenue, or pending dues figures.';
     sendJson(res, 200, {
       reply: msg,
+      transcript: audioInput?.browserTranscript || undefined,
       source: 'policy-block',
       blocked: true,
     });
@@ -516,9 +640,11 @@ export default async function handler(
     schoolName,
     userName,
     allowedModules,
+    isVoiceTurn: Boolean(audioInput),
+    preferredLanguage: audioInput?.preferredLanguage ?? 'auto',
   });
 
-  const contents = buildGeminiContents(body.history, rawQuery, scopedContext);
+  const contents = buildGeminiContents(body.history, rawQuery, scopedContext, audioInput);
   const ai = new GoogleGenAI({ apiKey });
 
   let lastErrorMessage = 'Upstream Gemini request failed';
@@ -539,10 +665,45 @@ export default async function handler(
         continue;
       }
 
-      const clean = sanitizeOutputText(rawText);
+      const extracted = audioInput ? extractHeardTranscript(rawText) : { body: rawText };
+      const heardNorm = extracted.transcript ? normalizeQuery(extracted.transcript) : '';
+
+      // Post-LLM voice transcript security check (defense-in-depth for native audio turns)
+      if (role === 'STUDENT_PARENT' && audioInput) {
+        const leaksBlocked =
+          (heardNorm &&
+            (isStudentParentFinancialQuery(heardNorm) || isStudentParentBlockedTopic(heardNorm))) ||
+          /\bpkr\s*[\d,]+/i.test(extracted.body);
+        if (leaksBlocked) {
+          sendJson(res, 200, {
+            ok: true,
+            reply: STUDENT_FEE_BLOCK_MESSAGE,
+            transcript: extracted.transcript,
+            source: 'policy-block',
+            blocked: true,
+          });
+          return;
+        }
+      } else if (!canViewFinancials && heardNorm && isFinancialQuery(heardNorm)) {
+        const msg =
+          role === 'TEACHER'
+            ? 'Financial, salary, payroll, and student fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. As a classroom co-pilot, I can help with your assigned classes’ attendance, homework, lesson plans, marks status, or parent remarks.'
+            : 'Financial, salary, payroll, and fee details are restricted to the Principal (SCHOOL_ADMIN) and Super Admin. I cannot access or disclose any salary, payslip, fee revenue, or pending dues figures.';
+        sendJson(res, 200, {
+          ok: true,
+          reply: msg,
+          transcript: extracted.transcript,
+          source: 'policy-block',
+          blocked: true,
+        });
+        return;
+      }
+
+      const clean = sanitizeOutputText(extracted.body);
       sendJson(res, 200, {
         ok: true,
         reply: clean,
+        ...(extracted.transcript ? { transcript: extracted.transcript } : {}),
         source: 'gemini',
         model: candidateModel,
       });
