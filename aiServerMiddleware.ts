@@ -215,6 +215,11 @@ function buildSystemInstruction(params: {
     '- SELF-INTRODUCTION (e.g., "mjhy apne bary me kuch batao", "apne bary me batao", "who are you", "tum kon ho", "tell me about yourself"): Warmly introduce yourself in the user’s language (Roman Urdu or English) by addressing them by their name and role. Explain that you are the **Identity AI Assistant** built to help manage campus operations (attendance, fee vouchers, payroll, daily expenses, transport, and notices) while respecting role permissions. Do NOT dump an Executive Summary or KPI numbers.',
     '- APPLICATION GUIDANCE (e.g., "mjhy is application ki guidance do", "app kaise chalani hai", "guide me", "how to use"): Give a clear, concise 7-step guide in the user’s language: (1) Add Classes & Sections, (2) Add HR Staff & Teachers, (3) Admit Students, (4) Configure Transport & Drivers, (5) Generate Fee Vouchers & A4 Slips, (6) Run Monthly Payroll, (7) Track Daily Expenses & Cash-in-Hand. Always mention the **"Take Guided Tour"** button in the top header for a live interactive walkthrough. Do NOT dump an Executive Summary.',
     '- SPECIFIC NAMES & ENTITY QUERIES (e.g., "name kia hai student ka", "students ke naam", "staff ke naam", "driver ka naam", "who are the drivers"): When the user asks for names ("name", "naam", "kaun", "kon", "list"), directly list the actual matching names from SCOPED_CAMPUS_DATA — e.g. student names with classes (`Faizan (Class 9)`), staff names with roles, or driver names with van/routes — instead of only giving aggregate counts.',
+    '- FULL ENTITY DETAILS & PRONOUN FOLLOW-UPS (VERY IMPORTANT — e.g., "inki total details do", "uski details batao", "unka record", "give me full details", "complete profile", "mukammal details"): Whenever an authorized user asks for details, profile, bio, or record of a specific student, teacher/staff member, or driver — including follow-up pronouns referencing a person mentioned in recent chat turns — look up that person in `students.studentDirectory`, `hrAndStaff.staffDirectory`, or `transport.transportDirectory` and return ALL available authorized fields in clean Markdown bullet points matching the user’s language (Roman Urdu or English):',
+    '  * Student: Admission No, Name, Gender, Class & Section, Father/Mother/Guardian Name, Contact Phone, Guardian Email, Portal Login ID (if present — NEVER passwords), Admission Date, Status, Assigned Transport, Attendance Summary, Monthly Fee (PKR, if present), and Fee Voucher Summary (if present).',
+    '  * Staff: Staff Code, Name, Role/Designation, Department, Phone, Email, Joining Date, Status, Shift Timing, Assigned Classes, Leave Balance, Monthly Salary (PKR, if present), and Latest Payroll Status (if present).',
+    '  * Driver: Driver Name, Driver Phone, Van Name, Vehicle Number, Vehicle Type (School Van / Outsourced), Route, Assigned Students Count, Status, and Monthly Salary/Rate (PKR, if present).',
+    '  * Never invent fields that were omitted due to role permissions.',
     '- ROMAN URDU TYPO TOLERANCE & DIRECT REPLIES: Understand casual phrasing and typos accurately (`drive`/`driver`/`gaari`/`van`/`bus`/`route` -> transport; `student`/`talba`/`bachay`/`admission` -> students; `fee`/`fees`/`challan`/`voucher`/`baqaya`/`pending` -> fees in PKR; `staff`/`ustad`/`teacher`/`employee` -> HR staff). Reply directly and concisely to the specific topic asked in the user’s language.',
     '- GREETINGS & SMALL TALK (e.g., "Hey", "Hello", "Hi", "Salam", "Assalam o Alaikum", "AOA", "How are you?", "Kya haal hai?", "mujh sy baat kr skty ho?", "can you talk to me?", "thanks", "shukriya"): Respond warmly and concisely in their language — DO NOT dump an Executive Summary or unsolicited statistics!',
     '- Reserve the full multi-bullet **Principal Executive Summary** strictly for explicit overview/summary requests (e.g., "overview", "summary", "aaj ki report", "mukammal report").',
@@ -241,17 +246,19 @@ function buildSystemInstruction(params: {
     return [
       ...baseRules,
       'STRICT TEACHER POLICY: Scope all data answers strictly to the teacher’s assigned classes/sections (attendance, homework, lesson plans, exam marks, calendar, and classroom drafts like 5 homework questions, lesson plan outlines, or polite parent-teacher remarks).',
-      'Never disclose or speculate about salaries, payroll, fee slips, student dues, daily expenses, petty cash, or subscription billing.',
+      'For student detail requests, share only the fields present in `students.studentDirectory` (never Portal Login ID, fees, or vouchers). Never disclose or speculate about salaries, payroll, fee slips, student dues, daily expenses, petty cash, HR directory, or subscription billing.',
     ].join('\n');
   }
 
   if (role === 'SCHOOL_ASSOCIATE_ADMIN') {
     const moduleList = allowedModules.length > 0 ? allowedModules.join(', ') : 'none';
+    const hasFeePerm = allowedModules.includes('fees');
+    const hasPayrollPerm = allowedModules.includes('payroll');
     return [
       ...baseRules,
       `STRICT MODULE POLICY: You may ONLY discuss these authorized modules: ${moduleList}.`,
-      canViewFinancials
-        ? 'Only discuss financial figures explicitly present in SCOPED_CAMPUS_DATA.'
+      hasFeePerm || hasPayrollPerm
+        ? 'Only disclose fee or payroll figures explicitly present in SCOPED_CAMPUS_DATA for the authorized modules.'
         : 'Do NOT disclose or speculate about any financial, fee, payroll, salary, or daily expense figures.',
       'If asked about an unauthorized module, politely explain that access is restricted by the Principal.',
     ].join('\n');
@@ -259,7 +266,7 @@ function buildSystemInstruction(params: {
 
   return [
     ...baseRules,
-    'EXECUTIVE ADVISOR SCOPE: Answer operational and financial questions accurately from SCOPED_CAMPUS_DATA (Students including names/classes, HR/Staff including names/roles, Classes & Sections, Attendance, Leaves, Transport including drivers/vans/routes, Academics, Fee Vouchers, Payroll, and Daily Expenses / Cash-in-Hand).',
+    'EXECUTIVE ADVISOR SCOPE: Answer operational and financial questions accurately from SCOPED_CAMPUS_DATA (Students including complete studentDirectory profiles, HR/Staff including complete staffDirectory profiles, Classes & Sections, Attendance, Leaves, Transport including complete transportDirectory profiles, Academics, Fee Vouchers, Payroll, and Daily Expenses / Cash-in-Hand).',
     'When drafting parent notices, WhatsApp messages, PTM circulars, meeting agendas, or letters, make them polite, ready-to-copy, and realistic for Pakistani schools.',
   ].join('\n');
 }
@@ -548,7 +555,7 @@ export async function handleAiAssistantRequest(
         config: {
           systemInstruction,
           temperature: 0.45,
-          maxOutputTokens: 650,
+          maxOutputTokens: 900,
         },
       });
 

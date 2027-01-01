@@ -105,6 +105,11 @@ export interface AiAssistantResponse {
   suggestedFollowUps: string[];
 }
 
+export interface AiHistoryTurnLike {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 /* ============================================================================
  * INTERNAL NORMALIZED SNAPSHOT
  * ========================================================================== */
@@ -513,6 +518,425 @@ function isNamesOrListQuery(q: string): boolean {
     /\bbtao\b/,
     /\bdikhao\b/,
   ]);
+}
+
+function isEntityDetailQuery(q: string): boolean {
+  return matchesAny(q, [
+    /\bdetails?\b/,
+    /\btotal\s+details?\b/,
+    /\bfull\s+details?\b/,
+    /\bmukammal\b/,
+    /\bpoori?\s+detail/,
+    /\bpuri\s+detail/,
+    /\bprofile\b/,
+    /\bbio\b/,
+    /\brecord\b/,
+    /\bdata\b/,
+    /\binfo(?:rmation)?\b/,
+    /\binki\b/,
+    /\bunki\b/,
+    /\buski\b/,
+    /\biska\b/,
+    /\buska\b/,
+    /\binke\b/,
+    /\bunke\b/,
+    /\buske\b/,
+    /\bunka\b/,
+    /\binka\b/,
+    /\babout\s+[a-z]{3,}\b/,
+  ]);
+}
+
+function hasPronounReference(q: string): boolean {
+  return matchesAny(q, [
+    /\b(?:inki|unki|uski|iska|uska|inke|unke|uske|unka|inka|his|her|their|him|them)\b/,
+  ]);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const ENTITY_STOP_WORDS = new Set([
+  'student',
+  'students',
+  'staff',
+  'teacher',
+  'teachers',
+  'driver',
+  'drivers',
+  'class',
+  'section',
+  'school',
+  'academy',
+  'campus',
+  'total',
+  'full',
+  'detail',
+  'details',
+  'profile',
+  'record',
+  'data',
+  'name',
+  'naam',
+  'info',
+  'information',
+  'about',
+  'kia',
+  'kya',
+  'hai',
+  'hain',
+  'batao',
+  'btao',
+  'give',
+  'show',
+  'inki',
+  'unki',
+  'uski',
+  'iska',
+  'uska',
+  'mukammal',
+  'poora',
+  'poori',
+  'puri',
+  'van',
+  'bus',
+  'route',
+  'fee',
+  'fees',
+  'sir',
+  'madam',
+  'miss',
+  'mrs',
+  'prof',
+  'ali',
+]);
+
+function matchesNameInText(textLower: string, fullName: string, extraCodes: string[] = []): number {
+  const cleanedFull = fullName.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!cleanedFull) return 0;
+
+  for (const code of extraCodes) {
+    const cleanCode = code.trim().toLowerCase();
+    if (cleanCode.length >= 4 && textLower.includes(cleanCode)) {
+      return 100;
+    }
+  }
+
+  // Exact full name match gets highest score
+  if (cleanedFull.length >= 3 && new RegExp(`\\b${escapeRegExp(cleanedFull)}\\b`, 'i').test(textLower)) {
+    return 90;
+  }
+
+  // Unique token match (minimum 3 chars, ignoring titles & stop words)
+  const tokens = cleanedFull
+    .split(/[\s.,/-]+/)
+    .filter((tok) => tok.length >= 3 && !ENTITY_STOP_WORDS.has(tok));
+
+  if (tokens.length === 0) return 0;
+
+  let bestTokenScore = 0;
+  for (const tok of tokens) {
+    if (new RegExp(`\\b${escapeRegExp(tok)}\\b`, 'i').test(textLower)) {
+      const score = 40 + Math.min(tok.length, 20);
+      if (score > bestTokenScore) bestTokenScore = score;
+    }
+  }
+  return bestTokenScore;
+}
+
+type MatchedEntity =
+  | { kind: 'student'; student: StudentRecord; score: number }
+  | { kind: 'staff'; staff: StaffMember; score: number }
+  | { kind: 'driver'; driver: DriverRecord; score: number };
+
+function findBestEntityMatchInText(
+  textLower: string,
+  candidates: {
+    students: StudentRecord[];
+    staff: StaffMember[];
+    drivers: DriverRecord[];
+  }
+): MatchedEntity | null {
+  let best: MatchedEntity | null = null;
+
+  for (const s of candidates.students) {
+    const score = matchesNameInText(textLower, s.name, [s.admissionNo || '']);
+    if (score > 0 && (!best || score > best.score)) {
+      best = { kind: 'student', student: s, score };
+    }
+  }
+
+  for (const m of candidates.staff) {
+    const score = matchesNameInText(textLower, m.name, [m.id || '']);
+    if (score > 0 && (!best || score > best.score)) {
+      best = { kind: 'staff', staff: m, score };
+    }
+  }
+
+  for (const d of candidates.drivers) {
+    const score = matchesNameInText(textLower, d.driverName, [d.vehicleNumber || '', d.vanName || '']);
+    if (score > 0 && (!best || score > best.score)) {
+      best = { kind: 'driver', driver: d, score };
+    }
+  }
+
+  return best;
+}
+
+function buildStudentFullDetailReply(
+  stu: StudentRecord,
+  data: NormalizedSnapshot,
+  isUrdu: boolean,
+  options: { isTeacher: boolean; allowFeeDetails: boolean }
+): AiAssistantResponse {
+  const attRows = data.studentAttendance.filter((r) => r.studentId === stu.id);
+  const present = attRows.filter((r) => r.status === 'Present').length;
+  const absent = attRows.filter((r) => r.status === 'Absent').length;
+  const late = attRows.filter((r) => r.status === 'Late').length;
+  const leave = attRows.filter((r) => r.status === 'Leave').length;
+
+  const lines: string[] = [
+    isUrdu
+      ? `**${stu.name} — Mukammal Student Profile (${data.schoolName})**`
+      : `**${stu.name} — Complete Student Profile (${data.schoolName})**`,
+    `• **Admission No:** ${stu.admissionNo || '—'}`,
+    `• **Name:** ${stu.name}`,
+    `• **Gender:** ${stu.gender || '—'}`,
+    `• **Class & Section:** ${normalizeClassLabel(stu.className)}${stu.section ? ` · ${stu.section}` : ''}`,
+    `• **Father Name:** ${stu.fatherName || stu.parentName || '—'}`,
+  ];
+
+  if (!options.isTeacher && stu.motherName) {
+    lines.push(`• **Mother Name:** ${stu.motherName}`);
+  }
+  if (!options.isTeacher && stu.guardianName) {
+    lines.push(`• **Guardian Name:** ${stu.guardianName}`);
+  }
+  lines.push(`• **Contact Phone:** ${stu.contactPhone || stu.phone || '—'}`);
+  if (!options.isTeacher && (stu.guardianEmail || stu.parentEmail)) {
+    lines.push(`• **Guardian Email:** ${stu.guardianEmail || stu.parentEmail}`);
+  }
+  if (!options.isTeacher && stu.loginId) {
+    lines.push(`• **Portal Login ID:** ${stu.loginId}`);
+  }
+  if (!options.isTeacher && stu.admissionDate) {
+    lines.push(`• **Admission Date:** ${formatIsoDateReadable(stu.admissionDate)}`);
+  }
+  lines.push(`• **Status:** ${stu.status || 'Active'}`);
+
+  if (attRows.length > 0) {
+    lines.push(
+      `• **Attendance Summary:** ${formatNumber(present)} Present · ${formatNumber(absent)} Absent · ${formatNumber(late)} Late · ${formatNumber(leave)} Leave`
+    );
+  }
+
+  if (!options.isTeacher && stu.assignedDriverId) {
+    const drv = data.drivers.find((d) => d.id === stu.assignedDriverId);
+    if (drv) {
+      lines.push(
+        `• **Assigned Transport:** ${drv.vanName} (${drv.driverName}${drv.routeArea ? ` · Route: ${drv.routeArea}` : ''})`
+      );
+    }
+  }
+
+  if (options.allowFeeDetails && !options.isTeacher) {
+    lines.push(`• **Monthly Fee:** ${formatPKR(Math.max(0, Math.round(Number(stu.monthlyFee) || 0)))}`);
+    const stuSlips = data.feeSlips.filter((sl) => sl.studentId === stu.id);
+    if (stuSlips.length > 0) {
+      const stats = summarizeFeeSlips(stuSlips);
+      lines.push(
+        `• **Fee Vouchers (${formatNumber(stats.totalSlips)}):** Paid **${formatPKR(stats.totalPaid)}** · Pending Dues **${formatPKR(stats.totalBalanceDue)}**`
+      );
+    }
+  }
+
+  return {
+    replyText: lines.join('\n'),
+    suggestedFollowUps: options.isTeacher
+      ? ["Summarize today's attendance for my classes", 'Check marks entry status']
+      : ['Who is absent today?', 'Show transport vans & drivers', 'List staff breakdown by HR role'],
+  };
+}
+
+function buildStaffFullDetailReply(
+  staff: StaffMember,
+  data: NormalizedSnapshot,
+  isUrdu: boolean,
+  options: { allowPayrollDetails: boolean }
+): AiAssistantResponse {
+  const lines: string[] = [
+    isUrdu
+      ? `**${staff.name} — Mukammal Staff Profile (${data.schoolName})**`
+      : `**${staff.name} — Complete Staff Profile (${data.schoolName})**`,
+    `• **Staff Code:** ${staff.id}`,
+    `• **Name:** ${staff.name}`,
+    `• **Role / Designation:** ${normalizeStaffRoleName(staff.roleTitle) || 'Staff'}`,
+    `• **Department:** ${staff.department || '—'}`,
+    `• **Phone:** ${staff.phone || '—'}`,
+    `• **Email:** ${staff.email || '—'}`,
+    `• **Joining Date:** ${staff.joiningDate ? formatIsoDateReadable(staff.joiningDate) : '—'}`,
+    `• **Status:** ${staff.status}`,
+  ];
+
+  if (staff.shiftStartTime && staff.shiftEndTime) {
+    lines.push(`• **Shift Timing:** ${staff.shiftStartTime} – ${staff.shiftEndTime}`);
+  }
+  if (Array.isArray(staff.assignedClasses) && staff.assignedClasses.length > 0) {
+    lines.push(`• **Assigned Classes:** ${staff.assignedClasses.join(', ')}`);
+  }
+  if (staff.leaveBalance) {
+    lines.push(
+      `• **Leave Balance:** Casual ${staff.leaveBalance.casual}d · Sick ${staff.leaveBalance.sick}d · Annual ${staff.leaveBalance.annual}d`
+    );
+  }
+  if (options.allowPayrollDetails) {
+    lines.push(
+      `• **Monthly Salary:** ${formatPKR(Math.max(0, Math.round(Number(staff.monthlySalary) || 0)))}`
+    );
+    const slips = data.staffPayslips
+      .filter((ps) => ps.staffId === staff.id)
+      .sort((a, b) => String(b.payMonth || '').localeCompare(String(a.payMonth || '')));
+    if (slips[0]) {
+      const net = computePayslipNetPayable(slips[0].baseSalary, slips[0].bonus, slips[0].deductions);
+      lines.push(
+        `• **Latest Payroll Status:** ${slips[0].status} (${slips[0].payMonth} · ${formatPKR(net)})`
+      );
+    }
+  }
+
+  return {
+    replyText: lines.join('\n'),
+    suggestedFollowUps: ['Show pending leave requests', 'List staff breakdown by HR role', 'Who is absent today?'],
+  };
+}
+
+function buildDriverFullDetailReply(
+  drv: DriverRecord,
+  data: NormalizedSnapshot,
+  isUrdu: boolean,
+  options: { allowPayrollDetails: boolean }
+): AiAssistantResponse {
+  const isSchoolVan = normalizeDriverTransportType(drv.transportType, drv.vanType) === 'SCHOOL_VAN';
+  const linkedCount =
+    data.students.filter((s) => s.assignedDriverId === drv.id).length ||
+    drv.assignedStudentsCount ||
+    0;
+
+  const lines: string[] = [
+    isUrdu
+      ? `**${drv.driverName} — Mukammal Driver & Vehicle Profile (${data.schoolName})**`
+      : `**${drv.driverName} — Complete Driver & Vehicle Profile (${data.schoolName})**`,
+    `• **Driver Name:** ${drv.driverName}`,
+    `• **Contact Phone:** ${drv.contactNo || '—'}`,
+    `• **Van Name:** ${drv.vanName || '—'}`,
+    `• **Vehicle Number:** ${drv.vehicleNumber || '—'}`,
+    `• **Vehicle Type:** ${isSchoolVan ? 'School Van' : 'Outsourced'}`,
+    `• **Route / Area:** ${drv.routeArea || '—'}`,
+    `• **Assigned Students:** ${formatNumber(linkedCount)}`,
+    `• **Status:** ${drv.status}`,
+  ];
+
+  if (options.allowPayrollDetails) {
+    lines.push(
+      `• **${isSchoolVan ? 'Monthly Salary' : 'School Payroll Rate'}:** ${
+        isSchoolVan
+          ? formatPKR(Math.max(0, Math.round(Number(drv.monthlySalary) || 0)))
+          : 'PKR 0 (Outsourced / Parent-Managed)'
+      }`
+    );
+  }
+
+  return {
+    replyText: lines.join('\n'),
+    suggestedFollowUps: ['Show transport fleet & driver summary', 'Who is absent today?', 'Show pending leave requests'],
+  };
+}
+
+function tryHandleEntityDetailLookup(
+  q: string,
+  rawSnapshot: AiAssistantContextSnapshot,
+  data: NormalizedSnapshot,
+  history: AiHistoryTurnLike[],
+  options: { isTeacher: boolean; teacherStudents?: StudentRecord[] }
+): AiAssistantResponse | null {
+  const isUrdu = detectRomanUrdu(q);
+  const isCampusAssociate = data.activeRole === 'SCHOOL_ASSOCIATE_ADMIN';
+  const allowedMods = new Set(rawSnapshot.allowedCampusModules ?? []);
+
+  const canStudents = options.isTeacher
+    ? true
+    : !isCampusAssociate || allowedMods.has('students');
+  const canHr = options.isTeacher ? false : !isCampusAssociate || allowedMods.has('hr');
+  const canTransport = options.isTeacher
+    ? false
+    : !isCampusAssociate || allowedMods.has('transport');
+
+  const allowFeeDetails = options.isTeacher
+    ? false
+    : data.canFinancial || (isCampusAssociate && allowedMods.has('fees'));
+  const allowPayrollDetails = options.isTeacher
+    ? false
+    : data.canFinancial || (isCampusAssociate && allowedMods.has('payroll'));
+
+  const candidates = {
+    students: canStudents
+      ? options.isTeacher
+        ? options.teacherStudents ?? []
+        : data.students
+      : [],
+    staff: canHr ? data.staffMembers : [],
+    drivers: canTransport ? data.drivers : [],
+  };
+
+  if (
+    candidates.students.length === 0 &&
+    candidates.staff.length === 0 &&
+    candidates.drivers.length === 0
+  ) {
+    return null;
+  }
+
+  // Only trigger direct full-profile card when asking for details/profile/info/pronoun follow-up
+  const wantsDetail = isEntityDetailQuery(q);
+  const hasPronoun = hasPronounReference(q);
+  let match = findBestEntityMatchInText(q, candidates);
+
+  // If no explicit name in current message, resolve pronoun follow-up from recent history
+  if (!match && (wantsDetail || hasPronoun) && Array.isArray(history) && history.length > 0) {
+    for (let i = history.length - 1; i >= Math.max(0, history.length - 8); i -= 1) {
+      const turnText = (history[i]?.text || '').toLowerCase();
+      if (!turnText) continue;
+      const histMatch = findBestEntityMatchInText(turnText, candidates);
+      if (histMatch) {
+        match = histMatch;
+        break;
+      }
+    }
+  }
+
+  if (!match) return null;
+
+  // Trigger full card if user asks for details/profile/record, OR specifies exact admissionNo/name without asking for an aggregate list
+  const directAdmissionHit =
+    match.kind === 'student' &&
+    Boolean(match.student.admissionNo) &&
+    q.includes(match.student.admissionNo.toLowerCase());
+  const isDraftAsk = isDraftIntent(q);
+
+  if (!wantsDetail && !directAdmissionHit) return null;
+  if (isDraftAsk && !wantsDetail) return null;
+
+  if (match.kind === 'student') {
+    return buildStudentFullDetailReply(match.student, data, isUrdu, {
+      isTeacher: options.isTeacher,
+      allowFeeDetails,
+    });
+  }
+  if (match.kind === 'staff') {
+    return buildStaffFullDetailReply(match.staff, data, isUrdu, { allowPayrollDetails });
+  }
+  return buildDriverFullDetailReply(match.driver, data, isUrdu, { allowPayrollDetails });
 }
 
 function buildSelfIntroReply(
@@ -1569,7 +1993,8 @@ function buildAdminDraftResponse(
 function handleTeacherQuery(
   q: string,
   rawSnapshot: AiAssistantContextSnapshot,
-  data: NormalizedSnapshot
+  data: NormalizedSnapshot,
+  history: AiHistoryTurnLike[]
 ): AiAssistantResponse {
   const teacherMember = resolveTeacherMember(rawSnapshot, data.staffMembers);
   const teacherName =
@@ -1675,6 +2100,13 @@ function handleTeacherQuery(
     isStudentAssignedToTeacher(stu, teacherMember)
   );
   const scopedStudentIds = new Set(scopedStudents.map((s) => s.id));
+
+  // Teacher-scoped student detail & pronoun follow-up (STRICTLY no fee/loginId/HR/transport fields)
+  const teacherEntityDetail = tryHandleEntityDetailLookup(q, rawSnapshot, data, history, {
+    isTeacher: true,
+    teacherStudents: scopedStudents,
+  });
+  if (teacherEntityDetail) return teacherEntityDetail;
 
   const isInScopeClassSection = (className?: string, section?: string): boolean => {
     if (assignedClasses.length === 0) return false;
@@ -1889,7 +2321,9 @@ function handleTeacherQuery(
 
 function handleAdminOrStaffQuery(
   q: string,
-  data: NormalizedSnapshot
+  rawSnapshot: AiAssistantContextSnapshot,
+  data: NormalizedSnapshot,
+  history: AiHistoryTurnLike[]
 ): AiAssistantResponse {
   const isUrdu = detectRomanUrdu(q);
 
@@ -1900,6 +2334,12 @@ function handleAdminOrStaffQuery(
   if (isAppGuidanceQuery(q)) {
     return buildAppGuidanceReply(q, data);
   }
+
+  // 0a. Full Entity Detail Lookup & Pronoun Follow-Up ("inki total details do", "uski details", etc.)
+  const entityDetailReply = tryHandleEntityDetailLookup(q, rawSnapshot, data, history, {
+    isTeacher: false,
+  });
+  if (entityDetailReply) return entityDetailReply;
 
   // 0b. Natural greeting / small talk (NO unsolicited Executive Summary dump!)
   if (isGreetingOrSmallTalk(q)) {
@@ -2918,7 +3358,8 @@ export function checkPreLlmPolicyBlock(
 
 export function generateEduCoreAiResponse(
   query: string,
-  snapshot: AiAssistantContextSnapshot
+  snapshot: AiAssistantContextSnapshot,
+  history: AiHistoryTurnLike[] = []
 ): AiAssistantResponse {
   const data = normalizeSnapshot(snapshot);
   const q = normalizeQuery(query);
@@ -2941,20 +3382,21 @@ export function generateEduCoreAiResponse(
 
   // 3. Empty query fallback
   if (!q) {
-    return handleByRole('summary', snapshot, data);
+    return handleByRole('summary', snapshot, data, history);
   }
 
-  return handleByRole(q, snapshot, data);
+  return handleByRole(q, snapshot, data, history);
 }
 
 function handleByRole(
   q: string,
   rawSnapshot: AiAssistantContextSnapshot,
-  data: NormalizedSnapshot
+  data: NormalizedSnapshot,
+  history: AiHistoryTurnLike[]
 ): AiAssistantResponse {
   if (data.activeRole === 'TEACHER') {
-    return handleTeacherQuery(q, rawSnapshot, data);
+    return handleTeacherQuery(q, rawSnapshot, data, history);
   }
 
-  return handleAdminOrStaffQuery(q, data);
+  return handleAdminOrStaffQuery(q, rawSnapshot, data, history);
 }

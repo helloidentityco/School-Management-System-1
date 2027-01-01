@@ -16,6 +16,7 @@ import {
   normalizeClassLabel,
   normalizeDriverTransportType,
   normalizeSectionName,
+  normalizeStaffRoleName,
 } from './types';
 
 export interface AssistantHistoryTurn {
@@ -195,6 +196,9 @@ export function buildRoleScopedContextPayload(
     return allowedSet.has(key);
   };
 
+  const allowFeeDetails = allowFinancial || (isCampusAssociate && allowedSet.has('fees'));
+  const allowPayrollDetails = allowFinancial || (isCampusAssociate && allowedSet.has('payroll'));
+
   const payload: Record<string, unknown> = {
     schoolName: snapshot.schoolName,
     schoolCity: snapshot.schoolCity,
@@ -212,6 +216,79 @@ export function buildRoleScopedContextPayload(
       const cls = normalizeClassLabel(s.className);
       byClass[cls] = (byClass[cls] ?? 0) + 1;
     }
+
+    const driverById = new Map((snapshot.drivers ?? []).map((d) => [d.id, d]));
+    const stuAttById = new Map<string, { present: number; absent: number; late: number; leave: number }>();
+    for (const rec of snapshot.studentAttendance ?? []) {
+      const agg = stuAttById.get(rec.studentId) ?? { present: 0, absent: 0, late: 0, leave: 0 };
+      if (rec.status === 'Present') agg.present += 1;
+      else if (rec.status === 'Absent') agg.absent += 1;
+      else if (rec.status === 'Late') agg.late += 1;
+      else if (rec.status === 'Leave') agg.leave += 1;
+      stuAttById.set(rec.studentId, agg);
+    }
+
+    const feeByStudentId = new Map<
+      string,
+      { totalVouchers: number; paidPkr: number; pendingDuesPkr: number }
+    >();
+    if (allowFeeDetails && !isTeacher) {
+      for (const slip of snapshot.feeSlips ?? []) {
+        const key = slip.studentId || '';
+        if (!key) continue;
+        const totals = calculateFeeSlipTotals({
+          tuitionFee: slip.tuitionFee ?? 0,
+          transportFee: slip.transportFee ?? 0,
+          otherCharges: slip.otherCharges ?? 0,
+          discount: slip.discount ?? 0,
+          paidAmount: slip.paidAmount ?? 0,
+        });
+        const agg = feeByStudentId.get(key) ?? { totalVouchers: 0, paidPkr: 0, pendingDuesPkr: 0 };
+        agg.totalVouchers += 1;
+        agg.paidPkr += totals.paidAmount;
+        agg.pendingDuesPkr += totals.balanceDue;
+        feeByStudentId.set(key, agg);
+      }
+    }
+
+    const studentDirectory = scopedStudents.slice(0, 100).map((s) => {
+      const att = stuAttById.get(s.id);
+      const assignedDriver = s.assignedDriverId ? driverById.get(s.assignedDriverId) : undefined;
+      const base: Record<string, unknown> = {
+        admissionNo: s.admissionNo,
+        name: s.name,
+        gender: s.gender || undefined,
+        className: normalizeClassLabel(s.className),
+        section: s.section,
+        fatherName: s.fatherName || s.parentName || undefined,
+        contactPhone: s.contactPhone || s.phone || undefined,
+        status: s.status || 'Active',
+        ...(att ? { attendanceSummary: att } : {}),
+      };
+
+      if (!isTeacher) {
+        if (s.motherName) base.motherName = s.motherName;
+        if (s.guardianName) base.guardianName = s.guardianName;
+        if (s.guardianEmail || s.parentEmail) base.guardianEmail = s.guardianEmail || s.parentEmail;
+        if (s.loginId) base.portalLoginId = s.loginId; // NEVER include password
+        if (s.admissionDate) base.admissionDate = formatIsoDateReadable(s.admissionDate);
+        if (assignedDriver) {
+          base.assignedTransport = `${assignedDriver.vanName} (${assignedDriver.driverName}${
+            assignedDriver.routeArea ? ` · ${assignedDriver.routeArea}` : ''
+          })`;
+        }
+        if (allowFeeDetails) {
+          base.monthlyFeePkr = Math.max(0, Math.round(Number(s.monthlyFee) || 0));
+          const feeAgg = feeByStudentId.get(s.id);
+          if (feeAgg) {
+            base.feeVoucherSummary = feeAgg;
+          }
+        }
+      }
+
+      return base;
+    });
+
     payload.students = {
       totalEnrolled: scopedStudents.length,
       byClass,
@@ -220,7 +297,8 @@ export function buildRoleScopedContextPayload(
         className: normalizeClassLabel(s.className),
         section: s.section,
       })),
-      ...(allowFinancial
+      studentDirectory,
+      ...(allowFeeDetails && !isTeacher
         ? {
             expectedMonthlyTuitionRollPkr: scopedStudents.reduce(
               (sum, s) => sum + Math.max(0, Math.round(Number(s.monthlyFee) || 0)),
@@ -239,20 +317,58 @@ export function buildRoleScopedContextPayload(
     const staff = snapshot.staffMembers ?? [];
     const roleCounts: Record<string, number> = {};
     for (const m of staff) {
-      const r = m.roleTitle || 'Staff';
+      const r = normalizeStaffRoleName(m.roleTitle) || 'Staff';
       roleCounts[r] = (roleCounts[r] ?? 0) + 1;
     }
+
+    const latestStaffPayslipById = new Map<string, { payMonth: string; status: string; netPayablePkr: number }>();
+    if (allowPayrollDetails) {
+      for (const ps of snapshot.staffPayslips ?? []) {
+        const prev = latestStaffPayslipById.get(ps.staffId);
+        if (!prev || String(ps.payMonth || '') >= prev.payMonth) {
+          latestStaffPayslipById.set(ps.staffId, {
+            payMonth: String(ps.payMonth || ''),
+            status: String(ps.status || 'Pending'),
+            netPayablePkr: computePayslipNetPayable(ps.baseSalary, ps.bonus, ps.deductions),
+          });
+        }
+      }
+    }
+
+    const staffDirectory = staff.slice(0, 80).map((m) => {
+      const latestSlip = latestStaffPayslipById.get(m.id);
+      const entry: Record<string, unknown> = {
+        staffCode: m.id,
+        name: m.name,
+        role: normalizeStaffRoleName(m.roleTitle) || 'Staff',
+        department: m.department || undefined,
+        phone: m.phone || undefined,
+        email: m.email || undefined,
+        joiningDate: m.joiningDate ? formatIsoDateReadable(m.joiningDate) : undefined,
+        status: m.status,
+        shiftTiming:
+          m.shiftStartTime && m.shiftEndTime ? `${m.shiftStartTime} – ${m.shiftEndTime}` : undefined,
+        assignedClasses: Array.isArray(m.assignedClasses) && m.assignedClasses.length > 0
+          ? m.assignedClasses
+          : undefined,
+        leaveBalance: m.leaveBalance,
+      };
+      if (allowPayrollDetails) {
+        entry.monthlySalaryPkr = Math.max(0, Math.round(Number(m.monthlySalary) || 0));
+        if (latestSlip) {
+          entry.latestPayrollStatus = `${latestSlip.status} (${latestSlip.payMonth} · PKR ${latestSlip.netPayablePkr.toLocaleString('en-US')})`;
+        }
+      }
+      return entry;
+    });
+
     payload.hrAndStaff = {
       totalStaff: staff.length,
       activeCount: staff.filter((m) => m.status === 'Active').length,
       onLeaveCount: staff.filter((m) => m.status === 'On Leave').length,
       configuredRoles: snapshot.campusStaffRoles ?? [],
       headcountByRole: roleCounts,
-      staffDirectory: staff.slice(0, 40).map((m) => ({
-        name: m.name,
-        roleTitle: m.roleTitle || 'Staff',
-        status: m.status,
-      })),
+      staffDirectory,
     };
   }
 
@@ -324,24 +440,37 @@ export function buildRoleScopedContextPayload(
     const outsourced = drivers.filter(
       (d) => normalizeDriverTransportType(d.transportType, d.vanType) === 'OUTSOURCED'
     );
+    const allStudents = snapshot.students ?? [];
+    const transportDirectory = drivers.slice(0, 50).map((d) => {
+      const isSchoolVan = normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN';
+      const linkedCount =
+        allStudents.filter((s) => s.assignedDriverId === d.id).length ||
+        d.assignedStudentsCount ||
+        0;
+      const entry: Record<string, unknown> = {
+        driverName: d.driverName,
+        driverPhone: d.contactNo || undefined,
+        vanName: d.vanName,
+        vehicleNumber: d.vehicleNumber,
+        vehicleType: isSchoolVan ? 'School Van' : 'Outsourced',
+        routeName: d.routeArea || undefined,
+        assignedStudentsCount: linkedCount,
+        status: d.status,
+      };
+      if (allowPayrollDetails) {
+        entry.monthlySalaryOrRatePkr = isSchoolVan
+          ? Math.max(0, Math.round(Number(d.monthlySalary) || 0))
+          : 0;
+      }
+      return entry;
+    });
+
     payload.transport = {
       totalDrivers: drivers.length,
       schoolVansCount: schoolVans.length,
       outsourcedCount: outsourced.length,
-      fleetSample: drivers.slice(0, 25).map((d) => ({
-        driverName: d.driverName,
-        vanName: d.vanName,
-        vehicleNumber: d.vehicleNumber,
-        type:
-          normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
-            ? 'School Van'
-            : 'Outsourced',
-        routeArea: d.routeArea,
-        ...(allowFinancial &&
-        normalizeDriverTransportType(d.transportType, d.vanType) === 'SCHOOL_VAN'
-          ? { monthlySalaryPkr: d.monthlySalary ?? 0 }
-          : {}),
-      })),
+      fleetSample: transportDirectory,
+      transportDirectory,
     };
   }
 
@@ -538,7 +667,7 @@ export async function askIdentityAssistant(
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
       const isMissingKey = res.status === 503 || errData?.reason === 'missing_key';
-      const fallback = generateEduCoreAiResponse(query, snapshot);
+      const fallback = generateEduCoreAiResponse(query, snapshot, history);
       return {
         ...fallback,
         source: 'local-fallback',
@@ -571,14 +700,14 @@ export async function askIdentityAssistant(
       };
     }
 
-    const fallback = generateEduCoreAiResponse(query, snapshot);
+    const fallback = generateEduCoreAiResponse(query, snapshot, history);
     return {
       ...fallback,
       source: 'local-fallback',
       fallbackReason: 'offline_or_error',
     };
   } catch {
-    const fallback = generateEduCoreAiResponse(query, snapshot);
+    const fallback = generateEduCoreAiResponse(query, snapshot, history);
     return {
       ...fallback,
       source: 'local-fallback',
